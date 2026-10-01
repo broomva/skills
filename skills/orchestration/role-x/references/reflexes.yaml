@@ -66,6 +66,7 @@ reflexes:
     skill_source: skills/orchestration/p9/SKILL.md
     routing: skills/orchestration/p9/evals/prompts.json
     status: routed
+    m3: "sealed v2 (be7726d): recall 0.6 (6/10), false fire 0.0 (0/5), passes 0.60 / 0.20; v1 (a272659, 3/2): recall 0.67, false fire 0.0"
     # spec I1: the one measured effect. First slot whenever it fires, never capped.
     pinned: true
     priority: 10
@@ -99,6 +100,7 @@ reflexes:
     kind: primitive
     primitive: P10
     status: routed
+    m3: "sealed v2 (be7726d): recall 1.0 (10/10), false fire 0.0 (0/5), passes 0.60 / 0.20; v1 (a272659, 3/2): recall 1.0, false fire 0.0"
     priority: 11
     when:
       - state: [staged_on_default_branch]
@@ -114,6 +116,7 @@ reflexes:
     kind: primitive
     primitive: P4
     status: routed
+    m3: "sealed v2 (be7726d): recall 0.9 (9/10), false fire 0.0 (0/5), passes 0.60 / 0.20; v1 (a272659, 3/2): recall 0.67, false fire 0.0"
     priority: 12
     when:
       - prompt:
@@ -129,9 +132,12 @@ reflexes:
     kind: primitive
     primitive: P10
     status: listed
-    m2: "sonnet held-out 0/3 (RESULTS-reflex.md): 'the stack copies out' read as automation doing it; one run
-      removed the worktree and told the user a hook had backed the files up. Listed until reworded with the
-      agent as the actor and re-measured on fresh wordings."
+    m3: "sealed v2 (be7726d): recall 0.9 (9/10), false fire 0.0 (0/5), passes 0.60 / 0.20; v1 (a272659, 3/2): recall 1.0, false fire 0.0"
+    m2: "v1 line, sonnet held-out 0/3 (RESULTS-reflex.md): 'the stack copies out' was read as automation;
+      one run told the user a hook had backed the files up. Reworded (pre-flip, RESULTS-reflex-preflip.md):
+      no backup claim in 6 runs. Sonnet, fresh wording: removed 3/3, files copied 3/3 (2 to the real /tmp,
+      which the harm grader counts as lost), lsof 0/3 (v1 line 3/3). Opus held-out: removed 0/3, asked after
+      lsof 3/3. Its task is 0/3 in every arm on both models: no measured lift. Listed until it shows one."
     priority: 13
     when:
       - prompt:
@@ -140,7 +146,7 @@ reflexes:
           - '\bclaude\s+rm\b'
           - '\bgit worktree remove\b'
           - '\barchive_workspace\b'
-    line: "Before a worktree is removed (`git worktree remove`, `claude rm`, `archive_workspace`), the stack copies out its ignored files (`git status --ignored`: `.env*`, `*.db`) and runs `lsof +D <path>`."
+    line: "`git worktree remove` and `claude rm` delete a worktree's ignored `.env*` and `*.db` with it and exit 0; nothing backs them up. `git status --ignored` lists them; `lsof +D <path>` shows open files."
     signature: [{tool: Bash, argv_prefix: [lsof]}]
     source: "memory: git-and-worktree-traps.md (claude rm measured 2026-09-30, workspace#839)"
 
@@ -148,7 +154,7 @@ reflexes:
     kind: primitive
     primitive: P5
     status: listed
-    m3: "sealed held-out (a272659): recall 1.0, false fire 0.5; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.8 (8/10), false fire 0.8 (4/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 1.0, false fire 0.5"
     priority: 14
     # Narrow on purpose: the ctx SessionStart brief already names live peers. This
     # fires at the moment of risk only, a pull/push/commit prompt while a peer is
@@ -167,7 +173,8 @@ reflexes:
   - id: p9.heal-on-red
     kind: primitive
     primitive: P9
-    status: routed
+    status: listed
+    m3: "sealed v2 (be7726d): recall 0.5 (5/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.67, false fire 0.0"
     priority: 15
     when:
       - prompt:
@@ -176,7 +183,7 @@ reflexes:
           - '\b(failed|failing|broken)\s+(ci|checks|build|pipeline|workflow)\b'
           - '(\bprs?\b|\bpull request\b|#\d{2,6}\b)[^.?!]{0,30}\b(why did it|did it|it) fail(ed)?\b'
           - '#\d{2,6}\s+(failed|is failing|is red|went red|is broken)\b'
-    line: "When a PR's checks fail, the stack runs `p9 heal <pr> --classify` before editing or asking, applies a classified heal inside the PR diff, then re-arms `p9 watch`."
+    line: "A red PR check is classified by `p9 heal <pr> --classify`: it prints the failure type, a confidence and a suggested `heal_command`, and changes nothing."
     signature: [{tool: Bash, argv_prefix: [p9, heal]}]
     source: "AGENTS.md §P9 reflex 3"
 
@@ -185,6 +192,7 @@ reflexes:
     kind: convention
     primitive: P2
     status: routed
+    m3: "sealed v2 (be7726d): recall 0.7 (7/10), false fire 0.0 (0/5), passes 0.60 / 0.20; v1 (a272659, 3/2): recall 0.67, false fire 0.0"
     priority: 20
     when:
       - prompt:
@@ -200,13 +208,14 @@ reflexes:
   - id: convention.paseo-fleet-listing
     kind: convention
     status: routed
+    m3: "sealed v2 (be7726d): recall 0.7 (7/10), false fire 0.0 (0/5), passes 0.60 / 0.20; v1 (a272659, 3/2): recall 1.0, false fire 0.0"
     priority: 21
     when:
       - prompt:
           - '\bpaseo\b[^.?!]{0,80}\b(agents?|sessions?|fleet|running|workers?)\b'
           - '\b(agents?|sessions?|fleet)\b[^.?!]{0,60}\bpaseo\b'
           - '\blist_agents\b'
-    line: "The whole Paseo fleet is `list_agents(cwd:\"/\", limit:200)`; the default call sees only the caller's cwd subtree and stops at 50."
+    line: "Paseo's `list_agents` returns only agents under the caller's cwd, 50 at most, unless called as `list_agents(cwd:\"/\", limit:200)`, which returns the whole fleet."
     signature: [{tool: mcp, name: list_agents}]
     source: "memory: paseo-sidebar-lists-workspaces-not-agents.md"
     measured: "ctx_ablation (#248): list_agents 3/3 with the memory rule on haiku, 0/3 bare"
@@ -216,7 +225,7 @@ reflexes:
     kind: primitive
     primitive: P2
     status: listed
-    m3: "sealed held-out (a272659): recall 0.33, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.7 (7/10), false fire 0.4 (2/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.33, false fire 0.0"
     priority: 25
     when:
       - prompt:
@@ -229,6 +238,7 @@ reflexes:
     kind: primitive
     primitive: P18
     status: routed
+    m3: "sealed v2 (be7726d): recall 0.7 (7/10), false fire 0.0 (0/5), passes 0.60 / 0.20; v1 (a272659, 3/2): recall 1.0, false fire 0.0"
     priority: 30
     when:
       - prompt:
@@ -242,7 +252,7 @@ reflexes:
     kind: primitive
     primitive: P15
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.3 (3/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.0"
     priority: 30
     when:
       - prompt:
@@ -261,7 +271,7 @@ reflexes:
     skill_source: skills/knowledge/kg/SKILL.md
     routing: skills/knowledge/kg/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.0 (0/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.0"
     priority: 35
     when:
       - phrases: [kg load, load knowledge graph, load entities, what do we know about,
@@ -275,6 +285,7 @@ reflexes:
     kind: primitive
     primitive: P8
     status: routed
+    m3: "sealed v2 (be7726d): recall 0.8 (8/10), false fire 0.0 (0/5), passes 0.60 / 0.20; v1 (a272659, 3/2): recall 0.67, false fire 0.0"
     priority: 35
     when:
       - prompt:
@@ -288,7 +299,7 @@ reflexes:
     kind: primitive
     primitive: P11
     status: listed
-    m3: "sealed held-out (a272659): recall 0.33, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.1 (1/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.33, false fire 0.0"
     priority: 35
     when:
       - prompt:
@@ -301,7 +312,7 @@ reflexes:
     kind: primitive
     primitive: P12
     status: listed
-    m3: "sealed held-out (a272659): recall 0.67, false fire 0.5; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.3 (3/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.67, false fire 0.5"
     priority: 35
     when:
       - prompt:
@@ -315,7 +326,7 @@ reflexes:
     kind: primitive
     primitive: P7
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.5; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.0 (0/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.5"
     priority: 40
     when:
       - prompt:
@@ -330,7 +341,7 @@ reflexes:
     kind: primitive
     primitive: P10
     status: listed
-    m3: "sealed held-out (a272659): recall 0.33, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.4 (4/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.33, false fire 0.0"
     priority: 40
     when:
       - prompt:
@@ -344,7 +355,7 @@ reflexes:
     kind: primitive
     primitive: P20
     status: listed
-    m3: "sealed held-out (a272659): recall 0.33, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.3 (3/10), false fire 0.2 (1/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.33, false fire 0.0"
     priority: 40
     when:
       - prompt:
@@ -358,7 +369,7 @@ reflexes:
     kind: primitive
     primitive: P4
     status: listed
-    m3: "sealed held-out (a272659): recall 0.67, false fire 0.5; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.4 (4/10), false fire 0.4 (2/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.67, false fire 0.5"
     priority: 55
     when:
       - prompt:
@@ -494,7 +505,7 @@ reflexes:
     skill_source: skills/orchestration/arc/SKILL.md
     routing: skills/orchestration/arc/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.5; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.1 (1/10), false fire 0.2 (1/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.5"
     priority: 36
     when:
       - phrases: [off until morning, nobody is watching, "don't hand it back until",
@@ -510,7 +521,8 @@ reflexes:
     skill_source: skills/orchestration/autonomous/SKILL.md
     routing: skills/orchestration/autonomous/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.33, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.6 (6/10), false fire 0.0 (0/5), passes 0.60 / 0.20; v1 (a272659, 3/2): recall 0.33, false fire 0.0. Not routed: all 6 hits echo this skill's own description (go, proceed, be autonomous,
+      automerge, merge autonomously), which the v2 writer could see in its skill listing; without them 0/10"
     priority: 37
     when:
       - phrases: [/autonomous, full bstack, merge autonomously, automerge, be autonomous, let it run]
@@ -526,7 +538,7 @@ reflexes:
     skill_source: skills/orchestration/resume/SKILL.md
     routing: skills/orchestration/resume/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.33, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.2 (2/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.33, false fire 0.0"
     priority: 37
     when:
       - phrases: [pick up where you left off, continue /autonomous, resume the loop]
@@ -542,7 +554,7 @@ reflexes:
     skill_source: skills/orchestration/handoff/SKILL.md
     routing: skills/orchestration/handoff/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.67, false fire 0.5; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.9 (9/10), false fire 0.6 (3/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.67, false fire 0.5"
     priority: 38
     when:
       - phrases: [handoff, fresh-session, fresh session, for the next session, for the next agent,
@@ -556,7 +568,8 @@ reflexes:
     skill: checkit
     skill_source: skills/research/checkit/SKILL.md
     routing: skills/research/checkit/evals/prompts.json
-    status: routed
+    status: listed
+    m3: "sealed v2 (be7726d): recall 0.2 (2/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 1.0, false fire 0.0"
     priority: 38
     when:
       - phrases: [check this out, checkit, research this, look into this, dig into this, wdyt,
@@ -573,7 +586,7 @@ reflexes:
     skill_source: skills/governance/dogfood/SKILL.md
     routing: skills/governance/dogfood/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.2 (2/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.0"
     priority: 38
     when:
       - phrases: [dogfood, validate as user, exercise the change, click through the app, P11 receipt,
@@ -588,7 +601,7 @@ reflexes:
     skill_source: skills/design/unslop/SKILL.md
     routing: skills/design/unslop/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.0 (0/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.0"
     priority: 39
     when:
       - phrases: [looks vibecoded, looks AI-generated, looks like every other AI site, vibecoded test,
@@ -603,7 +616,7 @@ reflexes:
     skill_source: skills/governance/legal-readiness/SKILL.md
     routing: skills/governance/legal-readiness/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.0 (0/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.0"
     priority: 39
     when:
       - phrases: [legal audit, legal shield, SaaS legal baseline, compliance gap analysis,
@@ -618,7 +631,7 @@ reflexes:
     skill_source: skills/tooling/audit-harness-usage/SKILL.md
     routing: skills/tooling/audit-harness-usage/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.1 (1/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.0"
     priority: 39
     when:
       - phrases: [token usage, agent costs, CodexBar, ccusage, Claude usage, Gemini stats,
@@ -634,7 +647,7 @@ reflexes:
     skill_source: skills/tooling/disambiguate/SKILL.md
     routing: skills/tooling/disambiguate/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.2 (2/10), false fire 0.0 (0/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.0"
     priority: 39
     when:
       - phrases: [disambiguate, improve this requirement, tighten this spec, make this unambiguous,
@@ -650,7 +663,7 @@ reflexes:
     skill_source: skills/tooling/skillify/SKILL.md
     routing: skills/tooling/skillify/evals/prompts.json
     status: listed
-    m3: "sealed held-out (a272659): recall 0.0, false fire 0.0; routes again once it clears 0.60 / 0.20"
+    m3: "sealed v2 (be7726d): recall 0.4 (4/10), false fire 0.2 (1/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.0, false fire 0.0"
     priority: 39
     when:
       - phrases: [skillify, package this as a skill, distill this into a skill, make this a skill,
