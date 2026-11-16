@@ -115,6 +115,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers --strict-config"
 # pytest-asyncio warns (and filterwarnings=error fails collection) when this is unset.
 asyncio_default_fixture_loop_scope = "function"
