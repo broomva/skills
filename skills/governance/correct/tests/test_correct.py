@@ -109,6 +109,8 @@ class Init(CorrectCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn("already has a registry", again.stdout)
         self.assertNotIn("--pack", again.stdout)
+        self.assertNotIn("correct init: done.", again.stdout)  # nothing was installed by this run
+        self.assertIn("correct init: replaying the registry (correct.py check)", again.stdout)  # found, as check finds it
         self.assertEqual(tree(self.repo), before)
 
     def test_an_existing_registry_is_never_replaced_even_with_force(self) -> None:
@@ -1152,7 +1154,8 @@ class Packs(CorrectCase):
 
     def pack(self, data: object = PACK, name: str = "pack.yaml") -> Path:
         path = self.tmp / name
-        path.write_text(data if isinstance(data, str) else yaml.safe_dump(data, sort_keys=False))
+        path.write_text(data if isinstance(data, str) else yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+                        encoding="utf-8")
         return path
 
     def test_without_the_pack_the_other_tools_hooks_have_no_row(self) -> None:
@@ -1175,10 +1178,15 @@ class Packs(CorrectCase):
         self.assertIn(b"# Rows from the pack `demo` (pack.yaml)", written)
         self.assertEqual(yaml.safe_load(written)["hooks_not_rules"], PACK["hooks_not_rules"])
         self.assertIn("correct init: done. The starter rule is installed", proc.stdout)
+        said = [proc.stdout.index(text) for text in ("the starter rule's hook is written",
+                                                      "correct init: replaying the registry", "  PASS ")]
+        self.assertEqual(said, sorted(said), proc.stdout)
 
     def test_a_packs_rows_are_written_in_the_packs_key_order_and_letters(self) -> None:
         row = dict(PACK["rules"][0], rule="Nunca ejecutes BAD: está prohibido.")
-        proc = self.run_correct("init", "--pack", str(self.pack(dict(PACK, rules=[row]))))
+        pack = self.pack(dict(PACK, rules=[row]))
+        self.assertIn("está".encode(), pack.read_bytes())  # in the file as letters, not as an escape
+        proc = self.run_correct("init", "--pack", str(pack))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         written = (self.repo / ".control" / "rules.yaml").read_text(encoding="utf-8")
         self.assertIn("- id: no-bad\n  rule: 'Nunca ejecutes BAD: está prohibido.'\n  source: ", written)
@@ -1215,8 +1223,9 @@ class Packs(CorrectCase):
         self.assertIn("is NOT all in this registry", proc.stdout)
         self.assertIn(f"row(s) missing: {LATER['rules'][0]['id']}", proc.stdout)
         self.assertIn(COPY_BY_HAND, proc.stdout)
-        # The registry was there from the start, so the runner finds it itself, as `check` does.
-        self.assertIn("correct init: replaying the registry (correct.py check)", proc.stdout)
+        # With a pack the runner is told the name of the registry init compared.
+        self.assertIn(f"correct init: replaying the registry at {correct.governance_file(self.repo, 'rules.yaml')}\n",
+                      proc.stdout)
         self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
 
     def test_a_registry_that_holds_the_whole_pack_says_so_and_exits_0(self) -> None:
@@ -1333,13 +1342,131 @@ class Packs(CorrectCase):
                 self.assertIn(f"row(s) that differ from the pack: {row['id']}", proc.stdout)
                 self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
 
-    def test_a_list_of_two_changed_in_one_entry_differs(self) -> None:
+    def test_everything_a_registry_lacks_of_a_pack_is_listed_not_the_first_of_each(self) -> None:
+        gap = LATER["rules"][0]
+        two = dict(LATER, rules=[gap, dict(gap, id="later-gap-2")],
+                   hooks_not_rules={"first.sh": "enforces nothing", "second.sh": "enforces nothing"})
+        self.starter_only()
+        proc = self.run_correct("init", "--pack", str(self.pack(two, "two.yaml")))
+        self.assertIn("           row(s) missing: later-gap, later-gap-2\n", proc.stdout)
+        self.assertIn("           hooks_not_rules missing or with another reason: first.sh, second.sh\n", proc.stdout)
+        self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
+
+    def test_every_row_that_differs_from_the_pack_is_listed(self) -> None:
+        gap = LATER["rules"][0]
+        two = dict(LATER, rules=[gap, dict(gap, id="later-gap-2")])
+        (self.repo / ".claude" / "settings.json").unlink()
+        self.assertEqual(self.run_correct("init", "--pack", str(self.pack(two, "two.yaml"))).returncode, 0)
+        reworded = dict(two, rules=[dict(row, rule="Reworded.") for row in two["rules"]])
+        proc = self.run_correct("init", "--pack", str(self.pack(reworded, "reworded.yaml")))
+        self.assertIn("           row(s) that differ from the pack: later-gap, later-gap-2\n", proc.stdout)
+        self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
+
+    def test_a_pack_name_of_letters_digits_dots_underscores_and_hyphens_is_a_name(self) -> None:
+        for name in ("pre-commit_v1.2", "2fa", "Demo"):
+            with self.subTest(name=name):
+                proc = self.run_correct("init", "--dry-run", "--pack", str(self.pack(dict(PACK, pack=name))))
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertIn(f"pack   {name}: 1 row(s)", proc.stdout)
+
+    def test_a_pack_file_named_after_an_equals_sign_may_hold_one_itself(self) -> None:
+        path = self.pack(PACK, "release=v2.yaml")
+        proc = self.run_correct("init", "--dry-run", f"--pack={path}")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(f"pack   demo: 1 row(s) from {path}", proc.stdout)
+
+    def test_a_list_of_two_changed_in_one_entry_or_in_its_order_differs(self) -> None:
         row = dict(PACK["rules"][0], seen_in=["one place", "another"])
         self.assertEqual(self.run_correct("init", "--pack", str(self.pack(dict(PACK, rules=[row])))).returncode, 0)
-        other = dict(PACK, rules=[dict(row, seen_in=["one place", "a third"])])
-        proc = self.run_correct("init", "--pack", str(self.pack(other, "other.yaml")))
-        self.assertIn(f"row(s) that differ from the pack: {row['id']}", proc.stdout)
+        for what, seen_in in (("one entry changed", ["one place", "a third"]),
+                              ("the same entries in another order", ["another", "one place"])):
+            with self.subTest(what=what):
+                other = dict(PACK, rules=[dict(row, seen_in=seen_in)])
+                proc = self.run_correct("init", "--pack", str(self.pack(other, "other.yaml")))
+                self.assertIn(f"row(s) that differ from the pack: {row['id']}", proc.stdout)
+                self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
+
+    def test_a_pack_with_a_row_missing_and_a_row_that_differs_lists_both(self) -> None:
+        gap = LATER["rules"][0]
+        (self.repo / ".claude" / "settings.json").unlink()
+        self.assertEqual(self.run_correct("init", "--pack", str(self.pack(LATER, "later.yaml"))).returncode, 0)
+        newer = dict(LATER, rules=[dict(gap, rule="Reworded."), dict(gap, id="later-gap-2")])
+        proc = self.run_correct("init", "--pack", str(self.pack(newer, "newer.yaml")))
+        self.assertIn("           row(s) missing: later-gap-2\n", proc.stdout)
+        self.assertIn("           row(s) that differ from the pack: later-gap\n", proc.stdout)
         self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
+
+    def test_a_registry_that_changes_during_the_replay_is_claimed_neither_way(self) -> None:
+        """init compares the registry it read, then the runner replays the file. If the file
+        changes in between, the two answers may be about two different files."""
+        self.assertEqual(self.run_correct("init", "--pack", str(self.pack())).returncode, 0)
+        registry = correct.governance_file(self.repo, "rules.yaml")
+        quiet = self.run_correct("init", "--pack", str(self.pack()))
+        self.assertEqual(quiet.returncode, 0, quiet.stdout + quiet.stderr)  # the control: nothing changes it
+        # The gate the pack's row replays now touches the registry each time it runs.
+        touch = f"open({str(registry)!r}, 'a').write('# touched by the gate\\n')\n"
+        (self.repo / "scripts" / "gate.py").write_text(GATE.replace("event = json.load", touch + "event = json.load"))
+        proc = self.run_correct("init", "--pack", str(self.pack()))
+        self.assertIn("pack   demo: all 1 row(s) are in this registry", proc.stdout)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn(f"correct init: {registry} changed while init compared it with the packs and replayed it",
+                      proc.stderr)
+        self.assertIn("# touched by the gate", registry.read_text())
+
+    def test_status_reads_the_registry_and_starts_no_hook(self) -> None:
+        before = tree(self.repo)
+        none = self.run_correct("status", "--pack", str(self.pack()))
+        self.assertEqual(none.returncode, 2, none.stdout + none.stderr)
+        self.assertIn("there is no registry at", none.stderr)
+        self.assertIn("run init first", none.stderr)
+        self.assertEqual(tree(self.repo), before)
+        self.assertEqual(self.run_correct("init", "--pack", str(self.pack())).returncode, 0)
+        registry = correct.governance_file(self.repo, "rules.yaml")
+        rows = len(yaml.safe_load(registry.read_text())["rules"])
+        marker = self.tmp / "the-gate-ran"
+        (self.repo / "scripts" / "gate.py").write_text(
+            GATE.replace("event = json.load", f"open({str(marker)!r}, 'w').close()\nevent = json.load"))
+        before = tree(self.repo)
+        said = f"correct status: .control/rules.yaml is a registry of version 1 with {rows} row(s). Not replayed"
+        whole = self.run_correct("status", "--pack", str(self.pack()))
+        self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
+        self.assertIn(said, whole.stdout)
+        self.assertIn("pack   demo: all 1 row(s) are in this registry", whole.stdout)
+        part = self.run_correct("status", "--pack", str(self.pack()), "--pack", str(self.pack(LATER, "later.yaml")))
+        self.assertEqual(part.returncode, correct.PACK_NOT_WHOLE, part.stdout + part.stderr)
+        self.assertIn("row(s) missing: later-gap", part.stdout)
+        plain = self.run_correct("status")
+        self.assertEqual(plain.returncode, 0, plain.stdout + plain.stderr)
+        self.assertIn(said, plain.stdout)
+        self.assertNotIn("pack   ", plain.stdout)
+        for proc in (whole, part, plain):
+            self.assertNotIn("replaying", proc.stdout)
+        self.assertFalse(marker.exists())
+        self.assertEqual(tree(self.repo), before)
+        # The control: a replay does run the gate.
+        self.run_correct("check")
+        self.assertTrue(marker.exists())
+
+    def test_status_refuses_what_it_cannot_read(self) -> None:
+        self.assertEqual(self.run_correct("init", "--pack", str(self.pack())).returncode, 0)
+        registry = correct.governance_file(self.repo, "rules.yaml")
+        written = registry.read_text()
+        for needle, args, text in (
+                ("status does not take --dry-run", ("--dry-run",), written),
+                ("a reason another pack gives differently",
+                 ("--pack", str(self.pack(dict(PACK, hooks_not_rules={"notify.sh": "one"}), "one.yaml")),
+                  "--pack", str(self.pack(dict(LATER, hooks_not_rules={"notify.sh": "two"}), "two.yaml"))), written),
+                ("says `version: 2`", (), written.replace("version: 1\n", "version: 2\n", 1)),
+                ("does not read as a registry", ("--pack", str(self.pack())), "version: 1\nrules: 42\n")):
+            with self.subTest(needle=needle):
+                registry.write_text(text)
+                proc = self.run_correct("status", *args)
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                self.assertIn(needle, proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+        help_ = self.run_correct("status", "--help")
+        self.assertEqual(help_.returncode, 0, help_.stdout + help_.stderr)
+        self.assertIn("correct.py status [--root DIR] [--pack FILE]...", help_.stdout)
 
     def test_a_pack_whose_rows_use_the_checked_fields_well_is_accepted(self) -> None:
         """The shape check refuses a field in the wrong shape; this is the other half, the same
@@ -1422,6 +1549,8 @@ class Packs(CorrectCase):
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertIn("rules_check.py stopped on an error it does not handle", proc.stderr)
         self.assertIn("The replay did not finish", proc.stderr)
+        self.assertLess(proc.stderr.index("Traceback (most recent call last)"),
+                        proc.stderr.index("rules_check.py stopped on an error"), proc.stderr)
         self.assertNotIn("the files are written, and the replay exits", proc.stderr)
         again = self.run_correct("check")
         self.assertEqual(again.returncode, 2, again.stdout + again.stderr)
@@ -1456,6 +1585,14 @@ class Packs(CorrectCase):
         asked = copy.deepcopy(held)
         asked["proofs"][0]["event"]["tool_input"]["flag"] = 0
         proc = self.run_correct("init", "--pack", str(self.pack(dict(PACK, rules=[asked]), "zero.yaml")))
+        self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
+        self.assertIn("row(s) that differ from the pack: no-bad", proc.stdout)
+        # The other way round: 0 in the registry, false in the pack.
+        registry = correct.governance_file(self.repo, "rules.yaml")
+        written = registry.read_text()
+        self.assertEqual(written.count("flag: false"), 1, written)
+        registry.write_text(written.replace("flag: false", "flag: 0"))
+        proc = self.run_correct("init", "--pack", str(self.pack(dict(PACK, rules=[held]), "false.yaml")))
         self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
         self.assertIn("row(s) that differ from the pack: no-bad", proc.stdout)
 
@@ -1536,9 +1673,6 @@ class Packs(CorrectCase):
                 # A key that is a list is read whole before it is refused, and named as it was written.
                 ("the key `['a', 'b']` is not a string", "pack: demo\nregistry_version: 1\nrules: [{id: a, level: gap, [a, b]: x}]\n"),
                 ("the key `['a', 'b']` is not a string", "pack: demo\nregistry_version: 1\nrules: [{id: a, level: gap}]\n[a, b]: x\n"),
-                # A row, or a list in one, that contains itself: refused where the pack is read.
-                ("found unconstructable recursive node", "pack: demo\nregistry_version: 1\nrules:\n- &r {id: a, level: gap, self: *r}\n"),
-                ("found unconstructable recursive node", "pack: demo\nregistry_version: 1\nrules:\n- {id: a, level: gap, notes: &n [*n]}\n"),
                 ("`hooks_not_rules` is not a mapping", dict(PACK, hooks_not_rules={"": "a reason for no script"})),
                 ("the key `0` is not a string", "pack: demo\nregistry_version: 1\nrules: []\nhooks_not_rules: {0: a, false: b}\n"),
                 # Shapes the runner reads without looking: written, they stop it with a traceback
@@ -1705,6 +1839,26 @@ class Packs(CorrectCase):
         self.refused("a reason another pack gives differently", "--pack", str(self.pack(first)),
                      "--pack", str(self.pack(other, "later.yaml")))
 
+    def test_a_hook_command_is_one_hook_by_all_its_words_and_by_their_case(self) -> None:
+        reason = "enforces nothing"
+        spaced = str(self.pack(dict(PACK, hooks_not_rules={"notify.sh  --x\t--y": reason})))
+        for name, entry, refused in (
+                ("the same words, spaced another way, the same reason", {"notify.sh --x   --y": reason}, False),
+                ("the same words, another reason", {"notify.sh --x --y": "another reason"}, True),
+                ("another case, so another hook", {"Notify.sh --x --y": "another reason"}, False)):
+            with self.subTest(name=name):
+                other = str(self.pack(dict(LATER, hooks_not_rules=entry), "later.yaml"))
+                if refused:
+                    self.refused("a reason another pack gives differently", "--pack", spaced, "--pack", other)
+                else:
+                    proc = self.run_correct("init", "--dry-run", "--pack", spaced, "--pack", other)
+                    self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_the_hooks_that_enforce_nothing_of_every_pack_are_written(self) -> None:
+        later = dict(LATER, hooks_not_rules={"later.sh": "logs only"})
+        text = correct.registry_with_packs([(self.tmp / "pack.yaml", PACK), (self.tmp / "later.yaml", later)]).decode()
+        self.assertEqual(yaml.safe_load(text)["hooks_not_rules"], {**PACK["hooks_not_rules"], "later.sh": "logs only"})
+
     def test_a_row_id_twice_in_one_pack_is_said_as_that(self) -> None:
         twice = dict(LATER, rules=[LATER["rules"][0], dict(LATER["rules"][0], rule="Another.")])
         self.refused("the row id `later-gap` is twice in this pack", "--pack", str(self.pack(twice, "twice.yaml")))
@@ -1741,6 +1895,21 @@ class Packs(CorrectCase):
         with self.assertRaises(correct.Refused) as caught:
             correct.registry_with_packs([(self.tmp / "pack.yaml", PACK)])
         self.assertIn("does not read back as written", str(caught.exception))
+        # A starter that exempts a hook of its own, before its rows: the pack's `hooks_not_rules`
+        # is a second key of that name, and YAML would keep only the pack's.
+        (templates / "rules.yaml").write_text(
+            "version: 1\nhooks_not_rules: {ci.sh: the starter's own}\nrules:\n- id: branch-first\n")
+        with self.assertRaises(correct.Refused) as caught:
+            correct.registry_with_packs([(self.tmp / "pack.yaml", PACK)])
+        self.assertIn("does not read back as written", str(caught.exception))
+        # With no pack that names a hook nothing is appended under that key, and the starter's stands.
+        text = correct.registry_with_packs([(self.tmp / "later.yaml", LATER)]).decode()
+        self.assertEqual(yaml.safe_load(text)["hooks_not_rules"], {"ci.sh": "the starter's own"})
+        # A starter that ends in blank lines is kept to its last byte, with or without a pack.
+        blank = "version: 1\nrules:\n- id: branch-first\n\n\n"
+        (templates / "rules.yaml").write_text(blank)
+        self.assertEqual(correct.registry_with_packs([]), blank.encode())
+        self.assertTrue(correct.registry_with_packs([(self.tmp / "later.yaml", LATER)]).decode().startswith(blank))
 
 
 class CheckCanFail(CorrectCase):
@@ -2007,7 +2176,7 @@ class Wrapper(CorrectCase):
     def test_an_unknown_command_exits_2(self) -> None:
         proc = self.run_correct("chek")
         self.assertEqual(proc.returncode, 2)
-        self.assertIn("init, check or canary", proc.stderr)
+        self.assertIn("init, check, canary or status", proc.stderr)
 
     def test_a_root_that_is_not_a_directory_exits_2(self) -> None:
         proc = self.run_correct("check", "--root", str(self.tmp / "absent"))

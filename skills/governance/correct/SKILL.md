@@ -20,8 +20,9 @@ The method below is judgment. The registry it ends in is not: this skill ships
 the runner, so "the check holds" is a command's exit status and not a claim.
 
 ```
-python3 -I <skill>/scripts/correct.py init   [--root DIR] [--dry-run] [--force] [--pack FILE ...]
+python3 -I <skill>/scripts/correct.py init   [--root DIR] [--dry-run] [--force] [--pack FILE]...
 python3 -I <skill>/scripts/correct.py check  [--root DIR] [--ci] [--json] [--only ID ...] [--base REF]
+python3 -I <skill>/scripts/correct.py status [--root DIR] [--pack FILE]...
 python3 -I <skill>/scripts/correct.py canary [--root DIR] run | ...
 ```
 
@@ -75,8 +76,7 @@ name the repository with `--root`. It needs `python3`, `git` and PyYAML.
   is the rows that prove hooks some other tool installed, shipped by that tool
   (`pack`, `registry_version`, `rules`, and `hooks_not_rules` for its hooks that
   enforce nothing). A pack is plain data: every key is a string, given once, and
-  written out (a merge key, `<<`, is refused, and so is a value that contains
-  itself). Before anything is written `init` checks that every row has an `id`
+  written out (a merge key, `<<`, is refused). Before anything is written `init` checks that every row has an `id`
   that is a string and not blank, and the shape of these fields of each row, and
   no others: `level`, `enforcer`
   and its `registered`, `target`, `proofs`, `controls`, `known_misses`,
@@ -95,7 +95,16 @@ name the repository with `--root`. It needs `python3`, `git` and PyYAML.
   lists the pack's rows and `hooks_not_rules` entries the registry lacks or holds
   differently, replays what is there, and exits 3 when the replay passes and
   something of the pack is absent. Copy those rows by hand, or keep your own rows
-  for the same hooks.
+  for the same hooks. With a pack the runner is told the registry's name, and the
+  file is read again after the replay: if it changed in between, `init` exits 2 and
+  claims neither the comparison nor the replay. A file replaced and put back
+  exactly as it was during the replay is not noticed.
+- **`status`** reads the registry and replays nothing: it starts no hook and
+  writes nothing. It says whether the registry is one this copy replays and how
+  many rows it has, and with `--pack FILE` which of the pack's rows and
+  `hooks_not_rules` entries it lacks or holds differently. Exit 0 when it holds all
+  of every pack, 3 when it lacks part of one, 2 when there is no registry this copy
+  can read or a pack is refused. Whether the rows hold is `check`'s to say.
 - **`check`** replays every row (`scripts/rules_check.py`): each proof and
   control goes through the hook entry the harness would run, and the row fails
   on a proof that is allowed, a control that is refused, a crash, or a missing

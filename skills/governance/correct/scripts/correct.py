@@ -1,7 +1,7 @@
 #!/usr/bin/env -S python3 -I
 """correct.py — set a repository up with a rule registry, and replay it.
 
-  correct.py init   [--root DIR] [--dry-run] [--force] [--pack FILE ...]
+  correct.py init   [--root DIR] [--dry-run] [--force] [--pack FILE]...
       Give a repository its registry: the registry file with one proven rule
       (branch first), that rule's enforcer and its fixtures under scripts/, a
       governance policy file if there is none, and the hook entry in
@@ -14,6 +14,11 @@
       init installs nothing for a pack; it only records and replays its rows.
       On a repository that already has a registry, --pack changes nothing and
       init says which of the pack's rows that registry holds.
+  correct.py status [--root DIR] [--pack FILE]...
+      Read the repository's registry without replaying it: say whether it is a
+      registry this copy replays, how many rows it has, and which of each pack's
+      rows and hooks_not_rules entries it lacks or holds differently. Starts no
+      hook and writes nothing.
   correct.py check  [--root DIR] [runner options ...]
       Replay every row against its real enforcer (scripts/rules_check.py in this
       skill): --ci, --json, --markdown, --only ID ..., --base REF, --replay-only.
@@ -26,9 +31,10 @@ else the git checkout the current directory is in. The runner and the canary run
 from this skill's directory, outside the repository they judge; the enforcers
 and the registry rows are the repository's own files.
 
-Exit codes: 0 done and the replay passed; 1 the replay failed; 3 (init --pack on
-a repository that has a registry) the replay passed and the registry lacks part
-of a pack that was named; 2 the command
+Exit codes: 0 done and the replay passed (for status: the registry holds every
+pack named); 1 the replay failed; 3 (init --pack on a repository that has a
+registry, and status --pack) the registry lacks part of a pack that was named,
+and for init the replay passed; 2 the command
 could not run (no repository, no registry for check, git or PyYAML missing, a
 registry of a version this copy does not replay, an unreadable settings file,
 a file init would have to overwrite, a path that leaves the repository). On 2,
@@ -175,12 +181,13 @@ def need_registry(root: Path, args: list[str], flag: bool = False) -> None:
     replayable(registry)
 
 
-def replayable(registry: Path) -> dict:
+def replayable(registry: Path) -> tuple[str, dict]:
     """The file is YAML, and a registry of a version this copy of the skill replays. Returns
-    what it read: a mapping."""
+    what it read: the file's text, and the mapping it holds."""
     yaml = yaml_module()
     try:
-        data = yaml.safe_load(registry.read_text(encoding="utf-8"))
+        text = registry.read_text(encoding="utf-8")
+        data = yaml.safe_load(text)
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise Refused(f"{registry} is not readable YAML ({exc})") from exc
     version = data.get("version") if isinstance(data, dict) else None
@@ -188,7 +195,7 @@ def replayable(registry: Path) -> dict:
         raise Refused(f"{registry} says `version: {version!r}`, and this copy of the skill replays "
                       f"version {' or '.join(map(str, REGISTRY_VERSIONS))}. Update the skill, or correct "
                       "the registry's `version:`.")
-    return data
+    return text, data
 
 
 CRASHED = 70
@@ -250,7 +257,7 @@ def take_packs(args: list[str]) -> tuple[list[str], list[str]]:
             i += 2
             continue
         if arg.startswith("--pack="):
-            named.append(arg.split("=", 1)[1])
+            named.append(arg.partition("=")[2])
         else:
             rest.append(arg)
         i += 1
@@ -266,14 +273,14 @@ def pack_loader(yaml):  # noqa: ANN001, ANN201 - the lazily imported module, and
     would lose a block of rows), `0` and `false` are one key to it, and a merge key (`<<`)
     is dropped where a key of the same name follows."""
     class PlainKeys(yaml.SafeLoader):
-        def construct_mapping(self, node, deep=True):  # noqa: ANN001, ANN202
+        def construct_mapping(self, node, **how):  # noqa: ANN001, ANN003, ANN202
             seen: set = set()
             for key_node, _value in (node.value if isinstance(node, yaml.MappingNode) else ()):
                 refuse = None
                 if key_node.tag == "tag:yaml.org,2002:merge":
                     refuse = "a pack does not use merge keys (`<<`); write the keys out"
                 else:
-                    key = self.construct_object(key_node, deep)
+                    key = self.construct_object(key_node, deep=True)
                     if not isinstance(key, str):
                         refuse = f"the key `{key}` is not a string (quote it if a word was meant)"
                     elif key in seen:
@@ -282,7 +289,7 @@ def pack_loader(yaml):  # noqa: ANN001, ANN201 - the lazily imported module, and
                         seen.add(key)
                 if refuse:
                     raise yaml.constructor.ConstructorError(None, None, refuse, key_node.start_mark)
-            return super().construct_mapping(node, deep)
+            return super().construct_mapping(node, **how)
     return PlainKeys
 
 
@@ -368,7 +375,7 @@ def row_shape(row: dict) -> str | None:
     `known_misses`, `covers_hooks`, `target`, `hosts`, `occurrences`. With one of these wrong
     a row does not fail its replay, it can stop the runner, and by then init has written the
     registry. This is not a schema of the registry: a wrong kind of value in any other field,
-    or inside a case, still stops the runner, and run_tool then says so. Whether a
+    or inside a case, can still stop the runner, and run_tool then says so. Whether a
     well-shaped row holds is the replay's to say."""
     if not (isinstance(row.get("level"), str) and row["level"].strip()):
         return "`level` is not a word (hook, test, gap ...)"
@@ -431,7 +438,7 @@ def registry_with_packs(packs: list[tuple[Path, dict]]) -> bytes:
     starter = yaml.safe_load(template)
     ids = [r["id"] for r in starter["rules"]]
     not_rules: dict[str, str] = {}
-    text = template.decode("utf-8").rstrip("\n") + "\n"
+    text = template.decode("utf-8")
     for path, pack in packs:
         for row in pack["rules"]:
             if row["id"] in ids:
@@ -449,7 +456,9 @@ def registry_with_packs(packs: list[tuple[Path, dict]]) -> bytes:
         back = None
     expected = dict(starter, rules=starter["rules"] + [row for _path, pack in packs for row in pack["rules"]])
     if not_rules:
-        expected["hooks_not_rules"] = not_rules
+        # A starter with a `hooks_not_rules` of its own would lose it to the one appended (YAML
+        # keeps the last of two keys): what is expected back holds both, so that is refused.
+        expected["hooks_not_rules"] = dict(starter.get("hooks_not_rules") or {}, **not_rules)
     if back != expected:
         raise Refused("the registry with the packs' rows does not read back as written; nothing written "
                       "(this is a defect in correct.py or in the starter registry's layout)")
@@ -728,17 +737,58 @@ def replay(root: Path, wrote: bool, registry: Path | None = None) -> int:
     return status
 
 
-def on_registry(root: Path, registry: Path, data: dict, packs: list[tuple[Path, dict]], named: bool = False) -> int:
-    """init on a registry that is there, which the caller has read as `data`: compare it with
-    the packs, replay it, write nothing. With `named` (after a collision) the runner is told
-    this file's name; without, it finds the repository's registry itself, as `check` does."""
+def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[tuple[Path, dict]],
+                named: bool = False) -> int:
+    """init on a registry that is there, which the caller has read (its text and what it
+    holds): compare it with the packs, replay it, write nothing. With packs, or after a
+    collision, the runner is told this file's name; otherwise it finds the repository's
+    registry itself, as `check` does. With packs the file is read again after the replay: one
+    replaced meanwhile was compared in one state and replayed in another, and init then claims
+    neither answer."""
+    text, data = read
     whole = True
     if packs:
         lines, whole = pack_report(registry, data, packs)
         print("\n".join(lines))
-    status = replay(root, wrote=False, registry=registry if named else None)
+    status = replay(root, wrote=False, registry=registry if named or packs else None)
+    if packs:
+        try:
+            after = registry.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            after = None
+        if after != text:
+            print(f"\ncorrect init: {registry} changed while init compared it with the packs and replayed "
+                  "it, so what is listed above and the replay's result may be about two different files. "
+                  "Neither is claimed (exit 2).", file=sys.stderr)
+            return 2
     # A replay that passes with a pack row absent is not the state the caller asked for.
     return PACK_NOT_WHOLE if status == 0 and not whole else status
+
+
+def status(root: Path, args: list[str]) -> int:
+    """What the repository's registry holds, read and not replayed: no hook is started and
+    nothing is written. Exit 0 when it holds all of every pack named, 3 when it lacks part of
+    one, 2 when there is no registry this copy can read."""
+    pack_files, args = take_packs(args)
+    if args:
+        raise Refused(f"status does not take {' '.join(args)}")
+    need_yaml()
+    packs = [(path, load_pack(path)) for path in map(pack_path, pack_files)]
+    packs_agree(packs)
+    registry = governance_file(root, "rules.yaml")
+    try:
+        there = registry.is_file()
+    except OSError:
+        there = True  # the read below says why it cannot be read
+    if not there:
+        raise Refused(f"there is no registry at {registry}; run init first")
+    _text, data = replayable(registry)
+    lines, whole = pack_report(registry, data, packs)
+    print(f"correct status: {registry.relative_to(root)} is a registry of version {data['version']} with "
+          f"{len(data['rules'])} row(s). Not replayed: correct.py check replays it.")
+    if lines:
+        print("\n".join(lines))
+    return 0 if whole else PACK_NOT_WHOLE
 
 
 def init(root: Path, args: list[str]) -> int:
@@ -841,8 +891,8 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 0 if argv else 2
     command, rest = argv[0], argv[1:]
-    if command not in ("init", "check", "canary"):
-        print(f"correct: unknown command {command!r}; it takes init, check or canary", file=sys.stderr)
+    if command not in ("init", "check", "canary", "status"):
+        print(f"correct: unknown command {command!r}; it takes init, check, canary or status", file=sys.stderr)
         return 2
     try:
         # The arguments are read once. --root and its value come out first, and only what is left
@@ -855,7 +905,7 @@ def main(argv: list[str]) -> int:
             raise Refused("--root needs a directory, and got an empty value")
         tool = "rules_check.py" if command == "check" else "rules_canary.py"
         if "-h" in rest or "--help" in rest:
-            if command == "init":
+            if command in ("init", "status"):
                 print(__doc__)
                 return 0
             need_yaml()  # the tools import it before they parse their arguments
@@ -866,6 +916,8 @@ def main(argv: list[str]) -> int:
         root = resolve_root(named)
         if command == "init":
             return init(root, rest)
+        if command == "status":
+            return status(root, rest)
         need_yaml()
         need_registry(root, rest, flag=command == "check")
         return run_tool(tool, root, rest)
