@@ -18,7 +18,7 @@
       Read the repository's registry without replaying it: say whether it is a
       registry this copy replays, how many rows it has, and which of each pack's
       rows and hooks_not_rules entries it lacks or holds differently. Starts no
-      hook and writes nothing.
+      hook and writes nothing in the repository.
   correct.py check  [--root DIR] [runner options ...]
       Replay every row against its real enforcer (scripts/rules_check.py in this
       skill): --ci, --json, --markdown, --only ID ..., --base REF, --replay-only.
@@ -458,7 +458,7 @@ def registry_with_packs(packs: list[tuple[Path, dict]]) -> bytes:
     if not_rules:
         # A starter with a `hooks_not_rules` of its own would lose it to the one appended (YAML
         # keeps the last of two keys): what is expected back holds both, so that is refused.
-        expected["hooks_not_rules"] = dict(starter.get("hooks_not_rules") or {}, **not_rules)
+        expected["hooks_not_rules"] = dict(not_rules, **(starter.get("hooks_not_rules") or {}))
     if back != expected:
         raise Refused("the registry with the packs' rows does not read back as written; nothing written "
                       "(this is a defect in correct.py or in the starter registry's layout)")
@@ -479,7 +479,14 @@ def pack_report(registry: Path, data: dict, packs: list[tuple[Path, dict]]) -> t
         # Not a failed row: nothing was replayed. The command could not run on this file.
         raise Refused(f"{registry} does not read as a registry (a mapping whose `rules` is a list); "
                       "nothing written and nothing replayed")
-    rows = {r.get("id"): r for r in rules if isinstance(r, dict) and isinstance(r.get("id"), str)}
+    ids = [r.get("id") for r in rules if isinstance(r, dict) and isinstance(r.get("id"), str)]
+    twice = sorted({i for i in ids if ids.count(i) > 1})
+    if twice:
+        # The runner refuses such a registry too; which of the two rows a pack's would be
+        # compared with is the order they are written in.
+        raise Refused(f"{registry} holds the row id {', '.join(twice)} more than once; a row id is in a "
+                      "registry once, and nothing is compared or replayed until it is")
+    rows = {r["id"]: r for r in rules if isinstance(r, dict) and isinstance(r.get("id"), str)}
     held = data.get("hooks_not_rules") if isinstance(data.get("hooks_not_rules"), dict) else {}
     # Every (command, reason) the registry gives, the command by its words. A list of pairs, not
     # a mapping: a registry edited by hand can hold one command under two spellings with two
@@ -743,8 +750,9 @@ def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[
     holds): compare it with the packs, replay it, write nothing. With packs, or after a
     collision, the runner is told this file's name; otherwise it finds the repository's
     registry itself, as `check` does. With packs the file is read again after the replay: one
-    replaced meanwhile was compared in one state and replayed in another, and init then claims
-    neither answer."""
+    whose text changed meanwhile (line endings aside: both reads take any line ending as a
+    line's end) was compared in one state and replayed in another, and init then claims neither
+    answer."""
     text, data = read
     whole = True
     if packs:
@@ -767,7 +775,7 @@ def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[
 
 def status(root: Path, args: list[str]) -> int:
     """What the repository's registry holds, read and not replayed: no hook is started and
-    nothing is written. Exit 0 when it holds all of every pack named, 3 when it lacks part of
+    nothing is written in the repository. Exit 0 when it holds all of every pack named, 3 when it lacks part of
     one, 2 when there is no registry this copy can read."""
     pack_files, args = take_packs(args)
     if args:
@@ -775,11 +783,11 @@ def status(root: Path, args: list[str]) -> int:
     need_yaml()
     packs = [(path, load_pack(path)) for path in map(pack_path, pack_files)]
     packs_agree(packs)
-    registry = governance_file(root, "rules.yaml")
     try:
+        registry = governance_file(root, "rules.yaml")
         there = registry.is_file()
-    except OSError:
-        there = True  # the read below says why it cannot be read
+    except OSError as exc:
+        raise Refused(f"the repository's registry could not be looked for ({exc})") from exc
     if not there:
         raise Refused(f"there is no registry at {registry}; run init first")
     _text, data = replayable(registry)

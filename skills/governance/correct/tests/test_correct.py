@@ -1412,6 +1412,21 @@ class Packs(CorrectCase):
         self.assertIn(f"correct init: {registry} changed while init compared it with the packs and replayed it",
                       proc.stderr)
         self.assertIn("# touched by the gate", registry.read_text())
+        # The same when the replay fails (this gate allows everything, so the row's proof does
+        # not hold), and when the file is gone afterwards: neither answer is claimed.
+        changed = "correct init: {} changed while init compared it with the packs and replayed it".format(registry)
+        (self.repo / "scripts" / "gate.py").write_text("#!/usr/bin/env python3\n" + touch)
+        failed = self.run_correct("init", "--pack", str(self.pack()))
+        self.assertIn("FAIL", failed.stdout)
+        self.assertEqual(failed.returncode, 2, failed.stdout + failed.stderr)
+        self.assertIn(changed, failed.stderr)
+        (self.repo / "scripts" / "gate.py").write_text(
+            f"#!/usr/bin/env python3\nimport os\nif os.path.exists({str(registry)!r}):\n    os.remove({str(registry)!r})\n")
+        gone = self.run_correct("init", "--pack", str(self.pack()))
+        self.assertEqual(gone.returncode, 2, gone.stdout + gone.stderr)
+        self.assertIn(changed, gone.stderr)
+        self.assertNotIn("Traceback", gone.stderr)
+        self.assertFalse(registry.exists())
 
     def test_status_reads_the_registry_and_starts_no_hook(self) -> None:
         before = tree(self.repo)
@@ -1457,13 +1472,30 @@ class Packs(CorrectCase):
                  ("--pack", str(self.pack(dict(PACK, hooks_not_rules={"notify.sh": "one"}), "one.yaml")),
                   "--pack", str(self.pack(dict(LATER, hooks_not_rules={"notify.sh": "two"}), "two.yaml"))), written),
                 ("says `version: 2`", (), written.replace("version: 1\n", "version: 2\n", 1)),
-                ("does not read as a registry", ("--pack", str(self.pack())), "version: 1\nrules: 42\n")):
+                ("does not read as a registry", ("--pack", str(self.pack())), "version: 1\nrules: 42\n"),
+                ("does not read as a registry", (), "version: 1\nrules: 42\n")):
             with self.subTest(needle=needle):
                 registry.write_text(text)
                 proc = self.run_correct("status", *args)
                 self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
                 self.assertIn(needle, proc.stderr)
                 self.assertNotIn("Traceback", proc.stderr)
+        # A row copied in beside the row it was meant to replace: one id, twice. Which of the
+        # two a pack's row is compared with would be the order they are written in.
+        old, new = "- {id: no-bad, level: gap}\n", "- {id: no-bad, level: test}\n"
+        for order in (old + new, new + old):
+            for command in (("status",), ("status", "--pack", str(self.pack())), ("init", "--pack", str(self.pack()))):
+                with self.subTest(first=order.split("\n")[0], command=command):
+                    registry.write_text("version: 1\nrules:\n" + order)
+                    proc = self.run_correct(*command)
+                    self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                    self.assertIn("holds the row id no-bad more than once", proc.stderr)
+                    self.assertNotIn("replaying", proc.stdout)
+        # A governance folder that cannot be looked into (the look itself raises on some Pythons).
+        with unittest.mock.patch.object(correct, "governance_file", side_effect=PermissionError(13, "Permission denied")), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(correct.main(["status", "--root", str(self.repo)]), 2)
+        self.assertIn("correct status: the repository's registry could not be looked for", said.getvalue())
         help_ = self.run_correct("status", "--help")
         self.assertEqual(help_.returncode, 0, help_.stdout + help_.stderr)
         self.assertIn("correct.py status [--root DIR] [--pack FILE]...", help_.stdout)
@@ -1845,7 +1877,9 @@ class Packs(CorrectCase):
         for name, entry, refused in (
                 ("the same words, spaced another way, the same reason", {"notify.sh --x   --y": reason}, False),
                 ("the same words, another reason", {"notify.sh --x --y": "another reason"}, True),
-                ("another case, so another hook", {"Notify.sh --x --y": "another reason"}, False)):
+                ("another case, so another hook", {"Notify.sh --x --y": "another reason"}, False),
+                ("the same first two words and another third, so another hook",
+                 {"notify.sh --x --z": "another reason"}, False)):
             with self.subTest(name=name):
                 other = str(self.pack(dict(LATER, hooks_not_rules=entry), "later.yaml"))
                 if refused:
@@ -1901,6 +1935,11 @@ class Packs(CorrectCase):
             "version: 1\nhooks_not_rules: {ci.sh: the starter's own}\nrules:\n- id: branch-first\n")
         with self.assertRaises(correct.Refused) as caught:
             correct.registry_with_packs([(self.tmp / "pack.yaml", PACK)])
+        self.assertIn("does not read back as written", str(caught.exception))
+        # The same hook in the starter and in a pack, with two reasons: refused as well.
+        same_hook = dict(LATER, hooks_not_rules={"ci.sh": "the pack's reason"})
+        with self.assertRaises(correct.Refused) as caught:
+            correct.registry_with_packs([(self.tmp / "later.yaml", same_hook)])
         self.assertIn("does not read back as written", str(caught.exception))
         # With no pack that names a hook nothing is appended under that key, and the starter's stands.
         text = correct.registry_with_packs([(self.tmp / "later.yaml", LATER)]).decode()

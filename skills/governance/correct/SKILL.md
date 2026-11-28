@@ -37,7 +37,7 @@ name the repository with `--root`. It needs `python3`, `git` and PyYAML.
   cases use into the repository's `scripts/`, a governance policy file if there
   is none, and the hook entry in `.claude/settings.json`. Then it replays the
   registry and exits with the replay's status. Read this before running it: from
-  then on an edit on `main` or `master` in that repository is refused, and the
+  then on, where the harness runs the hook, an edit on `main` or `master` in that repository is refused, and the
   refusal names the fix (a branch); `BSTACK_ALLOW_MAIN_EDIT=<reason>` in the
   session's environment is the hook's documented exception. `--dry-run` lists
   what would be written and is refused wherever the real run is refused before
@@ -96,15 +96,16 @@ name the repository with `--root`. It needs `python3`, `git` and PyYAML.
   differently, replays what is there, and exits 3 when the replay passes and
   something of the pack is absent. Copy those rows by hand, or keep your own rows
   for the same hooks. With a pack the runner is told the registry's name, and the
-  file is read again after the replay: if it changed in between, `init` exits 2 and
+  file is read again after the replay: if its text changed in between (line endings aside), `init` exits 2 and
   claims neither the comparison nor the replay. A file replaced and put back
   exactly as it was during the replay is not noticed.
 - **`status`** reads the registry and replays nothing: it starts no hook and
-  writes nothing. It says whether the registry is one this copy replays and how
+  writes nothing in the repository. It says whether the registry is one this copy replays and how
   many rows it has, and with `--pack FILE` which of the pack's rows and
   `hooks_not_rules` entries it lacks or holds differently. Exit 0 when it holds all
   of every pack, 3 when it lacks part of one, 2 when there is no registry this copy
-  can read or a pack is refused. Whether the rows hold is `check`'s to say.
+  can read (one that holds a row id twice counts) or a pack is refused. Whether
+  the rows hold is `check`'s to say.
 - **`check`** replays every row (`scripts/rules_check.py`): each proof and
   control goes through the hook entry the harness would run, and the row fails
   on a proof that is allowed, a control that is refused, a crash, or a missing
