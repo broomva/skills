@@ -765,7 +765,8 @@ def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[
     with the packs, replay it, write none of the files init manages. With packs, or after a
     collision, the runner is told this file's name; otherwise it finds the repository's registry
     itself, as `check` does. The comparison and the replay are two reads of the file: a change
-    made to it in between can make them disagree, and init does not look for one."""
+    made to it in between can make them disagree, and init does not look for one; a named pipe
+    put there in between makes the runner wait for a writer, as `check` does on such a path."""
     _text, data = read
     whole = True
     if packs:

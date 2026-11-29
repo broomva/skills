@@ -97,7 +97,8 @@ name the repository with `--root`. It needs `python3`, `git` and PyYAML.
   something of the pack is absent. Copy those rows by hand, or keep your own rows
   for the same hooks. With a pack the runner is told the registry's name. The list
   and the replay are two reads of the file: a change made to it between them can make
-  them disagree, and `init` does not look for one.
+  them disagree, and `init` does not look for one; a named pipe put there in between
+  makes the runner wait for a writer, as `check` does on such a path.
 - **`status`** reads the registry and replays nothing: it starts no hook and
   writes nothing in the repository: `correct.py` writes no bytecode, though a Python whose own startup imports something (a virtual environment's setuptools hook) may, so callers run it with `python3 -B`. It says whether the registry's version is one this copy replays (the runner's other refusals, such as a `class_threshold` that is no number, are `check`'s to find) and how
   many rows it has, and with `--pack FILE` which of the pack's rows and
