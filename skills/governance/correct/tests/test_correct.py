@@ -565,7 +565,7 @@ class Init(CorrectCase):
                     self.assertIn(f"correct init: the link that creates {folder}/rules.yaml answered that the name "
                                   "is taken. What is there is kept. Written before it: scripts/branch-first-hook.py, ",
                                   out.getvalue())
-                    self.assertNotIn("replay", out.getvalue())
+                    self.assertNotIn("replaying", out.getvalue())  # no replay starts
                     self.assertTrue(registry.is_dir() if kind == "folder" else registry.is_symlink())
                     self.assertEqual([p.name for p in registry.parent.iterdir() if p.name.startswith(".rules")], [])
 
@@ -870,6 +870,24 @@ class Init(CorrectCase):
         self.assertEqual(registry.read_bytes(), theirs)
         self.assertEqual(self.run_correct("check", "--registry", str(registry)).returncode, 1)
         self.assertEqual(self.run_correct("check", "--registry", str(other)).returncode, 0)
+
+    def test_an_init_whose_registry_cannot_be_written_says_the_hook_is_in_place(self) -> None:
+        """The hook and its settings entry are written before the registry. When the registry's
+        write fails, init exits 2 and says the repository is not set up, and it has already said
+        that the hook is in place: it refuses edits on main from now on where the harness runs it."""
+        real = correct.write_file
+
+        def full(path, content, executable, new=False):
+            if new:
+                raise OSError(27, "File too large", str(path))
+            return real(path, content, executable, new=new)
+        out, err = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.object(correct, "write_file", full), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err), unittest.mock.patch.dict(os.environ, self.env):
+            self.assertEqual(correct.main(["init", "--root", str(self.repo)]), 2)
+        self.assertIn("the starter rule's hook is in place", out.getvalue())
+        self.assertIn("File too large", err.getvalue())
+        self.assertNotIn("replaying", out.getvalue())
 
     def test_a_link_that_was_made_and_answers_that_the_name_is_taken_is_replayed_as_a_registry_that_was_there(self) -> None:
         """A retried link request can find its own first attempt and answer "name taken". init
@@ -1888,13 +1906,13 @@ class Packs(CorrectCase):
             ("`hosts` is not a list of host group names", dict(row, hosts=["mac", True])),
             ("`occurrences` is not a list", dict(row, occurrences={"n": 2})),
         ]
-        # Each bad row comes after a good one: every row is checked, not the first alone.
-        good = dict(gap, id="a-good-row-first")
+        # Each bad row sits between two good ones: every row is checked, not the first or last alone.
+        good, after = dict(gap, id="a-good-row-first"), dict(gap, id="a-good-row-last")
         for needle, bad in cases:
             with self.subTest(needle=needle, row=repr(bad)[:80]):
                 base = LATER if bad["id"] == gap["id"] else PACK
                 self.refused(f"the row `{bad['id']}` cannot be replayed: {needle}", "--pack",
-                             str(self.pack(dict(base, rules=[good, bad]), "shape.yaml")))
+                             str(self.pack(dict(base, rules=[good, bad, after]), "shape.yaml")))
 
     def test_a_pack_file_that_is_not_there_or_not_named_is_refused(self) -> None:
         self.refused("there is no pack at", "--pack", str(self.tmp / "absent.yaml"))

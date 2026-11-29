@@ -192,9 +192,9 @@ def need_registry(root: Path, args: list[str], flag: bool = False) -> None:
     replayable(registry)
 
 
-def replayable(registry: Path) -> tuple[str, dict]:
+def replayable(registry: Path) -> dict:
     """The file is YAML, and a registry of a version this copy of the skill replays. Returns
-    what it read: the file's text, and the mapping it holds."""
+    the mapping it holds."""
     yaml = yaml_module()
     try:
         text = registry.read_text(encoding="utf-8")
@@ -206,7 +206,7 @@ def replayable(registry: Path) -> tuple[str, dict]:
         raise Refused(f"{registry} says `version: {version!r}`, and this copy of the skill replays "
                       f"version {' or '.join(map(str, REGISTRY_VERSIONS))}. Update the skill, or correct "
                       "the registry's `version:`.")
-    return text, data
+    return data
 
 
 CRASHED = 70
@@ -759,7 +759,7 @@ def replay(root: Path, wrote: bool, registry: Path | None = None) -> int:
     return status
 
 
-def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[tuple[Path, dict]],
+def on_registry(root: Path, registry: Path, data: dict, packs: list[tuple[Path, dict]],
                 named: bool = False) -> int:
     """init on a registry that is there, which the caller has read (what it holds): compare it
     with the packs, replay it, write none of the files init manages. With packs, or after a
@@ -767,7 +767,6 @@ def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[
     itself, as `check` does. The comparison and the replay are two reads of the file: a change
     made to it in between can make them disagree, and init does not look for one; a named pipe
     put there in between makes the runner wait for a writer, as `check` does on such a path."""
-    _text, data = read
     whole = True
     if packs:
         lines, whole = pack_report(registry, data, packs)
@@ -809,7 +808,7 @@ def status(root: Path, args: list[str]) -> int:
     if not stat.S_ISREG(found.st_mode):
         # A folder, a pipe, a device: reading one would fail, or wait for a writer forever.
         raise Refused(f"{registry} is not a file; a registry is one")
-    _text, data = replayable(registry)
+    data = replayable(registry)
     lines, whole = pack_report(registry, data, packs)
     print(f"correct status: {registry.relative_to(root)} is a registry of version {data['version']} with "
           f"{len(data['rules'])} row(s). Not replayed: correct.py check replays it.")
@@ -880,6 +879,10 @@ def init(root: Path, args: list[str]) -> int:
     # new-style folder that is the old folder, while the plan writes into the new one.
     target = writes[-1][0]
     for path, content, executable in writes:
+        if path == target:
+            # The registry is written last: the hook and its settings entry are in place now,
+            # whatever happens to the registry's write or to a replay.
+            hook_notice()
         try:
             # The registry is created, never replaced. It was not there when this run looked;
             # if another init has published one since, that one stands, whatever is in it.
@@ -901,9 +904,6 @@ def init(root: Path, args: list[str]) -> int:
                 raise Refused(f"what is at {name} could not be read ({unreadable}).") from why
             if not a_file:
                 raise Refused(f"there is no regular file at {name}.") from why
-            # The hook and its settings entry were written before the registry: the notice holds
-            # here too, and is said before this replay as before the other.
-            hook_notice()
             # This file, at this name, from here on: read here, and the runner is told its name
             # (another governance folder may hold a registry too).
             return on_registry(root, target, replayable(target), packs, named=True)
@@ -914,21 +914,21 @@ def init(root: Path, args: list[str]) -> int:
                           ) from exc
         done.append(str(path.relative_to(root)))
         say_left(path.parent.relative_to(root), left)
-    hook_notice()
     # With packs the runner is told the file init wrote: a registry another process puts in the
     # other governance folder meanwhile would otherwise be replayed in its place.
     return replay(root, wrote=True, registry=target if packs else None)
 
 
 def hook_notice() -> None:
-    """Said once the starter hook and its settings entry are in place, before the replay
-    (run_tool flushes what was printed before it starts the runner): a caller that stops a slow
-    replay must already have been told. It says what init did, not what the harness will do:
-    settings can keep the harness from running the hook (disableAllHooks), and the replay is
-    what finds that."""
+    """Said once the starter hook and its settings entry are in place, before the registry is
+    written and so before any replay (run_tool flushes what was printed before it starts the
+    runner): a caller that stops a slow replay, or an init whose registry cannot be written,
+    has already been told. It says what init did, not what the harness will do: settings can
+    keep the harness from running the hook (disableAllHooks), and a replay is what finds that."""
     print("correct init: the starter rule's hook is in place and registered in this repository's settings. "
-          "Where the harness runs it, an edit on main or master in this repository is refused; work on a "
-          "branch. The replay below checks the registration.")
+          "Where the harness runs it, an edit on main or master in this repository is refused (files git "
+          "ignores aside); work on a "
+          "branch. A replay of the registry checks the registration.", flush=True)
 
 
 def main(argv: list[str]) -> int:

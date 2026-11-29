@@ -37,7 +37,7 @@ name the repository with `--root`. It needs `python3`, `git` and PyYAML.
   cases use into the repository's `scripts/`, a governance policy file if there
   is none, and the hook entry in `.claude/settings.json`. Then it replays the
   registry and exits with the replay's status. Read this before running it: from
-  then on, where the harness runs the hook, an edit on `main` or `master` in that repository is refused, and the
+  then on, where the harness runs the hook, an edit on `main` or `master` in that repository is refused (files git ignores aside), and the
   refusal names the fix (a branch); `BSTACK_ALLOW_MAIN_EDIT=<reason>` in the
   session's environment is the hook's documented exception. `--dry-run` lists
   what would be written and is refused wherever the real run is refused before

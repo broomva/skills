@@ -316,10 +316,8 @@ MUTANTS: list[tuple[str, str, str]] = [
      "    packs = [(path, load_pack(path)) for path in map(pack_path, pack_files)]\n",
      "    packs = [] if governance_file(root, \"rules.yaml\").exists() else "
      "[(path, load_pack(path)) for path in map(pack_path, pack_files)]\n"),
-    ("the notice that main is closed comes after the replay, if the replay ends",
-     "    hook_notice()\n    # With packs the runner is told the file init wrote",
-     "    status = replay(root, wrote=True, registry=target if packs else None)\n    hook_notice()\n    return status\n"
-     "    # With packs the runner is told the file init wrote"),
+    ("the notice that the hook is in place is never said",
+     "        if path == target:\n            # The registry is written last", "        if False:\n            # The registry is written last"),
     ("a key given twice in a pack is taken, and the first block is dropped",
      "                    elif key in seen:\n", "                    elif False:\n"),
     ("a merge key is taken, and drops what a later key of the same name replaces",
@@ -652,8 +650,11 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("status compares only the last pack given",
      "    lines, whole = pack_report(registry, data, packs)\n    print(f\"correct status:",
      "    lines, whole = pack_report(registry, data, packs[-1:])\n    print(f\"correct status:"),
-    ("an init whose registry name was taken says nothing of the hook it put in place",
-     "            hook_notice()\n            # This file, at this name", "            # This file, at this name"),
+    ("the notice that the hook is in place is said only after the registry is written",
+     "        if path == target:\n            # The registry is written last: the hook and its settings entry are in place now,\n            # whatever happens to the registry's write or to a replay.\n            hook_notice()\n",
+     "        if path == target:\n            pass\n"),
+    ("only the last row of a pack is shape-checked",
+     "    for row in rules:\n        problem = row_shape(row)\n", "    for row in rules[-1:]:\n        problem = row_shape(row)\n"),
     ("only the first row of a pack is shape-checked",
      "    for row in rules:\n        problem = row_shape(row)\n", "    for row in rules[:1]:\n        problem = row_shape(row)\n"),
 ]
