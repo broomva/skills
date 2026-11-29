@@ -1576,11 +1576,16 @@ class Packs(CorrectCase):
                           ("folder", lambda at: at.mkdir())):
             with self.subTest(registry=name):
                 how(newer / "rules.yaml")
-                proc = subprocess.run([sys.executable, "-I", str(CORRECT), "status"], cwd=str(self.repo), env=self.env,
-                                      capture_output=True, text=True, timeout=60)
+                try:
+                    proc = subprocess.run([sys.executable, "-I", str(CORRECT), "status"], cwd=str(self.repo),
+                                          env=self.env, capture_output=True, text=True, timeout=20)
+                except subprocess.TimeoutExpired:
+                    # A failure, not an error: the mutation runner counts only failures as killed.
+                    raise self.failureException(f"status waited on a {name} at the registry's path") from None
+                finally:
+                    shutil.rmtree(newer / "rules.yaml") if name == "folder" else (newer / "rules.yaml").unlink()
                 self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
                 self.assertIn("rules.yaml is not a file; a registry is one", proc.stderr)
-                shutil.rmtree(newer / "rules.yaml") if name == "folder" else (newer / "rules.yaml").unlink()
         newer.rmdir()
         # A file named .broomva holds no registry: the older folder's is the one.
         newer.write_text("not a folder\n")
@@ -2401,6 +2406,14 @@ class VendoredCheckCanFail(unittest.TestCase):
 
 
 class Shipped(unittest.TestCase):
+    def test_the_mutation_shards_hold_every_entry_once(self) -> None:
+        import mutate_correct  # noqa: PLC0415
+        plan = list(range(len(mutate_correct.MUTANTS) + len(mutate_correct.VENDORED_MUTANTS)))
+        for n in (1, 4, 8):
+            shards = [mutate_correct.shard(plan, k, n) for k in range(1, n + 1)]
+            self.assertEqual(sorted(i for part in shards for i in part), plan, n)
+            self.assertTrue(all(len(part) in (len(plan) // n, -(-len(plan) // n)) for part in shards), n)
+
     def test_the_vendored_files_are_the_recorded_ones(self) -> None:
         self.assertEqual(vendored.mismatches(), [])
 

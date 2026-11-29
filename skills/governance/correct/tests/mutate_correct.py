@@ -682,6 +682,11 @@ def run(snapshot: Path, target: Path, mutant: tuple[str, str, str]) -> tuple[str
     return name, "killed"
 
 
+def shard(plan: list, k: int, n: int) -> list:
+    """Shard K of N: every Nth entry from the Kth. The N shards hold each entry once."""
+    return plan[k - 1::n]
+
+
 def main(argv: list[str]) -> int:
     plan = [(TARGET, m) for m in MUTANTS] + [(VENDORED, m) for m in VENDORED_MUTANTS]
     k, n = 1, 1
@@ -697,7 +702,7 @@ def main(argv: list[str]) -> int:
             print(f"mutant no longer applies (its text is not found exactly once): {name}", file=sys.stderr)
         return 2
     everything = len(plan)
-    plan = plan[k - 1::n]
+    plan = shard(plan, k, n)
     if argv:
         print(f"shard {k}/{n}: {len(plan)} of {everything} mutants", flush=True)
     # One snapshot for the whole run: an edit to the live skill while this runs cannot mix
