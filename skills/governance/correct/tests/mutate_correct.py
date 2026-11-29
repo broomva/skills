@@ -630,6 +630,16 @@ MUTANTS: list[tuple[str, str, str]] = [
      "                other = \"another pack gives\"\n"),
     ("a root behind a folder that cannot be entered is a traceback",
      "        except OSError as exc:  # a folder on the way", "        except LookupError as exc:  # a folder on the way"),
+    ("a file named .broomva stops the look for the registry",
+     "        except (FileNotFoundError, NotADirectoryError):\n            continue\n",
+     "        except FileNotFoundError:\n            continue\n"),
+    ("a registry that holds one row id twice as a decimal number is compared by whichever row comes last",
+     "isinstance(r.get(\"id\"), (str, int, float))]", "isinstance(r.get(\"id\"), (str, int))]"),
+    ("a registry that is no longer text after the replay is a traceback",
+     "        except (OSError, UnicodeDecodeError):\n            after = None\n",
+     "        except OSError:\n            after = None\n"),
+    ("status reads a registry path that is a pipe, and waits for a writer",
+     "    if not stat.S_ISREG(found.st_mode):\n", "    if False:\n"),
 ]
 
 # The manifest checker is a gate too (CI runs it), so it is broken here as well.

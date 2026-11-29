@@ -816,6 +816,9 @@ def status(root: Path, args: list[str]) -> int:
     registry, found = registry_file(root)
     if found is None:
         raise Refused(f"there is no registry at {registry}; run init first")
+    if not stat.S_ISREG(found.st_mode):
+        # A folder, a pipe, a device: reading one would fail, or wait for a writer forever.
+        raise Refused(f"{registry} is not a file; a registry is one")
     _text, data = replayable(registry)
     lines, whole = pack_report(registry, data, packs)
     print(f"correct status: {registry.relative_to(root)} is a registry of version {data['version']} with "

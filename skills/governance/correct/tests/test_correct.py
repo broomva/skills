@@ -1428,6 +1428,15 @@ class Packs(CorrectCase):
         self.assertIn(changed, gone.stderr)
         self.assertNotIn("Traceback", gone.stderr)
         self.assertFalse(registry.exists())
+        # And when what is left is no longer text.
+        (self.repo / "scripts" / "gate.py").write_text(GATE)
+        self.assertEqual(self.run_correct("init", "--pack", str(self.pack())).returncode, 0)
+        (self.repo / "scripts" / "gate.py").write_text(
+            f"#!/usr/bin/env python3\nopen({str(registry)!r}, 'ab').write(b'\\xff\\xfe')\n")
+        garbled = self.run_correct("init", "--pack", str(self.pack()))
+        self.assertEqual(garbled.returncode, 2, garbled.stdout + garbled.stderr)
+        self.assertIn(changed, garbled.stderr)
+        self.assertNotIn("Traceback", garbled.stderr)
 
     def test_status_reads_the_registry_and_starts_no_hook(self) -> None:
         before = tree(self.repo)
@@ -1519,13 +1528,14 @@ class Packs(CorrectCase):
                     self.assertIn("holds the row id no-bad more than once", proc.stderr)
                     self.assertNotIn("replaying", proc.stdout)
         # The same with ids that are numbers, as a ticket number is.
-        registry.write_text("version: 1\nrules:\n- {id: 4147, level: gap}\n- {id: 4147, level: test}\n" + old)
-        for command in (("status",), ("status", "--pack", str(self.pack())), ("init", "--pack", str(self.pack()))):
-            with self.subTest(numbers=command):
-                proc = self.run_correct(*command)
-                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-                self.assertIn("holds the row id 4147 more than once", proc.stderr)
-                self.assertNotIn("replaying", proc.stdout)
+        for number in ("4147", "41.47"):
+            registry.write_text(f"version: 1\nrules:\n- {{id: {number}, level: gap}}\n- {{id: {number}, level: test}}\n" + old)
+            for command in (("status",), ("status", "--pack", str(self.pack())), ("init", "--pack", str(self.pack()))):
+                with self.subTest(number=number, command=command):
+                    proc = self.run_correct(*command)
+                    self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                    self.assertIn(f"holds the row id {number} more than once", proc.stderr)
+                    self.assertNotIn("replaying", proc.stdout)
         # A governance folder that cannot be looked into is not "no registry there": the
         # registry in the other folder is not answered for (Path.exists() says False for
         # such a folder on Python 3.14, and raises on 3.12).
@@ -1557,6 +1567,27 @@ class Packs(CorrectCase):
             self.assertEqual(correct.main(["status", "--root", str(self.repo)]), 2)
         self.assertIn("correct status: the repository's registry could not be looked for", said.getvalue())
         shutil.rmtree(newer)
+        # A registry path that is a named pipe, or a link to one, is refused at once: reading
+        # it would wait for a writer that never comes.
+        pipe = self.tmp / "pipe"
+        os.mkfifo(pipe)
+        newer.mkdir()
+        for name, how in (("pipe", lambda at: os.mkfifo(at)), ("link to a pipe", lambda at: at.symlink_to(pipe)),
+                          ("folder", lambda at: at.mkdir())):
+            with self.subTest(registry=name):
+                how(newer / "rules.yaml")
+                proc = subprocess.run([sys.executable, "-I", str(CORRECT), "status"], cwd=str(self.repo), env=self.env,
+                                      capture_output=True, text=True, timeout=60)
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                self.assertIn("rules.yaml is not a file; a registry is one", proc.stderr)
+                shutil.rmtree(newer / "rules.yaml") if name == "folder" else (newer / "rules.yaml").unlink()
+        newer.rmdir()
+        # A file named .broomva holds no registry: the older folder's is the one.
+        newer.write_text("not a folder\n")
+        proc = self.run_correct("status", "--pack", str(self.pack()))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("correct status: .control/rules.yaml is a registry", proc.stdout)
+        newer.unlink()
         help_ = self.run_correct("status", "--help")
         self.assertEqual(help_.returncode, 0, help_.stdout + help_.stderr)
         self.assertIn("correct.py status [--root DIR] [--pack FILE]...", help_.stdout)
