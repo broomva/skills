@@ -774,10 +774,7 @@ def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[
         print("\n".join(lines))
     status = replay(root, wrote=False, registry=registry if named or packs else None)
     if packs:
-        try:
-            after = registry.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            after = None
+        after = text_if_regular(registry)
         if after != text:
             print(f"\ncorrect init: {registry} changed while init compared it with the packs and replayed "
                   "it, so what is listed above and the replay's result may be about two different files. "
@@ -785,6 +782,20 @@ def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[
             return 2
     # A replay that passes with a pack row absent is not the state the caller asked for.
     return PACK_NOT_WHOLE if status == 0 and not whole else status
+
+
+def text_if_regular(path: Path) -> str | None:
+    """The file's text, or None when it is gone, unreadable or not text. Opened without waiting:
+    a named pipe put at the path reads as empty at once, so no writer is waited for."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with open(fd, encoding="utf-8", closefd=True) as handle:
+        try:
+            return handle.read()
+        except (OSError, UnicodeDecodeError):
+            return None
 
 
 def registry_file(root: Path) -> tuple[Path, os.stat_result | None]:
@@ -842,10 +853,16 @@ def init(root: Path, args: list[str]) -> int:
     packs_agree(packs)
     # With packs init says whether the registry holds them, so it looks as status does: a
     # governance folder it cannot look into is refused, not passed over for the other one.
-    registry = registry_file(root)[0] if packs else governance_file(root, "rules.yaml")
-    if registry.exists() and not registry.is_file():
+    if packs:
+        # The one look decides: a folder whose permissions change after it is not looked at again.
+        registry, found = registry_file(root)
+        there, a_file = found is not None, found is not None and stat.S_ISREG(found.st_mode)
+    else:
+        registry = governance_file(root, "rules.yaml")
+        there, a_file = registry.exists(), registry.is_file()
+    if there and not a_file:
         raise Refused(f"{registry.relative_to(root)} exists and is not a regular file; nothing written")
-    if registry.exists():
+    if there:
         # Set up already. Nothing is written, and the answer is still the replay's: a registry
         # that exists and does not hold is not a success. That is true of a dry run too: with
         # nothing to write, the dry run and the real run are the same run.
@@ -922,7 +939,9 @@ def init(root: Path, args: list[str]) -> int:
     print("correct init: the starter rule's hook is in place and registered in this repository's settings. "
           "Where the harness runs it, an edit on main or master in this repository is refused; work on a "
           "branch. The replay below checks the registration.")
-    return replay(root, wrote=True)
+    # With packs the runner is told the file init wrote: a registry another process puts in the
+    # other governance folder meanwhile would otherwise be replayed in its place.
+    return replay(root, wrote=True, registry=target if packs else None)
 
 
 def main(argv: list[str]) -> int:

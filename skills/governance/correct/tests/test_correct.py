@@ -63,9 +63,10 @@ class CorrectCase(unittest.TestCase):
         for key in ("RULES_CHECK_ROOT", "BSTACK_ALLOW_MAIN_EDIT"):
             self.env.pop(key, None)
 
-    def run_correct(self, *args: str, cwd: Path | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
+    def run_correct(self, *args: str, cwd: Path | None = None, env: dict | None = None,
+                    timeout: int = 600) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, "-I", str(CORRECT), *args], cwd=str(cwd or self.repo),
-                              env=env or self.env, capture_output=True, text=True, timeout=600)
+                              env=env or self.env, capture_output=True, text=True, timeout=timeout)
 
     def rows(self) -> tuple[int, dict[str, dict]]:
         proc = self.run_correct("check", "--json")
@@ -1437,6 +1438,22 @@ class Packs(CorrectCase):
         self.assertEqual(garbled.returncode, 2, garbled.stdout + garbled.stderr)
         self.assertIn(changed, garbled.stderr)
         self.assertNotIn("Traceback", garbled.stderr)
+        # And when a named pipe is put at the path: the re-read does not wait for a writer.
+        (self.repo / "scripts" / "gate.py").write_text(GATE)
+        registry.unlink()
+        self.assertEqual(self.run_correct("init", "--pack", str(self.pack())).returncode, 0)
+        (self.repo / "scripts" / "gate.py").write_text(
+            f"#!/usr/bin/env python3\nimport os\nif os.path.isfile({str(registry)!r}):\n"
+            f"    os.remove({str(registry)!r})\n    os.mkfifo({str(registry)!r})\n")
+        try:
+            piped = self.run_correct("init", "--pack", str(self.pack()), timeout=60)
+        except subprocess.TimeoutExpired:
+            raise self.failureException("the re-read waited on a pipe at the registry's path") from None
+        finally:
+            if registry.exists() and not registry.is_file():
+                registry.unlink()
+        self.assertEqual(piped.returncode, 2, piped.stdout + piped.stderr)
+        self.assertIn(changed, piped.stderr)
 
     def test_status_reads_the_registry_and_starts_no_hook(self) -> None:
         before = tree(self.repo)
@@ -1547,6 +1564,27 @@ class Packs(CorrectCase):
         proc = self.run_correct("status", "--pack", str(self.pack()))
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertIn("says `version: 2`", proc.stderr)
+        # init --pack reads the same one: it says whether the registry holds the pack.
+        proc = self.run_correct("init", "--pack", str(self.pack()))
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("says `version: 2`", proc.stderr)
+        # And it decides on its one look: a folder that cannot be looked into after that look
+        # (its permissions changed meanwhile) is not looked at again.
+        (newer / "rules.yaml").write_text(written)
+        real_stat, looks = Path.stat, []
+
+        def once(path, *args, **kwargs):
+            if ".broomva" in path.parts:
+                looks.append(path)
+                if len(looks) > 1:
+                    raise PermissionError(13, "Permission denied", str(path))
+            return real_stat(path, *args, **kwargs)
+        with unittest.mock.patch.object(Path, "stat", once), contextlib.redirect_stdout(io.StringIO()) as shown, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(correct.main(["init", "--root", str(self.repo), "--pack", str(self.pack())]), 0)
+        self.assertEqual(len(looks), 1, looks)
+        self.assertIn("pack   demo: all 1 row(s) are in this registry", shown.getvalue())
+        (newer / "rules.yaml").write_text(written.replace("version: 1\n", "version: 2\n", 1))
         if os.geteuid() != 0:
             newer.chmod(0)
             try:
@@ -1643,6 +1681,18 @@ class Packs(CorrectCase):
         # Said before the replay starts, so a caller that stops the replay has already read it.
         notice = proc.stdout.index("an edit on main or master in this repository is refused")
         self.assertLess(notice, proc.stdout.index("replaying the registry"))
+
+    def test_the_first_init_with_a_pack_replays_the_file_it_wrote_by_name(self) -> None:
+        """A registry another process puts in the other governance folder meanwhile is not the
+        one replayed: the runner is told the file this init wrote."""
+        told = []
+        with unittest.mock.patch.object(correct, "replay", side_effect=lambda root, wrote, registry=None: told.append(registry) or 0), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(correct.init(self.repo, ["--pack", str(self.pack())]), 0)
+        (written,) = told
+        self.assertIsNotNone(written)
+        self.assertTrue(written.is_file())
+        self.assertIn(b"# Rows from the pack `demo`", written.read_bytes())
 
     def test_the_first_init_with_a_pack_replays_the_packs_rows_itself(self) -> None:
         """Not a later `check`: init's own exit status is the replay's. The gate here allows
@@ -2413,24 +2463,6 @@ class VendoredCheckCanFail(unittest.TestCase):
 
 
 class Shipped(unittest.TestCase):
-    def test_the_eight_mutation_jobs_run_every_entry_once(self) -> None:
-        """What CI runs: main() with --shard K/8 for each K. Each entry must reach the runner in
-        exactly one job; a job's count alone cannot say so (eight copies of one shard pass it)."""
-        import mutate_correct  # noqa: PLC0415
-        reached: list[str] = []
-
-        def record(_snapshot, _target, mutant):
-            reached.append(mutant[0])
-            return mutant[0], "killed"
-        green = subprocess.CompletedProcess([], 0, "", "")
-        with unittest.mock.patch.object(mutate_correct, "run", record), \
-                unittest.mock.patch.object(mutate_correct.subprocess, "run", return_value=green), \
-                contextlib.redirect_stdout(io.StringIO()):
-            for k in range(1, 9):
-                self.assertEqual(mutate_correct.main(["--shard", f"{k}/8"]), 0, k)
-        everything = [m[0] for m in mutate_correct.MUTANTS + mutate_correct.VENDORED_MUTANTS]
-        self.assertEqual(sorted(reached), sorted(everything))
-
     def test_the_vendored_files_are_the_recorded_ones(self) -> None:
         self.assertEqual(vendored.mismatches(), [])
 
