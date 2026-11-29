@@ -1225,8 +1225,9 @@ class Packs(CorrectCase):
         self.assertIn("is NOT all in this registry", proc.stdout)
         self.assertIn(f"row(s) missing: {LATER['rules'][0]['id']}", proc.stdout)
         self.assertIn(COPY_BY_HAND, proc.stdout)
-        # With a pack the runner is told the name of the registry init compared.
-        self.assertIn(f"correct init: replaying the registry at {correct.governance_file(self.repo, 'rules.yaml')}\n",
+        # With a pack the runner replays the text init compared, and the reader is told which file that is.
+        self.assertIn(f"correct init: replaying the registry at {correct.governance_file(self.repo, 'rules.yaml')} "
+                      "(the text compared above)\n",
                       proc.stdout)
         self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
 
@@ -1398,62 +1399,35 @@ class Packs(CorrectCase):
         self.assertIn("           row(s) that differ from the pack: later-gap\n", proc.stdout)
         self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
 
-    def test_a_registry_that_changes_during_the_replay_is_claimed_neither_way(self) -> None:
-        """init compares the registry it read, then the runner replays the file. If the file
-        changes in between, the two answers may be about two different files."""
+    def test_with_a_pack_the_replay_is_of_the_text_compared(self) -> None:
+        """init compares the registry it read and gives the runner a copy of that text, so the
+        comparison and the replay are about one read, whatever happens to the file meanwhile."""
         self.assertEqual(self.run_correct("init", "--pack", str(self.pack())).returncode, 0)
         registry = correct.governance_file(self.repo, "rules.yaml")
-        quiet = self.run_correct("init", "--pack", str(self.pack()))
-        self.assertEqual(quiet.returncode, 0, quiet.stdout + quiet.stderr)  # the control: nothing changes it
-        # The gate the pack's row replays now touches the registry each time it runs.
+        compared = registry.read_text()
+        seen = []
+
+        def record(root, wrote, registry=None, shown=None):
+            seen.append((registry, registry.read_text() if registry else None, shown))
+            return 0
+        with unittest.mock.patch.object(correct, "replay", side_effect=record), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(correct.init(self.repo, ["--pack", str(self.pack())]), 0)
+        ((copy, text, shown),) = seen
+        self.assertIsNotNone(copy)
+        self.assertEqual(text, compared)
+        self.assertNotIn(self.repo, copy.parents)
+        self.assertFalse(copy.exists())  # removed once replayed
+        self.assertIn(str(registry), shown)
+        # End to end: a gate that rewrites the registry while it is replayed changes neither
+        # answer; the file is changed all the same, and the next run reads it as it is then.
         touch = f"open({str(registry)!r}, 'a').write('# touched by the gate\\n')\n"
         (self.repo / "scripts" / "gate.py").write_text(GATE.replace("event = json.load", touch + "event = json.load"))
         proc = self.run_correct("init", "--pack", str(self.pack()))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("pack   demo: all 1 row(s) are in this registry", proc.stdout)
-        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        self.assertIn(f"correct init: {registry} changed while init compared it with the packs and replayed it",
-                      proc.stderr)
+        self.assertIn(f"replaying the registry at {registry} (the text compared above)", proc.stdout)
         self.assertIn("# touched by the gate", registry.read_text())
-        # The same when the replay fails (this gate allows everything, so the row's proof does
-        # not hold), and when the file is gone afterwards: neither answer is claimed.
-        changed = "correct init: {} changed while init compared it with the packs and replayed it".format(registry)
-        (self.repo / "scripts" / "gate.py").write_text("#!/usr/bin/env python3\n" + touch)
-        failed = self.run_correct("init", "--pack", str(self.pack()))
-        self.assertIn("FAIL", failed.stdout)
-        self.assertEqual(failed.returncode, 2, failed.stdout + failed.stderr)
-        self.assertIn(changed, failed.stderr)
-        (self.repo / "scripts" / "gate.py").write_text(
-            f"#!/usr/bin/env python3\nimport os\nif os.path.exists({str(registry)!r}):\n    os.remove({str(registry)!r})\n")
-        gone = self.run_correct("init", "--pack", str(self.pack()))
-        self.assertEqual(gone.returncode, 2, gone.stdout + gone.stderr)
-        self.assertIn(changed, gone.stderr)
-        self.assertNotIn("Traceback", gone.stderr)
-        self.assertFalse(registry.exists())
-        # And when what is left is no longer text.
-        (self.repo / "scripts" / "gate.py").write_text(GATE)
-        self.assertEqual(self.run_correct("init", "--pack", str(self.pack())).returncode, 0)
-        (self.repo / "scripts" / "gate.py").write_text(
-            f"#!/usr/bin/env python3\nopen({str(registry)!r}, 'ab').write(b'\\xff\\xfe')\n")
-        garbled = self.run_correct("init", "--pack", str(self.pack()))
-        self.assertEqual(garbled.returncode, 2, garbled.stdout + garbled.stderr)
-        self.assertIn(changed, garbled.stderr)
-        self.assertNotIn("Traceback", garbled.stderr)
-        # And when a named pipe is put at the path: the re-read does not wait for a writer.
-        (self.repo / "scripts" / "gate.py").write_text(GATE)
-        registry.unlink()
-        self.assertEqual(self.run_correct("init", "--pack", str(self.pack())).returncode, 0)
-        (self.repo / "scripts" / "gate.py").write_text(
-            f"#!/usr/bin/env python3\nimport os\nif os.path.isfile({str(registry)!r}):\n"
-            f"    os.remove({str(registry)!r})\n    os.mkfifo({str(registry)!r})\n")
-        try:
-            piped = self.run_correct("init", "--pack", str(self.pack()), timeout=60)
-        except subprocess.TimeoutExpired:
-            raise self.failureException("the re-read waited on a pipe at the registry's path") from None
-        finally:
-            if registry.exists() and not registry.is_file():
-                registry.unlink()
-        self.assertEqual(piped.returncode, 2, piped.stdout + piped.stderr)
-        self.assertIn(changed, piped.stderr)
 
     def test_status_reads_the_registry_and_starts_no_hook(self) -> None:
         before = tree(self.repo)
@@ -1618,19 +1592,21 @@ class Packs(CorrectCase):
         newer.mkdir()
         for name, how in (("pipe", lambda at: os.mkfifo(at)), ("link to a pipe", lambda at: at.symlink_to(pipe)),
                           ("folder", lambda at: at.mkdir())):
-            with self.subTest(registry=name):
-                how(newer / "rules.yaml")
-                try:
-                    proc = subprocess.run([sys.executable, "-I", str(CORRECT), "status"], cwd=str(self.repo),
-                                          env=self.env, capture_output=True, text=True, timeout=20)
-                except subprocess.TimeoutExpired:
-                    # A failure, not the escaping TimeoutExpired: the mutation runner counts a
-                    # run whose output names TimeoutExpired as undecided, not killed.
-                    raise self.failureException(f"status waited on a {name} at the registry's path") from None
-                finally:
-                    shutil.rmtree(newer / "rules.yaml") if name == "folder" else (newer / "rules.yaml").unlink()
-                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-                self.assertIn("rules.yaml is not a file; a registry is one", proc.stderr)
+            for command, needle in ((("status",), "rules.yaml is not a file; a registry is one"),
+                                    (("init", "--pack", str(self.pack())), "exists and is not a regular file")):
+                with self.subTest(registry=name, command=command[0]):
+                    how(newer / "rules.yaml")
+                    try:
+                        proc = subprocess.run([sys.executable, "-I", str(CORRECT), *command], cwd=str(self.repo),
+                                              env=self.env, capture_output=True, text=True, timeout=20)
+                    except subprocess.TimeoutExpired:
+                        # A failure, not the escaping TimeoutExpired: the mutation runner counts a
+                        # run whose output names TimeoutExpired as undecided, not killed.
+                        raise self.failureException(f"{command[0]} waited on a {name} at the registry's path") from None
+                    finally:
+                        shutil.rmtree(newer / "rules.yaml") if name == "folder" else (newer / "rules.yaml").unlink()
+                    self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                    self.assertIn(needle, proc.stderr)
         newer.rmdir()
         # A file named .broomva holds no registry: the older folder's is the one.
         newer.write_text("not a folder\n")

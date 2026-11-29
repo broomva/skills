@@ -731,11 +731,12 @@ def say_left(folder: Path, left: str | None) -> None:
               "error.", file=sys.stderr, flush=True)
 
 
-def replay(root: Path, wrote: bool, registry: Path | None = None) -> int:
+def replay(root: Path, wrote: bool, registry: Path | None = None, shown: str | None = None) -> int:
     """Run the runner and say what its status means. With `registry`, the runner is told which
-    file to replay; without, it finds the repository's registry itself."""
+    file to replay (`shown` is how that file is named to the reader); without, it finds the
+    repository's registry itself."""
     if registry:
-        print(f"\ncorrect init: replaying the registry at {registry}\n")
+        print(f"\ncorrect init: replaying the registry at {shown or registry}\n")
     else:
         print("\ncorrect init: replaying the registry (correct.py check)\n")
     status = run_tool("rules_check.py", root, ["--registry", str(registry)] if registry else [])
@@ -761,41 +762,22 @@ def replay(root: Path, wrote: bool, registry: Path | None = None) -> int:
 def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[tuple[Path, dict]],
                 named: bool = False) -> int:
     """init on a registry that is there, which the caller has read (its text and what it
-    holds): compare it with the packs, replay it, write nothing. With packs, or after a
-    collision, the runner is told this file's name; otherwise it finds the repository's
-    registry itself, as `check` does. With packs the file is read again after the replay: one
-    whose text changed meanwhile (line endings aside: both reads take any line ending as a
-    line's end) was compared in one state and replayed in another, and init then claims neither
-    answer."""
+    holds): compare it with the packs, replay it, write nothing in the repository. With packs
+    the runner replays a copy of the text that was compared, so the comparison and the replay
+    are about one read of the file, whatever happens to it meanwhile. After a collision without
+    packs the runner is told this file's name; otherwise it finds the repository's registry
+    itself, as `check` does."""
     text, data = read
-    whole = True
-    if packs:
-        lines, whole = pack_report(registry, data, packs)
-        print("\n".join(lines))
-    status = replay(root, wrote=False, registry=registry if named or packs else None)
-    if packs:
-        after = text_if_regular(registry)
-        if after != text:
-            print(f"\ncorrect init: {registry} changed while init compared it with the packs and replayed "
-                  "it, so what is listed above and the replay's result may be about two different files. "
-                  "Neither is claimed (exit 2).", file=sys.stderr)
-            return 2
+    if not packs:
+        return replay(root, wrote=False, registry=registry if named else None)
+    lines, whole = pack_report(registry, data, packs)
+    print("\n".join(lines))
+    with tempfile.TemporaryDirectory(prefix="correct-registry-") as held:
+        copy = Path(held) / registry.name
+        copy.write_text(text, encoding="utf-8")
+        status = replay(root, wrote=False, registry=copy, shown=f"{registry} (the text compared above)")
     # A replay that passes with a pack row absent is not the state the caller asked for.
     return PACK_NOT_WHOLE if status == 0 and not whole else status
-
-
-def text_if_regular(path: Path) -> str | None:
-    """The file's text, or None when it is gone, unreadable or not text. Opened without waiting:
-    a named pipe put at the path reads as empty at once, so no writer is waited for."""
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-    except OSError:
-        return None
-    with open(fd, encoding="utf-8", closefd=True) as handle:
-        try:
-            return handle.read()
-        except (OSError, UnicodeDecodeError):
-            return None
 
 
 def registry_file(root: Path) -> tuple[Path, os.stat_result | None]:
