@@ -36,7 +36,17 @@ import site  # noqa: E402
 sys.path.append(site.getusersitepackages())
 import yaml  # noqa: E402
 job = yaml.safe_load(WORKFLOW.read_text())["jobs"]["mutation"]
-shards = job["strategy"]["matrix"]["shard"]
+# A job that may be skipped, or whose failure is ignored, does not run its share for the gate.
+for key in ("if", "continue-on-error"):
+    if key in job:
+        sys.exit(f"the mutation job has `{key}`; every shard must run and count")
+matrix = job["strategy"]["matrix"]
+# Only a plain list of shards: `include`, `exclude` or another key would change the jobs
+# GitHub runs without changing the list read here.
+if set(matrix) != {"shard"}:
+    sys.exit(f"the mutation matrix holds {sorted(set(matrix) - {'shard'})} besides `shard`; "
+             "this check reads only a plain list of shards")
+shards = matrix["shard"]
 found = sorted({int(m) for step in job["steps"] for m in re.findall(r"--shard \$\{\{ matrix\.shard \}\}/(\d+)", step.get("run", ""))})
 if len(found) != 1:
     sys.exit(f"the mutation step names no single shard count: {found}")
