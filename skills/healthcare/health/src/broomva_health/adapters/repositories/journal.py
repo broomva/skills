@@ -3,8 +3,8 @@
 The journal holds the most sensitive data the skill touches (mood, symptoms, the user's
 own words), so the rules the CheckIn workflow states live here as code, not prose:
 
-- **One object per date.** Recording a date merges into that date's object: new keys win
-  and old keys stay, so a late follow-up never erases the first answers.
+- **One object per date.** Recording a date preserves earlier answers unless updated.
+  A changed answer clears its old score unless the update supplies a replacement.
 - **Single writer.** Every write takes an exclusive ``flock`` on ``journal.lock`` (bounded
   wait), reads every line, merges, writes a temp file in the same directory, fsyncs it and
   ``os.replace``s it over the journal. A scheduled check-in and an on-demand one cannot
@@ -19,7 +19,6 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import json
-import math
 import os
 import re
 import tempfile
@@ -52,6 +51,7 @@ _CLOUD_MARKERS = (
 
 
 _ISO_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_LOCK_NAME = "journal.lock"
 
 
 def _is_iso_day(day: object) -> bool:
@@ -69,25 +69,20 @@ class JournalLockTimeout(TimeoutError):
     """Another writer held the journal lock past the timeout. Nothing was written."""
 
 
-def parse_value(key: str, raw: str) -> Any:
-    """Store answers verbatim. Only ``*_score`` keys become numbers and ``safety_stop`` a boolean.
+def parse_value(key: str, raw: Any) -> Any:
+    """Validate a JSON field without echoing its name or value.
 
     A label such as "Yes" or a note such as "No" stays text: the journal keeps the user's
-    words, not a guess at their type. A score must be a finite number.
+    words. A score must be a finite number.
     """
-    text = raw.strip()
     if key.endswith("_score"):
-        try:
-            value = float(text)
-        except ValueError:
-            raise ValueError(f"{key} must be a number") from None
-        if not math.isfinite(value) or not 0 <= value <= 10:
-            raise ValueError(f"{key} must be a number from 0 to 10")
-        return int(value) if value.is_integer() else value
-    if key == "safety_stop":
-        if text.lower() not in ("yes", "true", "1"):
-            raise ValueError("safety_stop can only be set to yes")
-        return True
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not 0 <= raw <= 10:
+            raise ValueError("scores must be JSON numbers from 0 to 10")
+    elif key == "safety_stop":
+        if raw is not True:
+            raise ValueError("safety_stop must be true")
+    elif not isinstance(raw, str):
+        raise ValueError("answers must be JSON strings")
     return raw
 
 
@@ -111,13 +106,13 @@ def private_dir_problems(path: Path) -> list[str]:
             break
     probe = str(p).lower() + "/"
     synced_by_marker = any(m in probe for m in _CLOUD_MARKERS)
-    # Sync clients that mark their root with a file. Only folders strictly below HOME are
-    # checked: HOME itself holds client config (~/.dropbox, ~/.sync), not a sync root.
+    # HOME itself can hold client config (~/.dropbox, ~/.sync). Check every other
+    # ancestor, including roots on external volumes.
     home = Path.home().resolve()
-    below_home = [q for q in (p, *p.parents) if home in q.parents]
     synced_by_root = any(
         (parent / mark).exists()
-        for parent in below_home
+        for parent in (p, *p.parents)
+        if parent != home
         for mark in (".stfolder", ".sync", ".nextcloudsync.log", ".owncloudsync.log", ".dropbox")
     )
     if synced_by_marker or synced_by_root:
@@ -130,6 +125,10 @@ class JsonlJournal:
     path: Path
     lock_timeout_s: float = 10.0
     unparsed: list[str] = field(default_factory=list, init=False)
+
+    def __post_init__(self) -> None:
+        if self.path.name.casefold() == _LOCK_NAME:
+            raise ValueError("the journal filename is reserved for locking")
 
     def read(self) -> dict[str, dict[str, Any]]:
         """Entries by date. Lines that do not parse are kept in ``self.unparsed``."""
@@ -157,12 +156,16 @@ class JsonlJournal:
         with contextlib.suppress(OSError):
             os.chmod(self.path.parent, 0o700)
         lock_flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-        lock_fd = os.open(self.path.parent / "journal.lock", lock_flags, 0o600)
+        lock_fd = os.open(self.path.parent / _LOCK_NAME, lock_flags, 0o600)
         with os.fdopen(lock_fd, "w") as lock:
             self._acquire(lock)
             try:
                 entries, order = self._read_ordered()
                 merged = dict(entries.get(day) or {})
+                for key, answer in fields.items():
+                    score_key = f"{key}_score"
+                    if not key.endswith("_score") and merged.get(key) != answer and score_key not in fields:
+                        merged.pop(score_key, None)
                 merged.update(fields)
                 merged["date"] = day
                 if at:

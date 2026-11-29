@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from datetime import date, datetime
 from pathlib import Path
 
@@ -44,14 +45,15 @@ def _journal(journal: Path | None) -> JsonlJournal:
         problems.append(f"{chosen} is not a regular file")
     if problems:
         raise typer.BadParameter("refusing this journal location: " + "; ".join(problems))
-    return JsonlJournal(chosen)
+    try:
+        return JsonlJournal(chosen)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
 
 
-@app.command("record")
+@app.command("record", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def record(
-    fields: list[str] = typer.Argument(
-        ..., help="key=value pairs, e.g. body=Okay body_score=5 note='good walk'"
-    ),
+    ctx: typer.Context,
     day: str | None = typer.Option(
         None, "--date", help="ISO date for a late check-in. Default: today."
     ),
@@ -59,21 +61,28 @@ def record(
         None, "--journal", help="Journal file (owner-only, no git, no cloud sync)."
     ),
 ) -> None:
-    """Merge answers into a day's entry (new keys win, earlier answers stay)."""
+    """Read one JSON object from stdin and merge its answers into a day's entry."""
+    if ctx.args:
+        raise typer.BadParameter("record accepts answers as a JSON object on stdin")
+    try:
+        fields = json.load(sys.stdin)
+    except (ValueError, OSError, RecursionError):
+        raise typer.BadParameter("stdin must contain a JSON object") from None
+    if not isinstance(fields, dict) or not fields:
+        raise typer.BadParameter("stdin must contain a non-empty JSON object")
     parsed: dict[str, object] = {}
-    for position, item in enumerate(fields, start=1):
-        key, sep, value = item.partition("=")
-        if not sep or not key.strip():
-            raise typer.BadParameter(f"argument {position} is not key=value")
-        if key.strip() in ("date", "at"):
+    for key, value in fields.items():
+        if not key or key != key.strip():
+            raise typer.BadParameter("field names must be non-empty and have no surrounding whitespace")
+        if key in ("date", "at"):
             raise typer.BadParameter("date and at are set by the command; use --date")
         try:
-            parsed[key.strip()] = parse_value(key.strip(), value)
+            parsed[key] = parse_value(key, value)
         except ValueError as exc:
-            raise typer.BadParameter(str(exc)) from exc
+            raise typer.BadParameter(str(exc)) from None
     if parsed.get("safety_stop") is True and set(parsed) != {"safety_stop"}:
         # A safety stop stores the marker and nothing else (Workflows/CheckIn.md).
-        raise typer.BadParameter("safety_stop=yes is recorded alone, with no other answers")
+        raise typer.BadParameter("safety_stop is recorded alone, with no other answers")
     if day is not None and (
         not day.isascii() or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day)
     ):
@@ -82,9 +91,9 @@ def record(
         when = date.fromisoformat(day).isoformat() if day else date.today().isoformat()
     except ValueError as exc:
         raise typer.BadParameter("--date is not a real date") from exc
-    j = _journal(journal)
     try:
-        entry = j.record(when, parsed, at=datetime.now().strftime("%H:%M"))
+        j = _journal(journal)
+        j.record(when, parsed, at=datetime.now().strftime("%H:%M"))
     except JournalLockTimeout as exc:
         typer.echo(f"not recorded: {exc}", err=True)
         raise typer.Exit(3) from exc
@@ -94,7 +103,10 @@ def record(
     if j.unparsed:
         # A count only: journal lines are private and never go to logs or stderr.
         typer.echo(f"kept {len(j.unparsed)} journal line(s) that do not parse, unchanged", err=True)
-    typer.echo(json.dumps(entry, ensure_ascii=False))
+    receipt: dict[str, str | bool] = {"date": when, "recorded": True}
+    if parsed.get("safety_stop") is True:
+        receipt["safety_stop"] = True
+    typer.echo(json.dumps(receipt))
 
 
 @app.command("show")

@@ -48,6 +48,23 @@ def test_a_later_record_merges_and_never_erases_earlier_answers(tmp_path: Path) 
     assert len(_lines(j.path)) == 1
 
 
+def test_scored_answer_edits_only_clear_stale_scores(tmp_path: Path) -> None:
+    j = JsonlJournal(tmp_path / "journal.jsonl")
+    day = "2026-01-15"
+    j.record(day, {
+        "body": "Okay", "body_score": 5, "mind": "Calm", "mind_score": 8,
+        "spirit": "Yes", "spirit_score": 8, "habit": "Done", "habit_score": 10,
+    })
+    j.record(day, {
+        "body": "Okay", "spirit": "Hard to say", "mind": "Flat", "mind_score": 2,
+        "habit": "Unknown",
+    })
+    assert j.read()[day] == {
+        "date": day, "body": "Okay", "body_score": 5, "mind": "Flat", "mind_score": 2,
+        "spirit": "Hard to say", "habit": "Unknown",
+    }
+
+
 def test_dates_are_one_line_each_sorted(tmp_path: Path) -> None:
     j = JsonlJournal(tmp_path / "journal.jsonl")
     for d in ("2026-01-17", "2026-01-15", "2026-01-16"):
@@ -141,14 +158,14 @@ def test_parse_value_keeps_answers_verbatim_and_only_scores_are_numbers() -> Non
     assert parse_value("spirit", "Yes") == "Yes"
     assert parse_value("note", "No") == "No"
     assert parse_value("note", "007") == "007"
-    assert parse_value("body_score", "8") == 8
-    assert parse_value("body_score", "2.5") == 2.5
-    assert parse_value("safety_stop", "yes") is True
-    for bad in ("nan", "inf", "-inf", "eight"):
+    assert parse_value("body_score", 8) == 8
+    assert parse_value("body_score", 2.5) == 2.5
+    assert parse_value("safety_stop", True) is True
+    for bad in (float("nan"), float("inf"), -float("inf"), "eight", True):
         with pytest.raises(ValueError):
             parse_value("mind_score", bad)
     with pytest.raises(ValueError):
-        parse_value("safety_stop", "no")
+        parse_value("safety_stop", False)
 
 
 def test_lock_file_is_owner_only(tmp_path: Path) -> None:
@@ -187,9 +204,12 @@ def test_cli_record_and_show_use_the_data_dir(
     monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
     runner = CliRunner()
-    r = runner.invoke(app, ["record", "body=Okay", "body_score=5", "--date", "2026-01-15"])
+    r = runner.invoke(
+        app, ["record", "--date", "2026-01-15"], input='{"body":"Okay","body_score":5}'
+    )
     assert r.exit_code == 0, r.output
-    r = runner.invoke(app, ["record", "note=late walk", "--date", "2026-01-15"])
+    assert json.loads(r.stdout) == {"date": "2026-01-15", "recorded": True}
+    r = runner.invoke(app, ["record", "--date", "2026-01-15"], input='{"note":"late walk"}')
     assert r.exit_code == 0, r.output
     entry = json.loads((tmp_path / "data" / "journal.jsonl").read_text())
     assert entry["body_score"] == 5
@@ -203,7 +223,9 @@ def test_cli_refuses_an_unsafe_journal_location(tmp_path: Path) -> None:
 
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
-    r = CliRunner().invoke(app, ["record", "a=1", "--journal", str(repo / "journal.jsonl")])
+    r = CliRunner().invoke(
+        app, ["record", "--journal", str(repo / "journal.jsonl")], input='{"a":"1"}'
+    )
     assert r.exit_code != 0
     assert not (repo / "journal.jsonl").exists()
 
@@ -212,7 +234,7 @@ def test_cli_rejects_reserved_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     from broomva_health.cli.checkin import app
 
     monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(tmp_path / "data"))
-    r = CliRunner().invoke(app, ["record", "date=2026-01-01"])
+    r = CliRunner().invoke(app, ["record"], input='{"date":"2026-01-01"}')
     assert r.exit_code != 0
 
 
@@ -225,7 +247,7 @@ def test_cli_checks_the_default_data_dir_too(
     (repo / ".git").mkdir(parents=True)
     monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(repo / "health"))
     monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
-    r = CliRunner().invoke(app, ["record", "a=1"])
+    r = CliRunner().invoke(app, ["record"], input='{"a":"1"}')
     assert r.exit_code != 0
     assert not (repo / "health").exists()
 
@@ -238,16 +260,16 @@ def test_cli_validates_dates_days_and_scores(
     monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
     runner = CliRunner()
-    for args in (
-        ["record", "a=1", "--date", "2026-13-01"],
-        ["record", "a=1", "--date", "2026-W03-4"],
-        ["record", "mind_score=nan"],
-        ["show", "--days", "0"],
-        ["show", "--days", "-1"],
+    for args, payload in (
+        (["record", "--date", "2026-13-01"], '{"a":"1"}'),
+        (["record", "--date", "2026-W03-4"], '{"a":"1"}'),
+        (["record"], '{"mind_score":NaN}'),
+        (["show", "--days", "0"], None),
+        (["show", "--days", "-1"], None),
     ):
-        r = runner.invoke(app, args)
+        r = runner.invoke(app, args, input=payload)
         assert r.exit_code == 2, (args, r.output)
-    r = runner.invoke(app, ["record", "spirit=Yes", "note=No", "--date", "2026-01-15"])
+    r = runner.invoke(app, ["record", "--date", "2026-01-15"], input='{"spirit":"Yes","note":"No"}')
     assert r.exit_code == 0, r.output
     entry = json.loads((tmp_path / "data" / "journal.jsonl").read_text())
     assert entry["spirit"] == "Yes"
@@ -273,7 +295,7 @@ def test_a_directory_is_not_a_journal(tmp_path: Path) -> None:
     os.chmod(d, 0o700)
     with pytest.raises(ValueError):
         JsonlJournal(d / "journal.jsonl").record("2026-01-15", {"a": "1"})
-    r = CliRunner().invoke(app, ["record", "a=1", "--journal", str(d / "journal.jsonl")])
+    r = CliRunner().invoke(app, ["record", "--journal", str(d / "journal.jsonl")], input='{"a":"1"}')
     assert r.exit_code == 2
     assert not (d / "journal.lock").exists()
 
@@ -289,7 +311,7 @@ def test_stderr_never_carries_journal_content(
     (data / "journal.jsonl").write_text("secret words that do not parse\n")
     monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(data))
     monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
-    r = CliRunner().invoke(app, ["record", "a=1", "--date", "2026-01-15"])
+    r = CliRunner().invoke(app, ["record", "--date", "2026-01-15"], input='{"a":"1"}')
     assert r.exit_code == 0, r.output
     assert "secret" not in r.output
     assert "kept 1 journal line" in r.output
@@ -301,12 +323,17 @@ def test_a_safety_stop_is_recorded_alone(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
     runner = CliRunner()
-    r = runner.invoke(app, ["record", "safety_stop=yes", "note=must not persist"])
+    r = runner.invoke(app, ["record"], input='{"safety_stop":true,"note":"must not persist"}')
     assert r.exit_code == 2
     assert not (tmp_path / "data" / "journal.jsonl").exists()
-    r = runner.invoke(app, ["record", "safety_stop=yes", "--date", "2026-01-15"])
+    day = ["record", "--date", "2026-01-15"]
+    assert runner.invoke(app, day, input='{"note":"earlier answer"}').exit_code == 0
+    r = runner.invoke(app, day, input='{"safety_stop":true}')
     assert r.exit_code == 0, r.output
-    assert json.loads((tmp_path / "data" / "journal.jsonl").read_text())["safety_stop"] is True
+    assert json.loads(r.stdout) == {"date": "2026-01-15", "recorded": True, "safety_stop": True}
+    entry = json.loads((tmp_path / "data" / "journal.jsonl").read_text())
+    assert entry["safety_stop"] is True
+    assert entry["note"] == "earlier answer"
 
 
 @pytest.mark.parametrize("parts", [("Nextcloud", "x"), ("pCloud Drive", "x"), ("MEGAsync", "x")])
@@ -317,11 +344,13 @@ def test_more_cloud_folders_are_refused(tmp_path: Path, parts: tuple[str, ...]) 
     assert any("cloud-synced" in p for p in private_dir_problems(d))
 
 
+@pytest.mark.parametrize("under_home", [True, False])
 def test_a_sync_root_marker_file_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, under_home: bool
 ) -> None:
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    root = tmp_path / "anything"
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    root = (home if under_home else tmp_path) / "anything"
     (root / "health").mkdir(parents=True)
     (root / ".stfolder").mkdir()
     os.chmod(root / "health", 0o700)
@@ -347,11 +376,11 @@ def test_show_reports_io_errors_without_a_traceback(
 
 
 def test_scores_must_be_between_zero_and_ten() -> None:
-    for bad in ("11", "-1", "1e300"):
+    for bad in (11, -1, 1e300):
         with pytest.raises(ValueError):
             parse_value("body_score", bad)
-    assert parse_value("body_score", "0") == 0
-    assert parse_value("body_score", "10") == 10
+    assert parse_value("body_score", 0) == 0
+    assert parse_value("body_score", 10) == 10
 
 
 def test_client_config_in_home_does_not_refuse_the_default_dir(
@@ -378,14 +407,17 @@ def test_rejected_input_is_never_echoed(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
     runner = CliRunner()
-    for args in (
-        ["record", "a very private sentence"],
-        ["record", "body_score=private-words"],
-        ["record", "a=1", "--date", "private-words"],
+    for args, payload in (
+        (["record", "note=a very private sentence"], None),
+        (["record", "--private-unknown=words"], None),
+        (["record"], '{"private-key_score":"private-value"}'),
+        (["record"], '{"note":"private words"'),
+        (["record", "--date", "private-words"], '{"a":"1"}'),
     ):
-        r = runner.invoke(app, args)
+        r = runner.invoke(app, args, input=payload)
         assert r.exit_code == 2
         assert "private" not in r.output
+    assert not (tmp_path / "data").exists()
 
 
 def test_a_safety_stop_keeps_earlier_answers_that_day(tmp_path: Path) -> None:
@@ -432,13 +464,28 @@ def test_symlinked_lock_file_is_refused(tmp_path: Path) -> None:
     assert target.read_text() == "untouched"
 
 
+@pytest.mark.parametrize("name", ["journal.lock", "JOURNAL.LOCK"])
+def test_the_lock_filename_is_reserved(tmp_path: Path, name: str) -> None:
+    from broomva_health.cli.checkin import app
+
+    data = tmp_path / "data"
+    path = data / name
+    with pytest.raises(ValueError, match="reserved"):
+        JsonlJournal(path)
+    r = CliRunner().invoke(app, ["record", "--journal", str(path)], input='{"note":"test"}')
+    assert r.exit_code == 2
+    assert "reserved" in r.output
+    assert not data.exists()
+
+
 def test_cli_rejects_non_ascii_date_digits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from broomva_health.cli.checkin import app
 
     monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
     r = CliRunner().invoke(
-        app, ["record", "body=Okay", "--date", "\u0662\u0660\u0662\u0666-\u0660\u0661-\u0661\u0665"]
+        app, ["record", "--date", "\u0662\u0660\u0662\u0666-\u0660\u0661-\u0661\u0665"],
+        input='{"body":"Okay"}',
     )
     assert r.exit_code == 2
     assert "\u0662\u0660\u0662\u0666" not in r.output

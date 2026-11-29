@@ -63,7 +63,8 @@ def test_safety_table_is_the_single_source_and_every_row_has_a_known_action():
         assert word not in step0.lower(), word
     section = DOC.split("## Safety lines", 1)[1].split("\n## ", 1)[0]
     assert "no snapshot, no sync, no questions, no storage beyond" in section
-    assert "safety_stop=yes" in section
+    assert '{"safety_stop": true}' in section
+    assert "on stdin" in section
 
 
 def test_every_option_label_has_exactly_one_score():
@@ -82,6 +83,8 @@ def test_storage_names_the_cli_as_the_only_writer_and_examples_are_valid_jsonl()
     storage = DOC.split("## Storage", 1)[1].split("\n## ", 1)[0]
     assert "only writer" in storage
     assert "health checkin record" in storage
+    assert "reads one JSON object from stdin" in storage
+    assert "reports the failure without repeating answers" in storage
     assert "BROOMVA_HEALTH_DATA_DIR" in storage
     assert "0600" in storage
     blocks = re.findall(r"```json\n(.*?)```", storage, re.S)
@@ -109,3 +112,10 @@ def test_user_defined_item_is_optional_with_a_first_use_setup():
     assert "first check-in" in ask
     assert "scores" in ask
     assert "brief" in ask
+
+
+def test_reflection_can_be_qualitative_when_data_is_insufficient():
+    reflect = DOC.split("4. **Reflect", 1)[1].split("5. **Weekly**", 1)[0]
+    assert "Where enough measured data exists" in reflect
+    assert "qualitatively" in reflect
+    assert "without guessing a score or trend" in reflect

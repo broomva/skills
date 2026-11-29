@@ -21,6 +21,8 @@ Versioning is per-skill within the `broomva/skills` monorepo; releases are tagge
   repeats back an intention the user chose (no prescriptions; the v1 boundary holds), and
   says the safety lines first, with emergency and crisis routes. This fills the "subjective state" gap that
   `Coaching.md` names. Routed from `SKILL.md`; new trigger keywords.
+- `health checkin record` takes JSON on stdin and emits a receipt without answer text.
+  Replacing an answer clears its prior score when a replacement score is absent.
 
 ## [0.13.0] — 2026-11-24
 

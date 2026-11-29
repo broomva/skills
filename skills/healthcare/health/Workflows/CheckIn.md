@@ -50,9 +50,10 @@ own words a day, stored next to the watch data so the two can be read together.
 
    A free-text answer has no score: never guess one. A user-defined item is scored only on
    a scale the user set when they defined it, and that scale is stored in the brief.
-4. **Reflect in 4–6 lines.** One line per dimension, each tied to a number or a trend
-   (measured data against the user's own baseline, never a population norm), then the
-   intention the user chose, repeated back. Observations, not instructions: the v1
+4. **Reflect in 4–6 lines.** Use one line per dimension. Where enough measured data exists,
+   tie it to a number or trend from the user's own data or baseline. Otherwise reflect
+   qualitatively from what the user said, without guessing a score or trend. End with the
+   intention the user chose, if any. Observations, not instructions: the v1
    boundary in [Coaching](Coaching.md) holds, so the agent does not prescribe. No lecturing.
    A lapse or a bad day logged honestly gets thanks, then curiosity about what led to it.
 5. **Weekly** (one fixed day): a short table of the week per dimension, what improved, what
@@ -76,7 +77,7 @@ Whatever the action, the line is said plainly and **first**, before any other re
 | Chest pain, fainting or palpitations that have passed, or a fever lasting more than two days | say first, then continue | A clinician the same day (for the fever, soon). The check-in goes on, and the symptom is recorded under `symptoms` in the user's words. |
 
 **stop** means nothing else that turn: no snapshot, no sync, no questions, no storage beyond
-one marker, `health checkin record safety_stop=yes`, with no words, so the low-days row
+one marker, `{"safety_stop": true}` on stdin to `health checkin record`, with no words, so the low-days row
 above can count that day. Answers already recorded earlier that day are kept, never erased. Resume another time, only if the user wants to. **say first, then
 continue** means the check-in goes on after the line.
 
@@ -86,26 +87,36 @@ continue** means the check-in goes on after the line.
 so the rules below hold whoever runs the check-in. They live in code
 (`adapters/repositories/journal.py`) and are tested (`tests/unit/adapters/test_journal.py`).
 
-```bash
-health checkin record body="Okay" body_score=5 mind="Calm, clear" mind_score=8 note="good walk"
-health checkin record --date 2026-01-14 spirit="Partly" spirit_score=5   # a late answer
-health checkin show --days 7
+`health checkin record` reads one JSON object from stdin. For a late entry, add
+`--date YYYY-MM-DD` to the command. Supply the object through a private stdin channel
+separate from the shell command. Never put answers in command arguments, a shell
+pipeline literal or a heredoc. Example stdin payload:
+
+```json
+{"body": "Okay", "body_score": 5, "mind": "Calm, clear", "mind_score": 8}
 ```
+
+`record` confirms the date and success without echoing answers. Read recent
+entries with `health checkin show --days 7` when the workflow needs them.
 
 - **Path:** `journal.jsonl` in the skill's data directory (`$BROOMVA_HEALTH_DATA_DIR`, default
   `~/broomva-health/`, 0700, outside every repo; see
   [References/privacy-architecture.md](../References/privacy-architecture.md)). The file is
-  0600. `--journal` (or `$BROOMVA_HEALTH_JOURNAL`) picks another file only if its folder is
-  owner-only, not inside a git work tree and not inside a known cloud-synced folder (iCloud,
-  Dropbox, Google Drive, OneDrive, Box, Nextcloud, ownCloud, Syncthing, pCloud, MEGA, Seafile; sync-root markers count only below HOME). Otherwise the
-  command refuses and writes nothing.
+  0600. Before writing, the command checks the resolved directory, including
+  `$BROOMVA_HEALTH_DATA_DIR`, `--journal` or `$BROOMVA_HEALTH_JOURNAL` overrides. The
+  directory must be owner-only and outside Git work trees and known cloud-synced folders.
+  Sync-root markers are checked on ancestors and external volumes. Markers in HOME
+  itself can be client configuration, so only that directory is exempt from marker checks.
+  If no safe location is available, the command refuses the write.
 - **One object per date, one line each.** Recording merges into that date's object: new keys
-  win and earlier answers stay. Every write takes an exclusive lock (10 s at most), rewrites
+  win and earlier answers stay. When an answer changes without a replacement score, its
+  previous score is cleared. Every write takes an exclusive lock (10 s at most), rewrites
   the file through a temp file with fsync and an atomic replace, and keeps any line that
   does not parse, verbatim, in place. If the lock times out (exit 3) or the write fails,
-  nothing is written. The agent then says so and keeps the answers in its reply to record later.
-- Values: answers are stored verbatim as text. Only `*_score` keys become numbers (0–10,
-  otherwise the command refuses), and `safety_stop` can only be `yes`. Extra keys for
+  nothing is written. The agent reports the failure without repeating answers. If private
+  stdin is unavailable, report that the answers could not be recorded.
+- Values: answers are stored verbatim as JSON strings. `*_score` keys take JSON numbers
+  from 0 to 10, and `safety_stop` can only be `true`. Extra keys for
   whatever the user tracks (for example `symptoms`, or a named habit) are allowed; readers
   ignore keys they don't know. `safety_stop: true` marks a day the safety table stopped.
 
