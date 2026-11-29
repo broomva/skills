@@ -15,8 +15,8 @@
       On a repository that already has a registry, --pack changes nothing and
       init says which of the pack's rows that registry holds.
   correct.py status [--root DIR] [--pack FILE]...
-      Read the repository's registry without replaying it: say whether it is a
-      registry this copy replays, how many rows it has, and which of each pack's
+      Read the repository's registry without replaying it: say whether its
+      version is one this copy replays, how many rows it has, and which of each pack's
       rows and hooks_not_rules entries it lacks or holds differently. Starts no
       hook and writes nothing in the repository.
   correct.py check  [--root DIR] [runner options ...]
@@ -61,6 +61,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE.parent / "assets" / "templates"
 
+# status promises to write nothing in the repository, and a skill can be installed inside
+# one: no bytecode from this process (its own imports, PyYAML's) or from the probe below.
+sys.dont_write_bytecode = True
 # Appended, not prepended: the stdlib keeps precedence under -I.
 sys.path.append(str(HERE))
 from governance_paths import DIRS, governance_file  # noqa: E402
@@ -124,7 +127,10 @@ def resolve_root(named: str | None) -> Path:
     """The repository: what --root named, else $RULES_CHECK_ROOT, else the checkout of the current directory."""
     named = named or os.environ.get("RULES_CHECK_ROOT")
     if named:
-        root = Path(named).expanduser().resolve()
+        try:
+            root = Path(named).expanduser().resolve()
+        except RuntimeError as exc:  # ~user for a user this machine does not have
+            raise Refused(f"{named}: {exc}") from exc
         if not root.is_dir():
             raise Refused(f"{root} is not a directory")
         return root
@@ -141,7 +147,7 @@ def need_yaml() -> None:
     """The runner and the canary need PyYAML, found the way they find it (the user site is
     added back under -I). Checked before init writes anything: a repository set up and then
     not replayable has an enforcer installed and nothing that says whether it holds."""
-    proc = subprocess.run([sys.executable, "-I", "-c", YAML_PROBE], capture_output=True, text=True, check=False)
+    proc = subprocess.run([sys.executable, "-I", "-B", "-c", YAML_PROBE], capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise Refused(f"PyYAML is not importable by {sys.executable}; install it "
                       "(python3 -m pip install --user pyyaml) and run the command again. Nothing written.")
@@ -412,7 +418,7 @@ def packs_agree(packs: list[tuple[Path, dict]]) -> None:
     looks for a registry. On a registry that exists the two rows would otherwise be listed as
     rows that differ, to be copied by hand, and copying either would make the other differ."""
     seen: dict[str, Path] = {}
-    reasons: dict[str, str] = {}
+    reasons: dict[str, tuple[str, Path]] = {}
     for path, pack in packs:
         for row in pack["rules"]:
             if row["id"] in seen:
@@ -421,9 +427,11 @@ def packs_agree(packs: list[tuple[Path, dict]]) -> None:
             seen[row["id"]] = path
         for script, why in (pack.get("hooks_not_rules") or {}).items():
             name = hook_name(script)
-            if reasons.get(name, why) != why:
-                raise Refused(f"{path}: `hooks_not_rules` gives {script} a reason another pack gives differently")
-            reasons[name] = why
+            given, where = reasons.get(name, (why, path))
+            if given != why:
+                other = "this pack gives it under another spacing" if where == path else "another pack gives"
+                raise Refused(f"{path}: `hooks_not_rules` gives {script} a reason {other} differently")
+            reasons[name] = (why, path)
 
 
 def registry_with_packs(packs: list[tuple[Path, dict]]) -> bytes:
@@ -479,8 +487,9 @@ def pack_report(registry: Path, data: dict, packs: list[tuple[Path, dict]]) -> t
         # Not a failed row: nothing was replayed. The command could not run on this file.
         raise Refused(f"{registry} does not read as a registry (a mapping whose `rules` is a list); "
                       "nothing written and nothing replayed")
-    ids = [r.get("id") for r in rules if isinstance(r, dict) and isinstance(r.get("id"), str)]
-    twice = sorted({i for i in ids if ids.count(i) > 1})
+    # Every scalar id, as the runner counts them: `id: 4147` twice is the same refusal.
+    ids = [r.get("id") for r in rules if isinstance(r, dict) and isinstance(r.get("id"), (str, int, float))]
+    twice = sorted({str(i) for i in ids if ids.count(i) > 1})
     if twice:
         # The runner refuses such a registry too; which of the two rows a pack's would be
         # compared with is the order they are written in.
@@ -773,6 +782,22 @@ def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[
     return PACK_NOT_WHOLE if status == 0 and not whole else status
 
 
+def registry_file(root: Path) -> Path:
+    """governance_file's answer for the registry, except that a governance folder that cannot be
+    looked into is refused: Path.exists() answers False for it on some Pythons, and the registry
+    of the next folder would be answered for."""
+    for d in DIRS:
+        candidate = root / d / "rules.yaml"
+        try:
+            candidate.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as exc:
+            raise Refused(f"the repository's registry could not be looked for ({exc})") from exc
+        return candidate
+    return root / DIRS[-1] / "rules.yaml"
+
+
 def status(root: Path, args: list[str]) -> int:
     """What the repository's registry holds, read and not replayed: no hook is started and
     nothing is written in the repository. Exit 0 when it holds all of every pack named, 3 when it lacks part of
@@ -783,8 +808,8 @@ def status(root: Path, args: list[str]) -> int:
     need_yaml()
     packs = [(path, load_pack(path)) for path in map(pack_path, pack_files)]
     packs_agree(packs)
+    registry = registry_file(root)
     try:
-        registry = governance_file(root, "rules.yaml")
         there = registry.is_file()
     except OSError as exc:
         raise Refused(f"the repository's registry could not be looked for ({exc})") from exc

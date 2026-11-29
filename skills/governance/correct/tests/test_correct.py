@@ -329,7 +329,8 @@ class Init(CorrectCase):
     def test_without_pyyaml_check_and_canary_exit_2(self) -> None:
         self.init()
         self.hide_yaml()
-        for argv in (["check", "--root", str(self.repo)], ["canary", "--root", str(self.repo), "run"]):
+        for argv in (["check", "--root", str(self.repo)], ["canary", "--root", str(self.repo), "run"],
+                     ["status", "--root", str(self.repo)]):
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
                 self.assertEqual(correct.main(argv), 2)
@@ -1473,13 +1474,24 @@ class Packs(CorrectCase):
                   "--pack", str(self.pack(dict(LATER, hooks_not_rules={"notify.sh": "two"}), "two.yaml"))), written),
                 ("says `version: 2`", (), written.replace("version: 1\n", "version: 2\n", 1)),
                 ("does not read as a registry", ("--pack", str(self.pack())), "version: 1\nrules: 42\n"),
-                ("does not read as a registry", (), "version: 1\nrules: 42\n")):
+                ("does not read as a registry", (), "version: 1\nrules: 42\n"),
+                ("a reason this pack gives it under another spacing differently",
+                 ("--pack", str(self.pack(dict(PACK, hooks_not_rules={"a.sh --x": "one", "a.sh  --x": "two"}), "self.yaml"))),
+                 written)):
             with self.subTest(needle=needle):
                 registry.write_text(text)
                 proc = self.run_correct("status", *args)
                 self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
                 self.assertIn(needle, proc.stderr)
                 self.assertNotIn("Traceback", proc.stderr)
+        # A registry whose hooks_not_rules is no mapping holds none of a pack's entries.
+        listed = yaml.safe_load(written)
+        listed["hooks_not_rules"] = ["notify.sh"]
+        registry.write_text(yaml.safe_dump(listed))
+        proc = self.run_correct("status", "--pack", str(self.pack()))
+        self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
+        self.assertIn("notify.sh", proc.stdout)
+        self.assertNotIn("Traceback", proc.stderr)
         # A row copied in beside the row it was meant to replace: one id, twice. Which of the
         # two a pack's row is compared with would be the order they are written in.
         old, new = "- {id: no-bad, level: gap}\n", "- {id: no-bad, level: test}\n"
@@ -1491,11 +1503,45 @@ class Packs(CorrectCase):
                     self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
                     self.assertIn("holds the row id no-bad more than once", proc.stderr)
                     self.assertNotIn("replaying", proc.stdout)
-        # A governance folder that cannot be looked into (the look itself raises on some Pythons).
-        with unittest.mock.patch.object(correct, "governance_file", side_effect=PermissionError(13, "Permission denied")), \
-                contextlib.redirect_stderr(io.StringIO()) as said:
+        # The same with ids that are numbers, as a ticket number is.
+        registry.write_text("version: 1\nrules:\n- {id: 4147, level: gap}\n- {id: 4147, level: test}\n" + old)
+        for command in (("status",), ("status", "--pack", str(self.pack())), ("init", "--pack", str(self.pack()))):
+            with self.subTest(numbers=command):
+                proc = self.run_correct(*command)
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                self.assertIn("holds the row id 4147 more than once", proc.stderr)
+                self.assertNotIn("replaying", proc.stdout)
+        # A governance folder that cannot be looked into is not "no registry there": the
+        # registry in the other folder is not answered for (Path.exists() says False for
+        # such a folder on Python 3.14, and raises on 3.12).
+        registry.write_text(written)
+        newer = self.repo / ".broomva"
+        newer.mkdir()
+        (newer / "rules.yaml").write_text(written.replace("version: 1\n", "version: 2\n", 1))
+        # Both folders readable: the newer one is the registry, as for the runner.
+        proc = self.run_correct("status", "--pack", str(self.pack()))
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("says `version: 2`", proc.stderr)
+        if os.geteuid() != 0:
+            newer.chmod(0)
+            try:
+                proc = self.run_correct("status")
+            finally:
+                newer.chmod(0o755)
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertIn("correct status: the repository's registry could not be looked for", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+        # The same where the look is made to fail (a run as root can enter any folder).
+        real_stat = Path.stat
+
+        def stat(path, *args, **kwargs):
+            if ".broomva" in path.parts:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_stat(path, *args, **kwargs)
+        with unittest.mock.patch.object(Path, "stat", stat), contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(correct.main(["status", "--root", str(self.repo)]), 2)
         self.assertIn("correct status: the repository's registry could not be looked for", said.getvalue())
+        shutil.rmtree(newer)
         help_ = self.run_correct("status", "--help")
         self.assertEqual(help_.returncode, 0, help_.stdout + help_.stderr)
         self.assertIn("correct.py status [--root DIR] [--pack FILE]...", help_.stdout)
@@ -2221,6 +2267,30 @@ class Wrapper(CorrectCase):
         proc = self.run_correct("check", "--root", str(self.tmp / "absent"))
         self.assertEqual(proc.returncode, 2)
         self.assertIn("is not a directory", proc.stderr)
+        # A home directory this machine cannot find, as in a path from another machine.
+        for command in ("check", "status"):
+            with self.subTest(command=command):
+                proc = self.run_correct(command, "--root", "~bro4147-no-such-user/repo")
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                self.assertIn("~bro4147-no-such-user/repo", proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+
+    def test_status_writes_no_bytecode_even_from_a_skill_inside_the_repository(self) -> None:
+        self.init()
+        inside = self.repo / ".agents" / "skills" / "correct"
+        shutil.copytree(SKILL / "scripts", inside / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(SKILL / "assets", inside / "assets")
+        caches = lambda: sorted(str(p) for p in self.repo.rglob("__pycache__"))  # noqa: E731
+        before = caches()
+        proc = subprocess.run([sys.executable, "-I", str(inside / "scripts" / "correct.py"), "status"],
+                              cwd=str(self.repo), env=self.env, capture_output=True, text=True, timeout=600)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(caches(), before)
+        # The PyYAML probe is a process of its own, and is told the same.
+        with unittest.mock.patch.object(correct.subprocess, "run",
+                                        return_value=subprocess.CompletedProcess([], 0, "", "")) as ran:
+            correct.need_yaml()
+        self.assertIn("-B", ran.call_args.args[0])
 
 
 class VendoredCheckCanFail(unittest.TestCase):
