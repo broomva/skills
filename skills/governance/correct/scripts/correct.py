@@ -764,7 +764,9 @@ def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[
     """init on a registry that is there, which the caller has read (its text and what it
     holds): compare it with the packs, replay it, write nothing in the repository. With packs
     the runner replays a copy of the text that was compared, so the comparison and the replay
-    are about one read of the file, whatever happens to it meanwhile. After a collision without
+    are about one read of the file, whatever happens to it meanwhile. The copy is made in Python's
+    temporary folder ($TMPDIR, else the system's) and removed after the replay; a TMPDIR inside
+    the repository puts it there for that long. After a collision without
     packs the runner is told this file's name; otherwise it finds the repository's registry
     itself, as `check` does."""
     text, data = read
