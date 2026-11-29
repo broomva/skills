@@ -237,7 +237,8 @@ def run_tool(script: str, root: Path, args: list[str]) -> int:
     env = dict(os.environ, RULES_CHECK_ROOT=str(root))
     sys.stdout.flush()  # what this command printed so far comes before the tool's own output
     sys.stderr.flush()
-    status = subprocess.run([sys.executable, "-I", "-c", RUN_TOOL, str(HERE / script), *args],
+    # -B: the runner's own imports write no bytecode beside a copy of the skill installed in the repository.
+    status = subprocess.run([sys.executable, "-I", "-B", "-c", RUN_TOOL, str(HERE / script), *args],
                             env=env, check=False).returncode
     if status == REFUSED:  # the tool said why, and replayed nothing
         return 2
@@ -731,12 +732,11 @@ def say_left(folder: Path, left: str | None) -> None:
               "error.", file=sys.stderr, flush=True)
 
 
-def replay(root: Path, wrote: bool, registry: Path | None = None, shown: str | None = None) -> int:
+def replay(root: Path, wrote: bool, registry: Path | None = None) -> int:
     """Run the runner and say what its status means. With `registry`, the runner is told which
-    file to replay (`shown` is how that file is named to the reader); without, it finds the
-    repository's registry itself."""
+    file to replay; without, it finds the repository's registry itself."""
     if registry:
-        print(f"\ncorrect init: replaying the registry at {shown or registry}\n")
+        print(f"\ncorrect init: replaying the registry at {registry}\n")
     else:
         print("\ncorrect init: replaying the registry (correct.py check)\n")
     status = run_tool("rules_check.py", root, ["--registry", str(registry)] if registry else [])
@@ -761,23 +761,17 @@ def replay(root: Path, wrote: bool, registry: Path | None = None, shown: str | N
 
 def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[tuple[Path, dict]],
                 named: bool = False) -> int:
-    """init on a registry that is there, which the caller has read (its text and what it
-    holds): compare it with the packs, replay it, write nothing in the repository. With packs
-    the runner replays a copy of the text that was compared, so the comparison and the replay
-    are about one read of the file, whatever happens to it meanwhile. The copy is made in Python's
-    temporary folder ($TMPDIR, else the system's) and removed after the replay; a TMPDIR inside
-    the repository puts it there for that long. After a collision without
-    packs the runner is told this file's name; otherwise it finds the repository's registry
-    itself, as `check` does."""
-    text, data = read
-    if not packs:
-        return replay(root, wrote=False, registry=registry if named else None)
-    lines, whole = pack_report(registry, data, packs)
-    print("\n".join(lines))
-    with tempfile.TemporaryDirectory(prefix="correct-registry-") as held:
-        copy = Path(held) / registry.name
-        copy.write_text(text, encoding="utf-8")
-        status = replay(root, wrote=False, registry=copy, shown=f"{registry} (the text compared above)")
+    """init on a registry that is there, which the caller has read (what it holds): compare it
+    with the packs, replay it, write none of the files init manages. With packs, or after a
+    collision, the runner is told this file's name; otherwise it finds the repository's registry
+    itself, as `check` does. The comparison and the replay are two reads of the file: a change
+    made to it in between can make them disagree, and init does not look for one."""
+    _text, data = read
+    whole = True
+    if packs:
+        lines, whole = pack_report(registry, data, packs)
+        print("\n".join(lines))
+    status = replay(root, wrote=False, registry=registry if named or packs else None)
     # A replay that passes with a pack row absent is not the state the caller asked for.
     return PACK_NOT_WHOLE if status == 0 and not whole else status
 

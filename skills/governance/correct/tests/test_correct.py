@@ -1225,9 +1225,8 @@ class Packs(CorrectCase):
         self.assertIn("is NOT all in this registry", proc.stdout)
         self.assertIn(f"row(s) missing: {LATER['rules'][0]['id']}", proc.stdout)
         self.assertIn(COPY_BY_HAND, proc.stdout)
-        # With a pack the runner replays the text init compared, and the reader is told which file that is.
-        self.assertIn(f"correct init: replaying the registry at {correct.governance_file(self.repo, 'rules.yaml')} "
-                      "(the text compared above)\n",
+        # With a pack the runner is told the name of the registry init compared.
+        self.assertIn(f"correct init: replaying the registry at {correct.governance_file(self.repo, 'rules.yaml')}\n",
                       proc.stdout)
         self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
 
@@ -1399,34 +1398,23 @@ class Packs(CorrectCase):
         self.assertIn("           row(s) that differ from the pack: later-gap\n", proc.stdout)
         self.assertEqual(proc.returncode, correct.PACK_NOT_WHOLE, proc.stdout + proc.stderr)
 
-    def test_with_a_pack_the_replay_is_of_the_text_compared(self) -> None:
-        """init compares the registry it read and gives the runner a copy of that text, so the
-        comparison and the replay are about one read, whatever happens to the file meanwhile."""
+    def test_with_a_pack_the_runner_is_told_the_registry_compared(self) -> None:
+        """init compares the registry it read and tells the runner that file's name. The two are
+        two reads: a change made in between is not looked for, as the documentation says."""
         self.assertEqual(self.run_correct("init", "--pack", str(self.pack())).returncode, 0)
         registry = correct.governance_file(self.repo, "rules.yaml")
-        compared = registry.read_text()
-        seen = []
-
-        def record(root, wrote, registry=None, shown=None):
-            seen.append((registry, registry.read_text() if registry else None, shown))
-            return 0
-        with unittest.mock.patch.object(correct, "replay", side_effect=record), \
+        given = []
+        with unittest.mock.patch.object(correct, "run_tool", side_effect=lambda tool, root, args: given.append(list(args)) or 0), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(correct.init(self.repo, ["--pack", str(self.pack())]), 0)
-        ((copy, text, shown),) = seen
-        self.assertIsNotNone(copy)
-        self.assertEqual(text, compared)
-        self.assertNotIn(self.repo, copy.parents)
-        self.assertFalse(copy.exists())  # removed once replayed
-        self.assertIn(str(registry), shown)
-        # End to end: a gate that rewrites the registry while it is replayed changes neither
-        # answer; the file is changed all the same, and the next run reads it as it is then.
+        self.assertEqual(given, [["--registry", str(registry)]])
+        # A gate that rewrites the registry while it is replayed: the run's answers stand, and
+        # the file is changed all the same.
         touch = f"open({str(registry)!r}, 'a').write('# touched by the gate\\n')\n"
         (self.repo / "scripts" / "gate.py").write_text(GATE.replace("event = json.load", touch + "event = json.load"))
         proc = self.run_correct("init", "--pack", str(self.pack()))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("pack   demo: all 1 row(s) are in this registry", proc.stdout)
-        self.assertIn(f"replaying the registry at {registry} (the text compared above)", proc.stdout)
         self.assertIn("# touched by the gate", registry.read_text())
 
     def test_status_reads_the_registry_and_starts_no_hook(self) -> None:
@@ -2375,6 +2363,12 @@ class Wrapper(CorrectCase):
                               cwd=str(self.repo), env=self.env, capture_output=True, text=True, timeout=600)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(caches(), before)
+        # Nor does the runner a replay starts, from that copy: nothing under the installed skill.
+        skill_caches = lambda: sorted(str(p) for p in inside.rglob("__pycache__"))  # noqa: E731
+        proc = subprocess.run([sys.executable, "-I", str(inside / "scripts" / "correct.py"), "check"],
+                              cwd=str(self.repo), env=self.env, capture_output=True, text=True, timeout=600)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(skill_caches(), [])
         # The PyYAML probe is a process of its own, and is told the same.
         with unittest.mock.patch.object(correct.subprocess, "run",
                                         return_value=subprocess.CompletedProcess([], 0, "", "")) as ran:
