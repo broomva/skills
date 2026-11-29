@@ -644,6 +644,9 @@ MUTANTS: list[tuple[str, str, str]] = [
      "registry=registry if named or packs else None", "registry=registry if named else None"),
     ("the runner is never told the registry's name",
      "[\"--registry\", str(registry)] if registry else []", "[]"),
+    ("status reads packs without checking them",
+     "    need_yaml()\n    packs = [(path, load_pack(path)) for path in map(pack_path, pack_files)]\n    packs_agree(packs)\n    registry, found",
+     "    need_yaml()\n    packs = [(path, yaml_module().safe_load(path.read_text())) for path in map(pack_path, pack_files)]\n    packs_agree(packs)\n    registry, found"),
 ]
 
 # The manifest checker is a gate too (CI runs it), so it is broken here as well.

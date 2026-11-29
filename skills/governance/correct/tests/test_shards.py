@@ -7,10 +7,11 @@ the mutation runner runs test_correct.py on mutated copies, and main() refuses a
 text no longer holds an entry's anchor, so as a case there it would fail for every mutant
 and let the runner count a change no test notices as killed.
 
-Run: python3 -I tests/test_shards.py   (prints "every entry reaches one job of eight")
+Run: python3 -I tests/test_shards.py   (prints "every entry reaches one job of the workflow's 8")
 """
 import contextlib
 import io
+import re
 import subprocess
 import sys
 import unittest.mock
@@ -27,19 +28,34 @@ def record(_snapshot, _target, mutant):
     return mutant[0], "killed"
 
 
+# The jobs are the workflow's, read from it: a job dropped from its matrix drops its share.
+WORKFLOW = Path(__file__).resolve().parents[4] / ".github" / "workflows" / "test-correct.yml"
+if not WORKFLOW.is_file():
+    sys.exit(f"no workflow at {WORKFLOW}; run this from the skills repository")
+import site  # noqa: E402
+sys.path.append(site.getusersitepackages())
+import yaml  # noqa: E402
+job = yaml.safe_load(WORKFLOW.read_text())["jobs"]["mutation"]
+shards = job["strategy"]["matrix"]["shard"]
+found = sorted({int(m) for step in job["steps"] for m in re.findall(r"--shard \$\{\{ matrix\.shard \}\}/(\d+)", step.get("run", ""))})
+if len(found) != 1:
+    sys.exit(f"the mutation step names no single shard count: {found}")
+n = found[0]
+if sorted(shards) != sorted(set(shards)) or not all(isinstance(k, int) and 1 <= k <= n for k in shards):
+    sys.exit(f"the matrix {shards} is not a set of shards of {n}")
 green = subprocess.CompletedProcess([], 0, "", "")
 with unittest.mock.patch.object(mutate_correct, "run", record), \
         unittest.mock.patch.object(mutate_correct.subprocess, "run", return_value=green), \
         contextlib.redirect_stdout(io.StringIO()):
-    for k in range(1, 9):
-        status = mutate_correct.main(["--shard", f"{k}/8"])
+    for k in shards:
+        status = mutate_correct.main(["--shard", f"{k}/{n}"])
         if status != 0:
-            sys.exit(f"--shard {k}/8 exited {status}")
+            sys.exit(f"--shard {k}/{n} exited {status}")
 everything = [m[0] for m in mutate_correct.MUTANTS + mutate_correct.VENDORED_MUTANTS]
 if len(set(everything)) != len(everything):
     sys.exit("two entries share a name, so reaching each once cannot be told by name")
 if sorted(reached) != sorted(everything):
     missing = sorted(set(everything) - set(reached))
     twice = sorted({n for n in reached if reached.count(n) > 1})
-    sys.exit(f"the eight jobs do not run every entry once: {len(missing)} never, {len(twice)} more than once")
-print("every entry reaches one job of eight")
+    sys.exit(f"the workflow's {len(shards)} jobs do not run every entry once: {len(missing)} never, {len(twice)} more than once")
+print(f"every entry reaches one job of the workflow's {len(shards)}")

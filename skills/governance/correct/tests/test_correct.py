@@ -1478,6 +1478,7 @@ class Packs(CorrectCase):
                 ("says `version: 2`", (), written.replace("version: 1\n", "version: 2\n", 1)),
                 ("does not read as a registry", ("--pack", str(self.pack())), "version: 1\nrules: 42\n"),
                 ("does not read as a registry", (), "version: 1\nrules: 42\n"),
+                ("`level`", ("--pack", str(self.pack(dict(PACK, rules=[{"id": "no-bad"}]), "nolevel.yaml"))), written),
                 ("a reason this pack gives it under another spacing differently",
                  ("--pack", str(self.pack(dict(PACK, hooks_not_rules={"a.sh --x": "one", "a.sh  --x": "two"}), "self.yaml"))),
                  written)):

@@ -69,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I tests/test_shards.py > /tmp/shards.out 2>&1 || { cat /tmp/shards.out; exit 1; }
-          grep -qx 'every entry reaches one job of eight' /tmp/shards.out || { cat /tmp/shards.out; exit 1; }
+          grep -qx "every entry reaches one job of the workflow's 8" /tmp/shards.out || { cat /tmp/shards.out; exit 1; }
 
       - name: Tests — the branch-first hook
         run: |
@@ -124,9 +124,9 @@ jobs:
           set -euo pipefail
           python3 -I tests/mutate_correct.py --shard ${{ matrix.shard }}/8 > /tmp/mutate.out 2>&1 || { cat /tmp/mutate.out; exit 1; }
           cat /tmp/mutate.out
-          ran="$(sed -n 's|^shard ${{ matrix.shard }}/8: \([0-9][0-9]*\) of 242 mutants$|\1|p' /tmp/mutate.out)"
-          test -n "$ran" || { echo "expected: shard ${{ matrix.shard }}/8: <count> of 242 mutants"; exit 1; }
+          ran="$(sed -n 's|^shard ${{ matrix.shard }}/8: \([0-9][0-9]*\) of 243 mutants$|\1|p' /tmp/mutate.out)"
+          test -n "$ran" || { echo "expected: shard ${{ matrix.shard }}/8: <count> of 243 mutants"; exit 1; }
           # The count each shard must run, from the total and K alone, not from the selector it checks.
-          want=$(( (250 - ${{ matrix.shard }}) / 8 ))
+          want=$(( (251 - ${{ matrix.shard }}) / 8 ))
           test "$ran" = "$want" || { echo "shard ${{ matrix.shard }}/8 ran $ran mutants; expected $want"; exit 1; }
           grep -q "^${ran} killed, 0 survived$" /tmp/mutate.out
