@@ -1459,6 +1459,21 @@ class Packs(CorrectCase):
             self.assertNotIn("replaying", proc.stdout)
         self.assertFalse(marker.exists())
         self.assertEqual(tree(self.repo), before)
+        # A row the pack holds differently is told by id, exit 3.
+        changed = dict(PACK, rules=[dict(PACK["rules"][0], rule="Never run BAD, nor WORSE.")])
+        differs = self.run_correct("status", "--pack", str(self.pack(changed, "changed.yaml")))
+        self.assertEqual(differs.returncode, correct.PACK_NOT_WHOLE, differs.stdout + differs.stderr)
+        self.assertIn("row(s) that differ from the pack: no-bad", differs.stdout)
+        # A registry that is a link to the file is read through it.
+        kept = self.tmp / "kept-rules.yaml"
+        registry.rename(kept)
+        registry.symlink_to(kept)
+        linked = self.run_correct("status", "--pack", str(self.pack()))
+        self.assertEqual(linked.returncode, 0, linked.stdout + linked.stderr)
+        self.assertIn("all 1 row(s) are in this registry", linked.stdout)
+        registry.unlink()
+        kept.rename(registry)
+        self.assertEqual(tree(self.repo), before)
         # The control: a replay does run the gate.
         self.run_correct("check")
         self.assertTrue(marker.exists())
@@ -2267,6 +2282,11 @@ class Wrapper(CorrectCase):
         proc = self.run_correct("check", "--root", str(self.tmp / "absent"))
         self.assertEqual(proc.returncode, 2)
         self.assertIn("is not a directory", proc.stderr)
+        # A root behind a folder that cannot be entered (Python 3.12 raises where 3.14 answers False).
+        with unittest.mock.patch.object(Path, "is_dir", side_effect=PermissionError(13, "Permission denied")), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(correct.main(["status", "--root", str(self.repo)]), 2)
+        self.assertIn("could not be looked at", said.getvalue())
         # A home directory this machine cannot find, as in a path from another machine.
         for command in ("check", "status"):
             with self.subTest(command=command):

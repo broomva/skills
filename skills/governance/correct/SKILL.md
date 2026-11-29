@@ -100,7 +100,7 @@ name the repository with `--root`. It needs `python3`, `git` and PyYAML.
   claims neither the comparison nor the replay. A file replaced and put back
   exactly as it was during the replay is not noticed.
 - **`status`** reads the registry and replays nothing: it starts no hook and
-  writes nothing in the repository. It says whether the registry's version is one this copy replays (the runner's other refusals, such as a `class_threshold` that is no number, are `check`'s to find) and how
+  writes nothing in the repository: `correct.py` writes no bytecode, though a Python whose own startup imports something (a virtual environment's setuptools hook) may, so callers run it with `python3 -B`. It says whether the registry's version is one this copy replays (the runner's other refusals, such as a `class_threshold` that is no number, are `check`'s to find) and how
   many rows it has, and with `--pack FILE` which of the pack's rows and
   `hooks_not_rules` entries it lacks or holds differently. Exit 0 when it holds all
   of every pack, 3 when it lacks part of one, 2 when there is no registry this copy

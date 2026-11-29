@@ -18,7 +18,8 @@
       Read the repository's registry without replaying it: say whether its
       version is one this copy replays, how many rows it has, and which of each pack's
       rows and hooks_not_rules entries it lacks or holds differently. Starts no
-      hook and writes nothing in the repository.
+      hook and writes nothing in the repository (no bytecode either; a Python
+      whose own startup imports something may write some: run it with -B).
   correct.py check  [--root DIR] [runner options ...]
       Replay every row against its real enforcer (scripts/rules_check.py in this
       skill): --ci, --json, --markdown, --only ID ..., --base REF, --replay-only.
@@ -38,7 +39,8 @@ and for init the replay passed; 2 the command
 could not run (no repository, no registry for check, git or PyYAML missing, a
 registry of a version this copy does not replay, an unreadable settings file,
 a file init would have to overwrite, a path that leaves the repository). On 2,
-init has written nothing unless it says which files it wrote; when the link
+init has written nothing unless it says which files it wrote, and a replay that
+could not run comes after those writes, so they stay; when the link
 that creates the registry answers with an error, the registry is not among the
 files it lists and may be there all the same. A dry run on a
 repository without a registry lists what would be written and is refused
@@ -129,9 +131,12 @@ def resolve_root(named: str | None) -> Path:
     if named:
         try:
             root = Path(named).expanduser().resolve()
+            there = root.is_dir()
         except RuntimeError as exc:  # ~user for a user this machine does not have
             raise Refused(f"{named}: {exc}") from exc
-        if not root.is_dir():
+        except OSError as exc:  # a folder on the way that cannot be entered (Python 3.12 raises)
+            raise Refused(f"{named} could not be looked at ({exc})") from exc
+        if not there:
             raise Refused(f"{root} is not a directory")
         return root
     top = git_toplevel(Path.cwd())
@@ -782,20 +787,20 @@ def on_registry(root: Path, registry: Path, read: tuple[str, dict], packs: list[
     return PACK_NOT_WHOLE if status == 0 and not whole else status
 
 
-def registry_file(root: Path) -> Path:
+def registry_file(root: Path) -> tuple[Path, os.stat_result | None]:
     """governance_file's answer for the registry, except that a governance folder that cannot be
     looked into is refused: Path.exists() answers False for it on some Pythons, and the registry
     of the next folder would be answered for."""
     for d in DIRS:
         candidate = root / d / "rules.yaml"
         try:
-            candidate.stat()
+            found = candidate.stat()
         except (FileNotFoundError, NotADirectoryError):
             continue
         except OSError as exc:
             raise Refused(f"the repository's registry could not be looked for ({exc})") from exc
-        return candidate
-    return root / DIRS[-1] / "rules.yaml"
+        return candidate, found
+    return root / DIRS[-1] / "rules.yaml", None
 
 
 def status(root: Path, args: list[str]) -> int:
@@ -808,12 +813,8 @@ def status(root: Path, args: list[str]) -> int:
     need_yaml()
     packs = [(path, load_pack(path)) for path in map(pack_path, pack_files)]
     packs_agree(packs)
-    registry = registry_file(root)
-    try:
-        there = registry.is_file()
-    except OSError as exc:
-        raise Refused(f"the repository's registry could not be looked for ({exc})") from exc
-    if not there:
+    registry, found = registry_file(root)
+    if found is None:
         raise Refused(f"there is no registry at {registry}; run init first")
     _text, data = replayable(registry)
     lines, whole = pack_report(registry, data, packs)
