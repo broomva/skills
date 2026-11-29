@@ -437,8 +437,8 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("two packs may hold one row id",
      "            if row[\"id\"] in seen:\n", "            if False:\n"),
     ("packs that disagree are only refused when init writes the registry",
-     "    packs_agree(packs)\n    registry = governance_file(root, \"rules.yaml\")\n    if registry.exists() and",
-     "    registry = governance_file(root, \"rules.yaml\")\n    if not registry.exists():\n        packs_agree(packs)\n    if registry.exists() and"),
+     "    packs_agree(packs)\n    # With packs init says whether",
+     "    if not governance_file(root, \"rules.yaml\").exists():\n        packs_agree(packs)\n    # With packs init says whether"),
     ("--pack with no file is accepted",
      "    if \"\" in named:\n        raise Refused(\"--pack needs a file\")\n", ""),
     ("a registry that does not read back is written",
@@ -640,6 +640,9 @@ MUTANTS: list[tuple[str, str, str]] = [
      "        except OSError:\n            after = None\n"),
     ("status reads a registry path that is a pipe, and waits for a writer",
      "    if not stat.S_ISREG(found.st_mode):\n", "    if False:\n"),
+    ("init --pack passes over a governance folder it cannot look into",
+     "    registry = registry_file(root)[0] if packs else governance_file(root, \"rules.yaml\")\n",
+     "    registry = governance_file(root, \"rules.yaml\")\n"),
 ]
 
 # The manifest checker is a gate too (CI runs it), so it is broken here as well.

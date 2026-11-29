@@ -1179,7 +1179,7 @@ class Packs(CorrectCase):
         self.assertIn(b"# Rows from the pack `demo` (pack.yaml)", written)
         self.assertEqual(yaml.safe_load(written)["hooks_not_rules"], PACK["hooks_not_rules"])
         self.assertIn("correct init: done. The starter rule is installed", proc.stdout)
-        said = [proc.stdout.index(text) for text in ("the starter rule's hook is written",
+        said = [proc.stdout.index(text) for text in ("the starter rule's hook is in place",
                                                       "correct init: replaying the registry", "  PASS ")]
         self.assertEqual(said, sorted(said), proc.stdout)
 
@@ -1566,6 +1566,12 @@ class Packs(CorrectCase):
         with unittest.mock.patch.object(Path, "stat", stat), contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(correct.main(["status", "--root", str(self.repo)]), 2)
         self.assertIn("correct status: the repository's registry could not be looked for", said.getvalue())
+        # init --pack says whether the registry holds the pack, so it is refused the same way.
+        with unittest.mock.patch.object(Path, "stat", stat), contextlib.redirect_stderr(io.StringIO()) as said, \
+                contextlib.redirect_stdout(io.StringIO()) as shown:
+            self.assertEqual(correct.main(["init", "--root", str(self.repo), "--pack", str(self.pack())]), 2)
+        self.assertIn("correct init: the repository's registry could not be looked for", said.getvalue())
+        self.assertNotIn("replaying", shown.getvalue())
         shutil.rmtree(newer)
         # A registry path that is a named pipe, or a link to one, is refused at once: reading
         # it would wait for a writer that never comes.
@@ -1580,7 +1586,8 @@ class Packs(CorrectCase):
                     proc = subprocess.run([sys.executable, "-I", str(CORRECT), "status"], cwd=str(self.repo),
                                           env=self.env, capture_output=True, text=True, timeout=20)
                 except subprocess.TimeoutExpired:
-                    # A failure, not an error: the mutation runner counts only failures as killed.
+                    # A failure, not the escaping TimeoutExpired: the mutation runner counts a
+                    # run whose output names TimeoutExpired as undecided, not killed.
                     raise self.failureException(f"status waited on a {name} at the registry's path") from None
                 finally:
                     shutil.rmtree(newer / "rules.yaml") if name == "folder" else (newer / "rules.yaml").unlink()
@@ -2406,13 +2413,23 @@ class VendoredCheckCanFail(unittest.TestCase):
 
 
 class Shipped(unittest.TestCase):
-    def test_the_mutation_shards_hold_every_entry_once(self) -> None:
+    def test_the_eight_mutation_jobs_run_every_entry_once(self) -> None:
+        """What CI runs: main() with --shard K/8 for each K. Each entry must reach the runner in
+        exactly one job; a job's count alone cannot say so (eight copies of one shard pass it)."""
         import mutate_correct  # noqa: PLC0415
-        plan = list(range(len(mutate_correct.MUTANTS) + len(mutate_correct.VENDORED_MUTANTS)))
-        for n in (1, 4, 8):
-            shards = [mutate_correct.shard(plan, k, n) for k in range(1, n + 1)]
-            self.assertEqual(sorted(i for part in shards for i in part), plan, n)
-            self.assertTrue(all(len(part) in (len(plan) // n, -(-len(plan) // n)) for part in shards), n)
+        reached: list[str] = []
+
+        def record(_snapshot, _target, mutant):
+            reached.append(mutant[0])
+            return mutant[0], "killed"
+        green = subprocess.CompletedProcess([], 0, "", "")
+        with unittest.mock.patch.object(mutate_correct, "run", record), \
+                unittest.mock.patch.object(mutate_correct.subprocess, "run", return_value=green), \
+                contextlib.redirect_stdout(io.StringIO()):
+            for k in range(1, 9):
+                self.assertEqual(mutate_correct.main(["--shard", f"{k}/8"]), 0, k)
+        everything = [m[0] for m in mutate_correct.MUTANTS + mutate_correct.VENDORED_MUTANTS]
+        self.assertEqual(sorted(reached), sorted(everything))
 
     def test_the_vendored_files_are_the_recorded_ones(self) -> None:
         self.assertEqual(vendored.mismatches(), [])

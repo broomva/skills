@@ -840,7 +840,9 @@ def init(root: Path, args: list[str]) -> int:
     # Read before anything else: a file that is not a pack is refused whether or not a registry exists.
     packs = [(path, load_pack(path)) for path in map(pack_path, pack_files)]
     packs_agree(packs)
-    registry = governance_file(root, "rules.yaml")
+    # With packs init says whether the registry holds them, so it looks as status does: a
+    # governance folder it cannot look into is refused, not passed over for the other one.
+    registry = registry_file(root)[0] if packs else governance_file(root, "rules.yaml")
     if registry.exists() and not registry.is_file():
         raise Refused(f"{registry.relative_to(root)} exists and is not a regular file; nothing written")
     if registry.exists():
@@ -917,7 +919,7 @@ def init(root: Path, args: list[str]) -> int:
     # runner): a caller that stops a slow replay must already have been told. It says what
     # init did, not what the harness will do: settings can keep the harness from running the
     # hook (disableAllHooks), and the replay is what finds that.
-    print("correct init: the starter rule's hook is written and registered in this repository's settings. "
+    print("correct init: the starter rule's hook is in place and registered in this repository's settings. "
           "Where the harness runs it, an edit on main or master in this repository is refused; work on a "
           "branch. The replay below checks the registration.")
     return replay(root, wrote=True)
