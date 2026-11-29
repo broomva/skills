@@ -882,6 +882,9 @@ class Init(CorrectCase):
         self.assertEqual(status, 0, out.getvalue())
         self.assertIn("the link that creates .control/rules.yaml answered that the name is taken", out.getvalue())
         self.assertIn("replaying the registry", out.getvalue())
+        # The hook is in place on this path too, and the reader is told so before the replay.
+        said = [out.getvalue().index(text) for text in ("the starter rule's hook is in place", "replaying the registry")]
+        self.assertEqual(said, sorted(said), out.getvalue())
         registry = self.repo / ".control" / "rules.yaml"
         self.assertEqual(registry.read_bytes(), (SKILL / "assets" / "templates" / "rules.yaml").read_bytes())
         self.assertEqual([p.name for p in registry.parent.iterdir() if p.name.startswith(".rules")], [])
@@ -1436,9 +1439,12 @@ class Packs(CorrectCase):
         self.assertEqual(whole.returncode, 0, whole.stdout + whole.stderr)
         self.assertIn(said, whole.stdout)
         self.assertIn("pack   demo: all 1 row(s) are in this registry", whole.stdout)
-        part = self.run_correct("status", "--pack", str(self.pack()), "--pack", str(self.pack(LATER, "later.yaml")))
-        self.assertEqual(part.returncode, correct.PACK_NOT_WHOLE, part.stdout + part.stderr)
-        self.assertIn("row(s) missing: later-gap", part.stdout)
+        for order in ((str(self.pack()), str(self.pack(LATER, "later.yaml"))),
+                      (str(self.pack(LATER, "later.yaml")), str(self.pack()))):
+            part = self.run_correct("status", "--pack", order[0], "--pack", order[1])
+            self.assertEqual(part.returncode, correct.PACK_NOT_WHOLE, part.stdout + part.stderr)
+            self.assertIn("row(s) missing: later-gap", part.stdout)
+            self.assertIn("pack   demo: all 1 row(s) are in this registry", part.stdout)
         plain = self.run_correct("status")
         self.assertEqual(plain.returncode, 0, plain.stdout + plain.stderr)
         self.assertIn(said, plain.stdout)
@@ -1882,11 +1888,13 @@ class Packs(CorrectCase):
             ("`hosts` is not a list of host group names", dict(row, hosts=["mac", True])),
             ("`occurrences` is not a list", dict(row, occurrences={"n": 2})),
         ]
+        # Each bad row comes after a good one: every row is checked, not the first alone.
+        good = dict(gap, id="a-good-row-first")
         for needle, bad in cases:
             with self.subTest(needle=needle, row=repr(bad)[:80]):
                 base = LATER if bad["id"] == gap["id"] else PACK
                 self.refused(f"the row `{bad['id']}` cannot be replayed: {needle}", "--pack",
-                             str(self.pack(dict(base, rules=[bad]), "shape.yaml")))
+                             str(self.pack(dict(base, rules=[good, bad]), "shape.yaml")))
 
     def test_a_pack_file_that_is_not_there_or_not_named_is_refused(self) -> None:
         self.refused("there is no pack at", "--pack", str(self.tmp / "absent.yaml"))

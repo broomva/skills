@@ -317,10 +317,9 @@ MUTANTS: list[tuple[str, str, str]] = [
      "    packs = [] if governance_file(root, \"rules.yaml\").exists() else "
      "[(path, load_pack(path)) for path in map(pack_path, pack_files)]\n"),
     ("the notice that main is closed comes after the replay, if the replay ends",
-     "          \"branch. The replay below checks the registration.\")\n",
-     "          \"branch. The replay below checks the registration.\") if False else None\n"
-     "    status = replay(root, wrote=True, registry=target if packs else None)\n"
-     "    print(\"an edit on main or master in this repository is refused\")\n    return status\n"),
+     "    hook_notice()\n    # With packs the runner is told the file init wrote",
+     "    status = replay(root, wrote=True, registry=target if packs else None)\n    hook_notice()\n    return status\n"
+     "    # With packs the runner is told the file init wrote"),
     ("a key given twice in a pack is taken, and the first block is dropped",
      "                    elif key in seen:\n", "                    elif False:\n"),
     ("a merge key is taken, and drops what a later key of the same name replaces",
@@ -650,6 +649,13 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("status looks up the registry a second time",
      "    registry, found = registry_file(root)\n    if found is None:\n        raise Refused(f\"there is no registry at",
      "    registry, found = registry_file(root)\n    registry, found = registry_file(root)\n    if found is None:\n        raise Refused(f\"there is no registry at"),
+    ("status compares only the last pack given",
+     "    lines, whole = pack_report(registry, data, packs)\n    print(f\"correct status:",
+     "    lines, whole = pack_report(registry, data, packs[-1:])\n    print(f\"correct status:"),
+    ("an init whose registry name was taken says nothing of the hook it put in place",
+     "            hook_notice()\n            # This file, at this name", "            # This file, at this name"),
+    ("only the first row of a pack is shape-checked",
+     "    for row in rules:\n        problem = row_shape(row)\n", "    for row in rules[:1]:\n        problem = row_shape(row)\n"),
 ]
 
 # The manifest checker is a gate too (CI runs it), so it is broken here as well.

@@ -901,6 +901,9 @@ def init(root: Path, args: list[str]) -> int:
                 raise Refused(f"what is at {name} could not be read ({unreadable}).") from why
             if not a_file:
                 raise Refused(f"there is no regular file at {name}.") from why
+            # The hook and its settings entry were written before the registry: the notice holds
+            # here too, and is said before this replay as before the other.
+            hook_notice()
             # This file, at this name, from here on: read here, and the runner is told its name
             # (another governance folder may hold a registry too).
             return on_registry(root, target, replayable(target), packs, named=True)
@@ -911,16 +914,21 @@ def init(root: Path, args: list[str]) -> int:
                           ) from exc
         done.append(str(path.relative_to(root)))
         say_left(path.parent.relative_to(root), left)
-    # Said here, before the replay (run_tool flushes what was printed before it starts the
-    # runner): a caller that stops a slow replay must already have been told. It says what
-    # init did, not what the harness will do: settings can keep the harness from running the
-    # hook (disableAllHooks), and the replay is what finds that.
-    print("correct init: the starter rule's hook is in place and registered in this repository's settings. "
-          "Where the harness runs it, an edit on main or master in this repository is refused; work on a "
-          "branch. The replay below checks the registration.")
+    hook_notice()
     # With packs the runner is told the file init wrote: a registry another process puts in the
     # other governance folder meanwhile would otherwise be replayed in its place.
     return replay(root, wrote=True, registry=target if packs else None)
+
+
+def hook_notice() -> None:
+    """Said once the starter hook and its settings entry are in place, before the replay
+    (run_tool flushes what was printed before it starts the runner): a caller that stops a slow
+    replay must already have been told. It says what init did, not what the harness will do:
+    settings can keep the harness from running the hook (disableAllHooks), and the replay is
+    what finds that."""
+    print("correct init: the starter rule's hook is in place and registered in this repository's settings. "
+          "Where the harness runs it, an edit on main or master in this repository is refused; work on a "
+          "branch. The replay below checks the registration.")
 
 
 def main(argv: list[str]) -> int:
