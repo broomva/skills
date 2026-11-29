@@ -647,6 +647,9 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("status reads packs without checking them",
      "    need_yaml()\n    packs = [(path, load_pack(path)) for path in map(pack_path, pack_files)]\n    packs_agree(packs)\n    registry, found",
      "    need_yaml()\n    packs = [(path, yaml_module().safe_load(path.read_text())) for path in map(pack_path, pack_files)]\n    packs_agree(packs)\n    registry, found"),
+    ("status looks up the registry a second time",
+     "    registry, found = registry_file(root)\n    if found is None:\n        raise Refused(f\"there is no registry at",
+     "    registry, found = registry_file(root)\n    registry, found = registry_file(root)\n    if found is None:\n        raise Refused(f\"there is no registry at"),
 ]
 
 # The manifest checker is a gate too (CI runs it), so it is broken here as well.

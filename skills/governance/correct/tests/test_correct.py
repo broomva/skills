@@ -1542,11 +1542,14 @@ class Packs(CorrectCase):
                 if len(looks) > 1:
                     raise PermissionError(13, "Permission denied", str(path))
             return real_stat(path, *args, **kwargs)
-        with unittest.mock.patch.object(Path, "stat", once), contextlib.redirect_stdout(io.StringIO()) as shown, \
-                contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(correct.main(["init", "--root", str(self.repo), "--pack", str(self.pack())]), 0)
-        self.assertEqual(len(looks), 1, looks)
-        self.assertIn("pack   demo: all 1 row(s) are in this registry", shown.getvalue())
+        for command in ("init", "status"):
+            with self.subTest(command=command):
+                looks.clear()
+                with unittest.mock.patch.object(Path, "stat", once), \
+                        contextlib.redirect_stdout(io.StringIO()) as shown, contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(correct.main([command, "--root", str(self.repo), "--pack", str(self.pack())]), 0)
+                self.assertEqual(len(looks), 1, looks)
+                self.assertIn("pack   demo: all 1 row(s) are in this registry", shown.getvalue())
         (newer / "rules.yaml").write_text(written.replace("version: 1\n", "version: 2\n", 1))
         if os.geteuid() != 0:
             newer.chmod(0)
