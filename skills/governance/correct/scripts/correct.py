@@ -1,4 +1,4 @@
-#!/usr/bin/env -S python3 -I
+#!/usr/bin/env -S python3 -E -B
 """correct.py — set a repository up with a rule registry, and replay it.
 
   correct.py init   [--root DIR] [--dry-run] [--force] [--pack FILE]...
@@ -53,9 +53,9 @@ from __future__ import annotations
 import json
 import os
 import re
-import site
 import stat
 import subprocess
+import site
 import sys
 import tempfile
 from pathlib import Path
@@ -145,14 +145,17 @@ def resolve_root(named: str | None) -> Path:
     return top
 
 
-YAML_PROBE = "import site, sys; sys.path.append(site.getusersitepackages()); import yaml"
+# A venv can disable the user site. Preserve the existing fallback after its
+# own packages, just as the registry runner does.
+YAML_PROBE = ("import site, sys; "
+              "sys.path.append(site.getusersitepackages()) if sys.prefix != sys.base_prefix else None; "
+              "import yaml")
 
 
 def need_yaml() -> None:
-    """The runner and the canary need PyYAML, found the way they find it (the user site is
-    added back under -I). Checked before init writes anything: a repository set up and then
+    """The runner and the canary need PyYAML, found through normal site initialization. Checked before init writes anything: a repository set up and then
     not replayable has an enforcer installed and nothing that says whether it holds."""
-    proc = subprocess.run([sys.executable, "-I", "-B", "-c", YAML_PROBE], capture_output=True, text=True, check=False)
+    proc = subprocess.run([sys.executable, "-E", "-B", "-c", YAML_PROBE], cwd=HERE, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise Refused(f"PyYAML is not importable by {sys.executable}; install it "
                       "(python3 -m pip install --user pyyaml) and run the command again. Nothing written.")
@@ -160,7 +163,8 @@ def need_yaml() -> None:
 
 def yaml_module():
     """PyYAML, found the way the runner finds it. need_yaml() has already said whether it is there."""
-    if site.getusersitepackages() not in sys.path:
+    # Older callers explicitly start correct.py with -I. Keep their user-site lookup.
+    if (sys.flags.isolated or sys.prefix != sys.base_prefix) and site.getusersitepackages() not in sys.path:
         sys.path.append(site.getusersitepackages())
     import yaml  # noqa: PLC0415
     return yaml
@@ -216,7 +220,12 @@ CRASHED = 70
 # the runner does for a registry it refuses). Both are "could not run". A reader that closed
 # the pipe (`check --json | head`) is not such an error, and ends the tool as it did.
 REFUSED = 71
-RUN_TOOL = f"""import runpy, sys, traceback
+# Keep relative CLI arguments rooted at the caller while excluding the implicit
+# current-directory import entry that Python adds for -c.
+RUN_TOOL = f"""import sys
+if sys.path[:1] == [""]:
+    del sys.path[0]
+import runpy, traceback
 sys.argv = sys.argv[1:]
 try:
     runpy.run_path(sys.argv[0], run_name="__main__")
@@ -238,7 +247,7 @@ def run_tool(script: str, root: Path, args: list[str]) -> int:
     sys.stdout.flush()  # what this command printed so far comes before the tool's own output
     sys.stderr.flush()
     # -B: the runner's own imports write no bytecode beside a copy of the skill installed in the repository.
-    status = subprocess.run([sys.executable, "-I", "-B", "-c", RUN_TOOL, str(HERE / script), *args],
+    status = subprocess.run([sys.executable, "-E", "-B", "-c", RUN_TOOL, str(HERE / script), *args],
                             env=env, check=False).returncode
     if status == REFUSED:  # the tool said why, and replayed nothing
         return 2
