@@ -538,7 +538,7 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("the replay includes the caller directory on its import path",
      "    del sys.path[0]", "    pass"),
     ("older isolated callers lose their user site",
-     "if sys.flags.isolated and site.getusersitepackages() not in sys.path:",
+     "if (sys.flags.isolated or sys.prefix != sys.base_prefix) and site.getusersitepackages() not in sys.path:",
      "if False:"),
     ("the PyYAML probe hides the user site",
      '"-E", "-B", "-c", YAML_PROBE', '"-I", "-B", "-c", YAML_PROBE'),

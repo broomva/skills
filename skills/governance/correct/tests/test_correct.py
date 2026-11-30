@@ -2162,6 +2162,14 @@ class Wrapper(CorrectCase):
               unittest.mock.patch.object(sys, "executable", python),
               unittest.mock.patch.object(correct, "YAML_PROBE", correct.YAML_PROBE + assertions)):
             correct.need_yaml()
+            # Use a venv with no PyYAML of its own. Both the dependency probe and
+            # status loader must reach the same user-only installation.
+            venv = self.tmp / "empty-venv"
+            subprocess.run([python, "-m", "venv", "--without-pip", str(venv)], check=True)
+            proc = subprocess.run([str(venv / "bin/python"), "-E", "-B", str(CORRECT),
+                                   "init", "--root", str(self.repo), "--dry-run"],
+                                  env=env, text=True, capture_output=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
     def test_replay_import_path_excludes_the_callers_directory(self) -> None:
         tool = self.tmp / "inspect_path.py"
@@ -2169,7 +2177,7 @@ class Wrapper(CorrectCase):
         with contextlib.chdir(self.repo):
             self.assertEqual(correct.run_tool(str(tool), self.repo, []), 0)
 
-    def test_older_isolated_callers_can_import_from_the_user_site(self) -> None:
+    def test_older_isolated_callers_add_the_user_site_to_the_import_path(self) -> None:
         user_site = self.tmp / "isolated-site"
         shutil.copytree(Path(yaml.__file__).parent, user_site / "yaml")
         with (unittest.mock.patch.object(sys, "path", list(sys.path)),

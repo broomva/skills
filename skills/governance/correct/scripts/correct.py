@@ -145,7 +145,11 @@ def resolve_root(named: str | None) -> Path:
     return top
 
 
-YAML_PROBE = "import yaml"
+# A venv can disable the user site. Preserve the existing fallback after its
+# own packages, just as the registry runner does.
+YAML_PROBE = ("import site, sys; "
+              "sys.path.append(site.getusersitepackages()) if sys.prefix != sys.base_prefix else None; "
+              "import yaml")
 
 
 def need_yaml() -> None:
@@ -160,7 +164,7 @@ def need_yaml() -> None:
 def yaml_module():
     """PyYAML, found the way the runner finds it. need_yaml() has already said whether it is there."""
     # Older callers explicitly start correct.py with -I. Keep their user-site lookup.
-    if sys.flags.isolated and site.getusersitepackages() not in sys.path:
+    if (sys.flags.isolated or sys.prefix != sys.base_prefix) and site.getusersitepackages() not in sys.path:
         sys.path.append(site.getusersitepackages())
     import yaml  # noqa: PLC0415
     return yaml
