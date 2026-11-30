@@ -2148,15 +2148,35 @@ class Wrapper(CorrectCase):
     def test_dependency_probe_uses_a_scratch_user_site(self) -> None:
         home = self.tmp / "yaml-home"
         env = dict(os.environ, HOME=str(home))
-        path = subprocess.check_output([sys.executable, "-E", "-B", "-c",
+        # A venv can disable its user site. Exercise the base interpreter that
+        # owns that site while reusing the PyYAML package available to the tests.
+        python = sys._base_executable
+        path = subprocess.check_output([python, "-E", "-B", "-c",
                                         "import site; print(site.getusersitepackages())"], env=env, text=True)
         user_site = Path(path.strip())
         user_site.mkdir(parents=True)
         shutil.copytree(Path(yaml.__file__).parent, user_site / "yaml")
-        with unittest.mock.patch.dict(os.environ, HOME=str(home)), unittest.mock.patch.object(
-            correct, "YAML_PROBE", correct.YAML_PROBE + "; assert yaml.__file__ == " + repr(str(user_site / "yaml" / "__init__.py"))
-        ):
+        assertions = (f"; assert yaml.__file__ == {str(user_site / 'yaml' / '__init__.py')!r}"
+                      f"; import os; assert os.getcwd() == {str(correct.HERE)!r}")
+        with (contextlib.chdir(self.repo), unittest.mock.patch.dict(os.environ, HOME=str(home)),
+              unittest.mock.patch.object(sys, "executable", python),
+              unittest.mock.patch.object(correct, "YAML_PROBE", correct.YAML_PROBE + assertions)):
             correct.need_yaml()
+
+    def test_replay_import_path_excludes_the_callers_directory(self) -> None:
+        tool = self.tmp / "inspect_path.py"
+        tool.write_text("import os, sys\nassert os.getcwd() not in map(os.path.realpath, sys.path)\n")
+        with contextlib.chdir(self.repo):
+            self.assertEqual(correct.run_tool(str(tool), self.repo, []), 0)
+
+    def test_older_isolated_callers_can_import_from_the_user_site(self) -> None:
+        user_site = self.tmp / "isolated-site"
+        shutil.copytree(Path(yaml.__file__).parent, user_site / "yaml")
+        with (unittest.mock.patch.object(sys, "path", list(sys.path)),
+              unittest.mock.patch.object(site, "getusersitepackages", return_value=str(user_site)),
+              unittest.mock.patch.object(sys, "flags", isolated=True)):
+            correct.yaml_module()
+            self.assertIn(str(user_site), sys.path)
 
     def test_check_outside_a_checkout_exits_2_and_says_what_to_pass(self) -> None:
         proc = self.run_correct("check", cwd=self.tmp)
