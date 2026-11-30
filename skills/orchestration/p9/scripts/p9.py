@@ -2538,6 +2538,12 @@ def _needles(path: str, name_counts: dict[str, int] | None = None) -> list[str]:
 # "this branch" and would make the same finding look new to the seen-ledger.
 Candidate = tuple[str, str, str, str]
 _DOC_SCAN_LIMIT = 40
+# Directories of records rather than claims: a session transcript says what
+# was said on its day and is never "still true" or stale. Offering one put a
+# dozen session logs in front of every wait that touched a script they quote,
+# and filled the scan limit before the real docs were reached. Excluded in the
+# grep itself, so they never count against the limit.
+_DOC_RECORD_DIRS = ("docs/conversations/",)
 
 
 def _seen_digest(key: str) -> str:
@@ -2567,7 +2573,9 @@ def _harvest_docs(root: Path, changed: list[str], pr: int | None,
     args = ["grep", "-l", "-z", "-F"]
     for n in needles:
         args += ["-e", n]
-    out = _git([*args, "--", "*.md", "*.mdx"], root, deadline=deadline) or ""
+    records = [f":(exclude){d}**" for d in _DOC_RECORD_DIRS]
+    out = _git([*args, "--", "*.md", "*.mdx", *records], root,
+               deadline=deadline) or ""
     touched = set(changed)
     where = f"PR #{pr}" if pr else "this branch"
     found: list[Candidate] = []
