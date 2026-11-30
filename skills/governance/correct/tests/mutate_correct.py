@@ -635,7 +635,7 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("init --pack takes a registry path that is a pipe for a registry",
      "found is not None and stat.S_ISREG(found.st_mode)\n", "found is not None\n"),
     ("the runner a replay starts writes bytecode beside the skill",
-     "[sys.executable, \"-I\", \"-B\", \"-c\", RUN_TOOL,", "[sys.executable, \"-I\", \"-c\", RUN_TOOL,"),
+     "[sys.executable, \"-E\", \"-B\", \"-c\", RUN_TOOL,", "[sys.executable, \"-E\", \"-c\", RUN_TOOL,"),
     ("a registry with a pack is found as check finds it, not replayed by the name it was compared at",
      "registry=registry if named or packs else None", "registry=registry if named else None"),
     ("the runner is never told the registry's name",
