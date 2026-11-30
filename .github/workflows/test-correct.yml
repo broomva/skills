@@ -61,7 +61,7 @@ jobs:
           set -euo pipefail
           python3 -I tests/test_correct.py > /tmp/correct.out 2>&1 || { cat /tmp/correct.out; exit 1; }
           grep -E '^(Ran |OK|FAILED)' /tmp/correct.out || true
-          grep -q '^Ran 170 tests' /tmp/correct.out || { echo "expected: Ran 170 tests"; exit 1; }
+          grep -q '^Ran 172 tests' /tmp/correct.out || { echo "expected: Ran 172 tests"; exit 1; }
           grep -q '^OK$' /tmp/correct.out || { echo "expected a bare OK (no skips)"; exit 1; }
 
       # Not a case of test_correct.py: see the file's docstring.
