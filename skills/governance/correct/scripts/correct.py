@@ -216,7 +216,12 @@ CRASHED = 70
 # the runner does for a registry it refuses). Both are "could not run". A reader that closed
 # the pipe (`check --json | head`) is not such an error, and ends the tool as it did.
 REFUSED = 71
-RUN_TOOL = f"""import runpy, sys, traceback
+# Keep relative CLI arguments rooted at the caller while excluding the implicit
+# current-directory import entry that Python adds for -c.
+RUN_TOOL = f"""import sys
+if sys.path[:1] == [""]:
+    del sys.path[0]
+import runpy, traceback
 sys.argv = sys.argv[1:]
 try:
     runpy.run_path(sys.argv[0], run_name="__main__")
@@ -239,7 +244,7 @@ def run_tool(script: str, root: Path, args: list[str]) -> int:
     sys.stderr.flush()
     # -B: the runner's own imports write no bytecode beside a copy of the skill installed in the repository.
     status = subprocess.run([sys.executable, "-E", "-B", "-c", RUN_TOOL, str(HERE / script), *args],
-                            env=env, cwd=HERE, check=False).returncode
+                            env=env, check=False).returncode
     if status == REFUSED:  # the tool said why, and replayed nothing
         return 2
     if status == CRASHED:
