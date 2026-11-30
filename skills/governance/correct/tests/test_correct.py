@@ -65,7 +65,7 @@ class CorrectCase(unittest.TestCase):
 
     def run_correct(self, *args: str, cwd: Path | None = None, env: dict | None = None,
                     timeout: int = 600) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-I", str(CORRECT), *args], cwd=str(cwd or self.repo),
+        return subprocess.run([sys.executable, "-E", "-B", str(CORRECT), *args], cwd=str(cwd or self.repo),
                               env=env or self.env, capture_output=True, text=True, timeout=timeout)
 
     def rows(self) -> tuple[int, dict[str, dict]]:
@@ -1613,7 +1613,7 @@ class Packs(CorrectCase):
                 with self.subTest(registry=name, command=command[0]):
                     how(newer / "rules.yaml")
                     try:
-                        proc = subprocess.run([sys.executable, "-I", str(CORRECT), *command], cwd=str(self.repo),
+                        proc = subprocess.run([sys.executable, "-E", "-B", str(CORRECT), *command], cwd=str(self.repo),
                                               env=self.env, capture_output=True, text=True, timeout=20)
                     except subprocess.TimeoutExpired:
                         # A failure, not the escaping TimeoutExpired: the mutation runner counts a
@@ -2145,16 +2145,18 @@ class CheckCanFail(CorrectCase):
 
 
 class Wrapper(CorrectCase):
-    def test_the_users_packages_are_put_on_the_path_once_however_often_pyyaml_is_asked_for(self) -> None:
-        """`python3 -I` leaves the user's packages off the path, and `pip install --user pyyaml`
-        puts PyYAML there. The runner adds that folder; correct.py finds PyYAML the same way."""
-        user = site.getusersitepackages()
-        kept = list(sys.path)
-        self.addCleanup(sys.path.__setitem__, slice(None), kept)
-        sys.path[:] = [entry for entry in kept if entry != user]
-        self.assertIs(correct.yaml_module(), yaml)
-        self.assertIs(correct.yaml_module(), yaml)
-        self.assertEqual(sys.path.count(user), 1, sys.path)
+    def test_dependency_probe_uses_a_scratch_user_site(self) -> None:
+        home = self.tmp / "yaml-home"
+        env = dict(os.environ, HOME=str(home))
+        path = subprocess.check_output([sys.executable, "-E", "-B", "-c",
+                                        "import site; print(site.getusersitepackages())"], env=env, text=True)
+        user_site = Path(path.strip())
+        user_site.mkdir(parents=True)
+        shutil.copytree(Path(yaml.__file__).parent, user_site / "yaml")
+        with unittest.mock.patch.dict(os.environ, HOME=str(home)), unittest.mock.patch.object(
+            correct, "YAML_PROBE", correct.YAML_PROBE + "; assert yaml.__file__ == " + repr(str(user_site / "yaml" / "__init__.py"))
+        ):
+            correct.need_yaml()
 
     def test_check_outside_a_checkout_exits_2_and_says_what_to_pass(self) -> None:
         proc = self.run_correct("check", cwd=self.tmp)
