@@ -259,6 +259,8 @@ def _make_tree(tmp_path, extra_docs=0):
         "research/entities/flags.md": "See feature_flag.py for the toggles.\n",
         "CLAUDE.md": "Never edit feature_flag.py by hand.\n",
         "docs/unrelated.md": "Nothing to see.\n",
+        "docs/conversations/session-2026-03-19-abc.md": "ran src/feature_flag.py\n",
+        "docs/conversations/Conversations.md": "- feature_flag.py session\n",
         **{f"docs/many/d{i:02}.md": "uses src/feature_flag.py\n"
            for i in range(extra_docs)},
     }
@@ -286,6 +288,8 @@ class TestHarvest:
         by_source = {it.source: it for it in added}
         assert sorted(it.source for it in added) == ["docs", "docs", "graph"]
         assert not any("unrelated.md" in it.item for it in added)
+        # Session records are history, not claims: never offered.
+        assert not any("docs/conversations/" in it.item for it in added)
         docs = [it for it in added if it.source == "docs"]
         assert {it.item.split()[1] for it in docs} == {"docs/guide.md", "CLAUDE.md"}
         governance = next(it for it in docs if "CLAUDE.md" in it.item)
