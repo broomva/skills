@@ -478,3 +478,32 @@ def test_forbidden_actions_self_interaction_and_youtube_canaries(state_dir: path
             )
     rc, plan = run_cli(state_dir, "plan-session", "--no-jitter")
     assert rc == 0 and len(plan["due_canaries"]) == 2
+
+
+def test_policy_platforms_normalized_and_probe_items_validated(state_dir: pathlib.Path) -> None:
+    # Mixed-case policy.platforms normalizes to lowercase cleanly across plan-session and rotation.
+    pol_path = state_dir / "policy.json"
+    pol = json.loads(pol_path.read_text(encoding="utf-8"))
+    pol["platforms"] = ["YouTube", "TikTok"]
+    pol_path.write_text(json.dumps(pol, indent=2), encoding="utf-8")
+    rc, plan = run_cli(state_dir, "plan-session", "--no-jitter")
+    assert rc == 0 and plan["recommended_platforms"] == ["youtube", "tiktok"]
+
+    # Non-list policy.platforms fails closed with exit 2.
+    pol["platforms"] = "youtube"
+    pol_path.write_text(json.dumps(pol, indent=2), encoding="utf-8")
+    rc, _ = run_cli(state_dir, "plan-session", "--no-jitter")
+    assert rc == 2
+
+    # Restore valid platforms and verify record-probe MISSING_ITEMS / AMBIGUOUS_ITEMS.
+    pol["platforms"] = ["youtube", "tiktok"]
+    pol_path.write_text(json.dumps(pol, indent=2), encoding="utf-8")
+    rc, out = run_cli(state_dir, "record-probe", "--platform", "youtube", "--surface", "home")
+    assert rc == 2 and out["code"] == "MISSING_ITEMS"
+    items_file = state_dir / "items.json"
+    items_file.write_text('[{"title": "demo"}]', encoding="utf-8")
+    rc, out = run_cli(
+        state_dir, "record-probe", "--platform", "youtube", "--surface", "home",
+        "--items-file", str(items_file), "--items-json", '[{"title": "demo"}]',
+    )
+    assert rc == 2 and out["code"] == "AMBIGUOUS_ITEMS"

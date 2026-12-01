@@ -376,6 +376,24 @@ def primary_account(policy: dict[str, Any]) -> str:
     return ""
 
 
+def policy_platforms(policy: dict[str, Any]) -> list[str]:
+    raw = policy.get("platforms")
+    if raw is None:
+        return list(DEFAULT_PLATFORMS)
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError("policy.platforms must be a list of platform names")
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("policy.platforms entries must be non-empty strings")
+        p = item.strip().lower()
+        if p not in out:
+            out.append(p)
+    if not out:
+        raise ValueError("policy.platforms must contain at least one platform")
+    return out
+
+
 def phase_caps(policy: dict[str, Any], phase: str) -> dict[str, int]:
     caps_block = policy.get("daily_caps_per_platform")
     if isinstance(caps_block, dict) and phase in caps_block:
@@ -761,7 +779,7 @@ def cmd_plan_session(args: argparse.Namespace) -> int:
     today_str = now.date().isoformat()
     phase = resolve_phase(policy, state, now.date())
     caps = phase_caps(policy, phase)
-    platforms = list(policy.get("platforms") or DEFAULT_PLATFORMS)
+    platforms = policy_platforms(policy)
     rot_idx = int(state.get("rotation_index", 0)) % len(platforms)
     pair = [platforms[rot_idx], platforms[(rot_idx + 1) % len(platforms)]] if len(platforms) >= 2 else platforms
 
@@ -827,7 +845,7 @@ def cmd_check_action(args: argparse.Namespace) -> int:
         action = args.action.strip().lower()
         platform = args.platform.strip().lower()
         own_handle = primary_account(policy)
-        allowed_platforms = [str(p).lower() for p in (policy.get("platforms") or DEFAULT_PLATFORMS)]
+        allowed_platforms = policy_platforms(policy)
         session_num = args.session if args.session is not None else int(state.get("session_count", 0)) + 1
 
         if not policy.get("owner_approved_at"):
@@ -1118,7 +1136,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         append_jsonl(state_dir / "ledger.jsonl", row)
 
         if action == "session_complete":
-            platforms = list(policy.get("platforms") or DEFAULT_PLATFORMS)
+            platforms = policy_platforms(policy)
             state["session_count"] = max(int(state.get("session_count", 0)) + 1, session_num)
             state["last_run_at"] = row["ts"]
             if args.warmed_platforms:
@@ -1162,7 +1180,15 @@ def cmd_record_probe(args: argparse.Namespace) -> int:
     state = load_json(state_dir / "state.json")
     session_num = args.session if args.session is not None else int(state.get("session_count", 0)) + 1
 
-    raw_items = json.loads(pathlib.Path(args.items_file).read_text(encoding="utf-8")) if args.items_file else json.loads(args.items_json)
+    has_file = bool((args.items_file or "").strip())
+    has_json = bool((args.items_json or "").strip())
+    if has_file and has_json:
+        print(json.dumps({"ok": False, "code": "AMBIGUOUS_ITEMS", "message": "Provide either --items-file or --items-json, not both."}))
+        return 2
+    if not has_file and not has_json:
+        print(json.dumps({"ok": False, "code": "MISSING_ITEMS", "message": "Provide exactly one of --items-file or --items-json."}))
+        return 2
+    raw_items = json.loads(pathlib.Path(args.items_file).read_text(encoding="utf-8")) if has_file else json.loads(args.items_json)
     if not isinstance(raw_items, list) or not raw_items:
         print(json.dumps({"ok": False, "code": "EMPTY_PROBE", "message": "Provide a non-empty JSON list of feed items."}))
         return 2
