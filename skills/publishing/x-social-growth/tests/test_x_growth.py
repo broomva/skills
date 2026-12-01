@@ -342,6 +342,29 @@ class Browser(unittest.TestCase):
         with self.assertRaises(xg.ParseError):
             xg.parse_articles('<article><div lang="en">one<br>two</div></article>')
 
+    def test_unclosed_article_is_not_an_empty_search(self):
+        got = xg.parse_articles('<article><a href="/user/status/123">time</a>')
+        self.assertEqual(got["articles"], 1)
+        self.assertEqual(got["parsed"][0]["status_id"], "123")
+        with self.assertRaises(xg.ParseError):
+            xg.parse_articles("<article><div>no status and no close")
+        script = '<script><article><a href="/user/status/123">time</a></article></script>'
+        comment = '<!-- <article><a href="/user/status/123">time</a></article> -->'
+        self.assertEqual(xg.parse_articles(script), {"articles": 0, "parsed": [], "unparsed": 0})
+        self.assertEqual(xg.parse_articles(comment), {"articles": 0, "parsed": [], "unparsed": 0})
+        both = script + '<article><a href="/user/status/7">time</a><div lang="en">kept</div>'
+        got_both = xg.parse_articles(both)
+        self.assertEqual(got_both["articles"], 1)
+        self.assertEqual(got_both["parsed"][0]["status_id"], "7")
+        self.assertEqual(got_both["parsed"][0]["text"], "kept")
+        hidden = '<template><article><a href="/user/status/123">time</a></article></template>'
+        self.assertEqual(xg.parse_articles(hidden), {"articles": 0, "parsed": [], "unparsed": 0})
+        icon = (
+            '<article><a href="/user/status/123">time</a>'
+            '<div lang="en">one<svg><path d="M0"></path></svg> two</div></article>'
+        )
+        self.assertEqual(xg.parse_articles(icon)["parsed"][0]["text"], "one two")
+
     def test_profile_and_account_menu(self):
         html = self.HTML + '<a href="/ada/following">f</a><a href="/ada/verified_followers">v</a> Follows you'
         signals = xg.profile_signals(html)
@@ -352,6 +375,47 @@ class Browser(unittest.TestCase):
         self.assertEqual(xg.signed_in_handle("<article>Reply to @expected</article>"), "")
         page = '<article>Reply to @expected</article><button aria-label="Account menu"><span>@owner</span></button>'
         self.assertEqual(xg.signed_in_handle(page), "owner")
+        fake = '<article data-aria-label="Account menu">Reply to @expected</article>'
+        self.assertEqual(xg.signed_in_handle(fake), "")
+        comment = '<!-- <button aria-label="Account menu"><span>@expected</span></button> -->'
+        self.assertEqual(xg.signed_in_handle(comment), "")
+        self.assertEqual(
+            xg.signed_in_handle('<article aria-label="Account menu">Reply to @expected</article>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<div aria-label="Account menu"><article>Reply to @expected</article></div>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<script><button aria-label="Account menu"><span>@expected</span></button></script>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<template><button aria-label="Account menu"><span>@expected</span></button></template>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<svg><button aria-label="Account menu"><span>@expected</span></button></svg>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<textarea><button aria-label="Account menu"><span>@expected</span></button></textarea>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<button aria-label="Account menu"><span>@expected</span>'),
+            "",
+        )
+        nested = (
+            '<div aria-label="Account menu"><article>Reply to @expected</article></div>'
+            '<button aria-label="Account menu"><span>@owner</span></button>'
+        )
+        self.assertEqual(xg.signed_in_handle(nested), "owner")
+        self.assertEqual(
+            xg.signed_in_handle('<div aria-label="Account menu"><span>@owner</span></div>'),
+            "owner",
+        )
 
     def test_selectors_live_in_the_browser_reference(self):
         text = (ROOT / "references" / "browser-operations.md").read_text()
@@ -407,7 +471,16 @@ class Approval(unittest.TestCase):
         self.assertIsNone(xg.approved_drafts("D1 but fix the typo", ["D1"]))
         self.assertIsNone(xg.approved_drafts("Do not publish D1", ["D1"]))
         self.assertIsNone(xg.approved_drafts("no publiques D1", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1 is rejected", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1 rechazado", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("cannot publish D1", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1 is disapproved", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1 looks good", ["D1"]))
         self.assertEqual(xg.approved_drafts("publish D1", ["D1", "D2"]), ["D1"])
+        self.assertEqual(xg.approved_drafts("D1 and D3", ["D1", "D2", "D3"]), ["D1", "D3"])
+        self.assertEqual(xg.approved_drafts("D1 y D3", ["D1", "D2", "D3"]), ["D1", "D3"])
+        self.assertEqual(xg.approved_drafts("publica D1", ["D1"]), ["D1"])
+        self.assertEqual(xg.approved_drafts("publish all", ["D1", "D2"]), ["D1", "D2"])
 
 
 class Erasure(unittest.TestCase):

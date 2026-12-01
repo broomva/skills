@@ -26,11 +26,11 @@ A draft or an idea that contains `$(...)` or a backtick used to run when the com
 
 ## A refusal does not name an approval
 
-`approved_drafts("Do not publish D1")` approves nothing. The draft id inside a no, a not, or a don't is not an authorization. Ask again.
+`approved_drafts` accepts a bare naming and nothing else. `D1`, `D1 and D3`, `publish D1`, and `all replies` approve. `Do not publish D1`, `D1 is rejected`, `cannot publish D1`, and `D1 looks good` approve nothing: any word outside the approval list refuses the whole answer. The draft id inside that sentence is not an authorization. Ask again.
 
 ## The account menu is the only account
 
-A handle in the timeline is not the signed-in account. `signed_in_handle` reads the account-menu element and returns nothing when that element is missing or unclosed.
+A handle in the timeline is not the signed-in account. `signed_in_handle` reads a real element whose `aria-label` is `Account menu`. An article is a post, so it is not the menu, and neither is an element that contains an article. `data-aria-label`, an HTML comment, and a menu inside `script`, `style`, `textarea`, `title`, `template`, or `svg` do not count. A missing or unclosed menu means the account is unknown.
 
 ## An empty live check is a miss
 
@@ -38,7 +38,7 @@ A handle in the timeline is not the signed-in account. `signed_in_handle` reads 
 
 ## A void tag stays inside the article
 
-`<br>` and `<img>` do not close the article. A rendered post the parser drops is a broken read, the same as posts that render and none of them parse.
+`<br>` and `<img>` do not close the article. A rendered post the parser drops is a broken read, the same as posts that render and none of them parse. An article that never closes is kept. If it had a status link, that link is the post. If it did not, the read fails loud. It is not an empty search. Markup inside `script`, `style`, `textarea`, `title`, `template`, `svg`, or a comment is not a rendered post.
 
 ## Both sides, not a slogan
 

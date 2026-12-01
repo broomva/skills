@@ -102,16 +102,24 @@ STATUS_RE = re.compile(
     re.I,
 )
 HANDLE_RE = re.compile(r"@([A-Za-z0-9_]{1,15})")
-AMBIGUOUS_APPROVAL = re.compile(r"\b(tweak|change|edit|fix|almost|maybe|but)\b", re.I)
-# A named draft inside a refusal is not an approval. "Do not publish D1" must
-# approve nothing, including in Spanish ("no publiques D1").
-REFUSAL = re.compile(
-    r"\b(?:do not|don't|dont|never|no|not|nada|refuse|reject|cancel|skip|stop|wait|hold|except|without|nothing)\b",
-    re.I,
-)
+# A publish gate cannot keep a denylist of refusals: "reject" missed
+# "rejected", and the next synonym would miss too. Only these words may
+# sit beside a draft id. Anything else approves nothing.
+_APPROVAL_ALL = frozenset({"all", "all replies", "all of them", "publish all"})
+_APPROVAL_WORDS = frozenset({
+    "and", "publish", "approve", "approved", "yes", "ok", "okay",
+    "y", "publica", "publicar", "aprueba", "aprobado", "aprobada", "sí", "vale",
+})
 _VOID_TAGS = frozenset({
     "area", "base", "br", "col", "embed", "hr", "img", "input",
     "link", "meta", "param", "source", "track", "wbr",
+})
+# Descendants of these are not the account menu and not a rendered post.
+# script/style/textarea/title are raw in HTMLParser; template, svg, and math
+# are not, so an unclosed <path> would otherwise swallow the article.
+_RAW_TAGS = frozenset({
+    "script", "style", "textarea", "title", "noscript", "xmp", "noembed", "plaintext",
+    "template", "svg", "math",
 })
 
 
@@ -331,27 +339,40 @@ def is_dormant(last_reply: str, today: dt.date, days: int = DORMANT_DAYS) -> boo
         return False
 
 
+def _approval_text(answer: str) -> str:
+    s = answer.strip().lower().replace(",", " ")
+    s = re.sub(r"[.!;:?\"“”‘’()\[\]{}]+", " ", s)
+    return " ".join(s.split())
+
+
 def approved_drafts(answer: str, draft_ids: list[str]) -> list[str] | None:
     """Ids the owner approved, or None when the answer approves nothing.
 
-    'all' and 'all replies' approve every id. A list of draft ids approves
-    those ids. A hedge ('tweak', 'but', 'fix') or a refusal ('do not', 'not',
-    'no') approves nothing: ask again. Naming a draft inside a refusal does
-    not authorize that draft.
+    A bare naming approves those ids: ``D1``, ``D1 and D3``, ``D1 y D3``,
+    ``publish D1``, ``publica D1``, ``approve D1``, ``yes D1``. The exact
+    phrases ``all``, ``all replies``, ``all of them``, and ``publish all``
+    approve every id. Any other word approves nothing. A refusal, a hedge,
+    or a comment (``D1 is rejected``, ``cannot publish D1``, ``D1 looks good``)
+    does not authorize the draft it names.
     """
-    s = " ".join(answer.strip().lower().replace(",", " ").split())
+    s = _approval_text(answer)
     if not s:
         return None
-    if AMBIGUOUS_APPROVAL.search(s) or REFUSAL.search(s):
-        return None
-    if s in {"all", "all replies", "all of them", "publish all"}:
+    if s in _APPROVAL_ALL:
         return list(draft_ids)
-    named = [m.upper() for m in re.findall(r"\bd\d+\b", s)]
-    known = {i.upper() for i in draft_ids}
-    picked = [n for n in named if n in known]
-    if picked and len(picked) == len(named):
-        return picked
-    return None
+    known = {i.lower(): i for i in draft_ids}
+    picked: list[str] = []
+    seen: set[str] = set()
+    for token in s.split():
+        if re.fullmatch(r"d\d+", token):
+            if token not in known:
+                return None
+            if token not in seen:
+                seen.add(token)
+                picked.append(known[token])
+        elif token not in _APPROVAL_WORDS:
+            return None
+    return picked or None
 
 
 def snowflake_datetime(status_id: str) -> dt.datetime:
@@ -369,17 +390,28 @@ class _ArticleParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.articles: list[dict] = []
         self._depth = 0
+        self._opaque: list[str] = []
         self._art_depth: int | None = None
         self._cur: dict | None = None
         self._cap: dict | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_l = tag.lower()
+        if self._opaque:
+            if tag_l in _RAW_TAGS:
+                self._opaque.append(tag_l)
+            return
+        if tag_l in _RAW_TAGS:
+            if self._cap is not None:
+                self._cap["buf"].append(" ")
+            self._opaque.append(tag_l)
+            return
         self._depth += 1
         self._on_open(tag, attrs)
         # HTMLParser does not emit an end tag for <br> or <img>. Leaving the
         # depth raised makes the article's own end tag miss _art_depth, so a
         # rendered post is dropped and the fail-loud check never sees it.
-        if tag.lower() in _VOID_TAGS:
+        if tag_l in _VOID_TAGS:
             # A <br> or <img> is a break in the post text, not a missing end tag.
             if self._cap is not None:
                 self._cap["buf"].append(" ")
@@ -423,6 +455,10 @@ class _ArticleParser(HTMLParser):
             self._cap = {"kind": "lang", "end": self._depth, "buf": []}
 
     def handle_endtag(self, tag: str) -> None:
+        if self._opaque:
+            if tag.lower() == self._opaque[-1]:
+                self._opaque.pop()
+            return
         if self._cap and self._depth == self._cap["end"] and self._cur is not None:
             text = " ".join("".join(self._cap["buf"]).split())
             kind = self._cap["kind"]
@@ -441,8 +477,31 @@ class _ArticleParser(HTMLParser):
         self._depth = max(0, self._depth - 1)
 
     def handle_data(self, data: str) -> None:
+        if self._opaque:
+            return
         if self._cap is not None:
             self._cap["buf"].append(data)
+
+    def flush_open(self) -> None:
+        """Keep an article that never closed.
+
+        A missing ``</article>`` used to drop a post that had already shown
+        its status link, and the page then looked like an empty search.
+        """
+        if self._cap and self._cur is not None:
+            text = " ".join("".join(self._cap["buf"]).split())
+            kind = self._cap["kind"]
+            if kind == "lang" and not self._cur["text"]:
+                self._cur["text"] = text
+            elif kind == "views":
+                self._cur["views"] = _digits(text)
+            elif kind in {"reply", "retweet", "like"}:
+                self._cur[f"{kind}_count"] = _digits(text)
+            self._cap = None
+        if self._cur is not None:
+            self.articles.append(self._cur)
+            self._cur = None
+            self._art_depth = None
 
 
 def parse_articles(html: str) -> dict:
@@ -450,11 +509,14 @@ def parse_articles(html: str) -> dict:
 
     Raises ParseError when article elements are present and none contain a
     status link. A painted timeline that yields zero posts is a broken parser,
-    not an empty search.
+    not an empty search. An article that never closes is kept, then judged
+    by the same rule. Markup inside script, style, textarea, title, template,
+    svg, math, or a comment is not a rendered post.
     """
     parser = _ArticleParser()
     parser.feed(html)
     parser.close()
+    parser.flush_open()
     parsed = [a for a in parser.articles if a.get("status_id")]
     if parser.articles and not parsed:
         raise ParseError(
@@ -463,34 +525,88 @@ def parse_articles(html: str) -> dict:
     return {"articles": len(parser.articles), "parsed": parsed, "unparsed": len(parser.articles) - len(parsed)}
 
 
+class _MenuParser(HTMLParser):
+    """The account menu is a real element, not a substring or a comment.
+
+    An article is a post, so it is never the menu, and neither is an element
+    that contains an article. Tags inside script, style, textarea, title,
+    template, svg, math, or a comment are not the account menu.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._depth = 0
+        self._opaque: list[str] = []
+        self._menu_depth: int | None = None
+        self._parts: list[str] = []
+        self._spoiled = False
+        self.closed = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_l = tag.lower()
+        if self._opaque:
+            if tag_l in _RAW_TAGS:
+                self._opaque.append(tag_l)
+            return
+        if tag_l in _RAW_TAGS:
+            self._opaque.append(tag_l)
+            return
+        self._depth += 1
+        if self._menu_depth is not None and tag_l == "article":
+            self._spoiled = True
+            self._parts = []
+        elif self._menu_depth is None and not self.closed and tag_l != "article":
+            ad = {k.lower(): (v or "") for k, v in attrs}
+            label = " ".join(ad.get("aria-label", "").split())
+            if label == "Account menu":
+                self._menu_depth = self._depth
+                self._parts = []
+                self._spoiled = False
+        if tag_l in _VOID_TAGS:
+            self.handle_endtag(tag)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in _VOID_TAGS:
+            self.handle_starttag(tag, attrs)
+            return
+        super().handle_startendtag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._opaque:
+            if tag.lower() == self._opaque[-1]:
+                self._opaque.pop()
+            return
+        if self._menu_depth is not None and self._depth == self._menu_depth:
+            text = "".join(self._parts).strip()
+            if text and not self._spoiled:
+                self._parts = [text]
+                self.closed = True
+            else:
+                self._parts = []
+            self._menu_depth = None
+            self._spoiled = False
+        self._depth = max(0, self._depth - 1)
+
+    def handle_data(self, data: str) -> None:
+        if self._opaque or self._menu_depth is None or self._spoiled:
+            return
+        self._parts.append(data)
+
+
 def signed_in_handle(fragment: str) -> str:
     """Handle inside the account-menu element.
 
-    A handle in the timeline is not the signed-in account. No menu, or a menu
-    that does not close, means the account is unknown.
+    A handle in the timeline is not the signed-in account. ``data-aria-label``,
+    an article, an HTML comment, and a menu inside script, textarea, template,
+    or svg are not the menu. No menu, or a menu that does not close, means
+    the account is unknown.
     """
-    m = re.search(
-        r"<([A-Za-z][\w:-]*)\b[^>]*aria-label=[\"']Account menu[\"'][^>]*>",
-        fragment,
-        re.I,
-    )
-    if not m:
+    parser = _MenuParser()
+    parser.feed(fragment)
+    parser.close()
+    if not parser.closed:
         return ""
-    tag = m.group(1)
-    rest = fragment[m.end():]
-    depth = 1
-    end_at = None
-    for token in re.finditer(rf"<(/?){re.escape(tag)}\b[^>]*>", rest, re.I):
-        if token.group(1):
-            depth -= 1
-            if depth == 0:
-                end_at = token.start()
-                break
-        else:
-            depth += 1
-    if end_at is None:
-        return ""
-    found = HANDLE_RE.search(rest[:end_at])
+    found = HANDLE_RE.search("".join(parser._parts))
     return found.group(1) if found else ""
 
 

@@ -6,7 +6,7 @@ Do not post from this file. Publishing happens only after the owner approves the
 
 ## Session
 
-Drive the owner's signed-in Chrome through Interceptor. Use a background tab group in its own background window. Infinite scroll only loads in a painted tab, which is why the group has its own window. Confirm the handle inside `[aria-label="Account menu"]` before any write. A handle elsewhere on the page is not the signed-in account. No menu means the account is unknown: stop. For the worked example that handle is `@broomva_tech`. Stop if it is a different account.
+Drive the owner's signed-in Chrome through Interceptor. Use a background tab group in its own background window. Infinite scroll only loads in a painted tab, which is why the group has its own window. Confirm the handle inside a real element whose `aria-label` is exactly `Account menu` before any write. That element is not an `article`, and it does not contain one. A handle elsewhere on the page is not the signed-in account. `data-aria-label`, an HTML comment, and the same markup inside `script`, `style`, `textarea`, `title`, `template`, or `svg` do not count. No menu, or a menu that does not close, means the account is unknown: stop. For the worked example that handle is `@broomva_tech`. Stop if it is a different account.
 
 ## What the 2026 web app actually exposes
 
@@ -37,7 +37,7 @@ Save the page HTML to a file and run:
 python3 -I scripts/x_growth.py parse-html <file>
 ```
 
-If `article` elements are present and none contain a status link, the command exits 1 with `posts rendered but none parsed`. That is a broken read, not an empty search. An empty page with no `article` is an empty result. Void tags (`br`, `img`) stay inside the article; a rendered post the parser drops is the same broken read. A page that parses some articles and not others returns `unparsed` so the leftover can be checked; do not treat a non-zero `unparsed` as success if the target post is the one that failed.
+If `article` elements are present and none contain a status link, the command exits 1 with `posts rendered but none parsed`. That is a broken read, not an empty search. An empty page with no `article` is an empty result. Void tags (`br`, `img`) stay inside the article; a rendered post the parser drops is the same broken read. An article that never closes is kept and judged by that same rule, not reported as an empty search. A page that parses some articles and not others returns `unparsed` so the leftover can be checked; do not treat a non-zero `unparsed` as success if the target post is the one that failed.
 
 Created time comes from the snowflake (`snowflake_datetime`), not from a rendered "2h" label.
 

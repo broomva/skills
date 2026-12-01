@@ -103,13 +103,13 @@ Ideas below the threshold stay `queued` for the digest.
 
 Deliver the batch verbatim. Number drafts `D1`, `D2`, ... with the target URL, age, size, `Why them:`, and `Draws on:`. Ask which drafts to publish. Do not repeat the batch in the final reply.
 
-An answer that names drafts approves exactly that text. `all` or `all replies` approves every draft as sent. Text the owner writes replaces that draft and is approved as written. Any later edit, including a typo, needs approval again. A hedge (`tweak`, `but`, `fix`) or a refusal (`do not`, `not`, `no`, `nunca`) approves nothing: ask again and publish nothing. Naming a draft inside that sentence does not authorize it. `approved_drafts` in `scripts/x_growth.py` encodes this.
+An approval is a bare naming. These pass: `D1`, `D1, D3`, `D1 and D3`, `D1 y D3`, `publish D1`, `publica D1`, `approve D1`, `yes D1`, and the exact phrases `all`, `all replies`, `all of them`, and `publish all`. Any other word approves nothing. A hedge (`tweak`, `but`), a refusal (`do not`, `cannot`, `rejected`, `rechazado`), and a comment (`D1 looks good`) all approve nothing: ask again and publish nothing. Naming a draft inside that sentence does not authorize it. Text the owner writes in place of a draft is approved as that new text, and any later edit needs approval again. `approved_drafts` in `scripts/x_growth.py` encodes the naming rule.
 
 ### 7. Publish and verify
 
 Only after that approval. Follow `references/browser-operations.md`.
 
-Confirm the signed-in handle from the account menu only. A handle in the timeline is not the account, and a missing menu means the account is unknown. Refuse a duplicate parent. Type the approved text from the file. Read the box back; it must equal the approved text. Click. Find the live post and check author, parent, and text (`verify-publish`). An empty live observation is a failed check. Then record the reply (`record-replies`) and close the tab you opened.
+Confirm the signed-in handle from a real account-menu element only (`aria-label` exactly `Account menu`, not an article, and not a wrapper around one). A timeline handle, `data-aria-label`, a comment, and the same markup inside `script`, `textarea`, `template`, or `svg` are not the account. A missing or unclosed menu means the account is unknown. Refuse a duplicate parent. Type the approved text from the file. Read the box back; it must equal the approved text. Click. Find the live post and check author, parent, and text (`verify-publish`). An empty live observation is a failed check. Then record the reply (`record-replies`) and close the tab you opened.
 
 Afternoon: `apply-outcomes` from the observations you actually collected. `unknown` means the check failed and is retried next time. It is not a no. Add one line to the page of anyone who answered.
 
