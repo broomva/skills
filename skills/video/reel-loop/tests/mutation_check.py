@@ -196,6 +196,8 @@ MUTATIONS = [
     ('non-string reasons skipped', '        if not isinstance(reason, str):\n            continue\n', ''),
     ('blocked reasons redacted', '                    reasons = [_redact_many(r, redactions) for r in reasons]', '                    pass'),
     ('funnel CLI errors exclude upstream text', 'print(f"FUNNEL BLOCKED: {type(exc).__name__}", file=sys.stderr)', 'print(f"FUNNEL BLOCKED: {exc}", file=sys.stderr)'),
+    ('instagram caption rejects raw filename artifacts', 'if not is_caption_clean(caption):', 'if False:'),
+    ('youtube title and description reject raw filename artifacts', 'if isinstance(text, str) and not is_caption_clean(text):', 'if False:'),
 ]
 
 

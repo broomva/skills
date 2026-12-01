@@ -11,18 +11,28 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import os
 import pathlib
 import random
 import re
+import secrets
 import sys
-from typing import Any
+import tempfile
+import urllib.parse
+from typing import Any, Iterator
 
 DEFAULT_STATE_DIR = pathlib.Path.home() / ".local/share/content-flow/warming"
 DEFAULT_PLATFORMS = ("youtube", "instagram", "tiktok")
+PLATFORM_HOSTS: dict[str, tuple[str, ...]] = {
+    "youtube": ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"),
+    "instagram": ("instagram.com", "www.instagram.com", "m.instagram.com"),
+    "tiktok": ("tiktok.com", "www.tiktok.com", "m.tiktok.com"),
+}
 FORBIDDEN_ACTIONS = frozenset({"upload", "post", "publish", "dm", "message", "edit_profile", "edit_bio"})
 ACTIVE_REACTIONS = frozenset({"like", "follow", "save", "comment"})
 ALLOWED_EVENTS = frozenset(
@@ -42,6 +52,27 @@ ALLOWED_EVENTS = frozenset(
         "session_complete",
     }
 )
+PROTECTED_LEDGER_KEYS = frozenset(
+    {
+        "ts",
+        "session",
+        "platform",
+        "account",
+        "action",
+        "url",
+        "creator",
+        "dwell_s",
+        "text",
+        "text_sha256",
+        "evidence",
+        "comment_id",
+        "status",
+        "query",
+        "approval_sha256",
+        "reservation_id",
+    }
+)
+RESERVATION_TTL_SECONDS = 600
 
 GENERIC_PRAISE_PATTERNS = (
     r"\bgreat video\b",
@@ -65,33 +96,49 @@ SELF_PROMO_PATTERNS = (
     r"\b[a-z0-9-]+\.(com|tech|io|ai|org|net|co)\b",
     r"\bcheck out (my|our)\b",
     r"\b(my|our) channel\b",
-    r"\bwe make (these|videos|content)\b",
+    r"\bwe make (these|similar|videos)\b",
     r"\bfollow (me|us)\b",
     r"\blink in bio\b",
-    r"\bsubscribe to (me|us|my)\b",
+    r"\bsubscribe to (me|us)\b",
 )
 
-AI_TELL_PATTERNS = (
-    r"\bnot just [^.,;!?]{1,40},?\s+but\b",
-    r"\bit'?s not [^.,;!?]{1,40}[,;—–-]\s*it'?s\b",
-    r"\bhere'?s the thing\b",
-    r"\bthe real secret\b",
-    r"\bunlock(ing|ed)?\b",
-    r"\*\*[^*]+\*\*",
-    r"\s—\s",
+AI_SLOP_PATTERNS = (
+    r"\u2014",  # em-dash
+    r"--",
+    r"\bhere['’]s the thing\b",
+    r"\bit['’]s not .{1,40}, it['’]s\b",
+    r"\bnot just .{1,30}, but\b",
+    r"\bin today['’]s world\b",
+    r"\blet['’]s dive in\b",
+    r"\bunlock(ing|ed)? the\b",
+    r"\btapestry\b",
+    r"\bdelve\b",
+    r"\btestament to\b",
 )
 
-PII_PATTERNS = (
-    r"(?<!\w)@[a-zA-Z0-9._]{2,}",
-    r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
-    r"\"[^\"]{41,}\"",
+PII_TEXT_PATTERNS = (
+    r"(?<![\w])@[a-zA-Z0-9._-]{2,}",
+    r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b",
+    r"\b(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}\b",
+    r"https?://",
+    r"\bwww\.",
+    r"[\"\u201c\u201d\u00ab\u00bb\u300c\u300d]",  # any ASCII/curly/guillemet/CJK double quote
+    r"(?:^|[\s(])[\u2018\u2019'][^'\u2018\u2019]{2,}[\u2018\u2019'](?:$|[\s.,!?;:)])",  # single-quoted speech
+    r"[\u2018\u2019]",  # curly single quotes
+)
+
+EVIDENCE_FILLER_WORDS = frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "into", "some", "details",
+        "detail", "stuff", "things", "thing", "video", "clip", "good", "nice", "cool",
+        "very", "really", "just", "about", "there", "here", "shown", "shows",
+    }
 )
 
 EMOJI_RE = re.compile(
     "["
-    "\U0001F300-\U0001F64F"
-    "\U0001F680-\U0001F6FF"
-    "\U0001F900-\U0001F9FF"
+    "\U0001F300-\U0001F6FF"
+    "\U0001F900-\U0001FAFF"
     "\U00002600-\U000027BF"
     "]",
     flags=re.UNICODE,
@@ -113,12 +160,80 @@ def parse_iso(value: str) -> dt.datetime | None:
         return None
 
 
-def normalize_url(url: str) -> str:
+def normalize_url(url: str, platform: str | None = None) -> str:
+    """Platform-aware URL canonicalizer preserving case-sensitive video/media IDs.
+
+    Returns empty string when `url` is not a valid http(s) URL (or when a YouTube
+    `/watch` URL lacks a `v` video ID).
+    """
     raw = (url or "").strip()
     if not raw:
         return ""
-    raw = raw.split("?", 1)[0].split("#", 1)[0]
-    return raw.rstrip("/").lower()
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return ""
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme not in ("http", "https") or not host:
+        return ""
+    port = f":{parsed.port}" if parsed.port else ""
+    path = parsed.path or ""
+    clean_path = re.sub(r"/{2,}", "/", path).rstrip("/")
+
+    is_yt = host in PLATFORM_HOSTS["youtube"] or (platform == "youtube" and "youtu" in host)
+    if is_yt:
+        if host == "youtu.be":
+            vid = clean_path.lstrip("/").split("/", 1)[0]
+            if not vid:
+                return ""
+            return f"https://www.youtube.com/watch?v={vid}"
+        if clean_path == "/watch":
+            qs = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=False))
+            vid = qs.get("v", "").strip()
+            if not vid:
+                return ""
+            return f"https://www.youtube.com/watch?v={vid}"
+        if clean_path.startswith("/shorts/"):
+            seg = clean_path[len("/shorts/"):].split("/", 1)[0]
+            if not seg:
+                return ""
+            return f"https://www.youtube.com/shorts/{seg}"
+        return f"https://www.youtube.com{clean_path}" if clean_path else "https://www.youtube.com"
+
+    if host in PLATFORM_HOSTS["instagram"]:
+        return f"https://www.instagram.com{clean_path}" if clean_path else "https://www.instagram.com"
+
+    if host in PLATFORM_HOSTS["tiktok"]:
+        return f"https://www.tiktok.com{clean_path}" if clean_path else "https://www.tiktok.com"
+
+    return f"{scheme}://{host}{port}{clean_path}"
+
+
+def strip_url_handle(canonical_url: str, platform: str) -> str:
+    """Strip creator handle segments from media URLs before writing anonymized demand signals."""
+    parsed = urllib.parse.urlsplit(canonical_url)
+    path = parsed.path.rstrip("/")
+    if platform == "tiktok":
+        m = re.match(r"^/@[^/]+/video/(\d+)$", path)
+        if m:
+            return f"https://www.tiktok.com/video/{m.group(1)}"
+        m2 = re.match(r"^/video/(\d+)$", path)
+        if m2:
+            return f"https://www.tiktok.com/video/{m2.group(1)}"
+        return ""
+    if platform == "instagram":
+        m = re.match(r"^(?:/[^/]+)?/(reel|p)/([A-Za-z0-9_-]+)$", path)
+        if m:
+            return f"https://www.instagram.com/{m.group(1)}/{m.group(2)}"
+        return ""
+    if platform == "youtube":
+        if path == "/watch" and parsed.query.startswith("v="):
+            return canonical_url
+        if re.match(r"^/shorts/[A-Za-z0-9_-]+$", path):
+            return canonical_url
+        return ""
+    return ""
 
 
 def normalize_handle(handle: str) -> str:
@@ -126,6 +241,66 @@ def normalize_handle(handle: str) -> str:
     if not h:
         return ""
     return h if h.startswith("@") else f"@{h}"
+
+
+def sha256_text(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def action_digest(
+    *,
+    account: str,
+    platform: str,
+    action: str,
+    url: str,
+    creator: str,
+    text: str = "",
+) -> str:
+    payload: dict[str, Any] = {
+        "account": normalize_handle(account),
+        "platform": platform.strip().lower(),
+        "action": action.strip().lower(),
+        "url": normalize_url(url, platform.strip().lower()) if url else "",
+        "creator": normalize_handle(creator),
+    }
+    if payload["action"] == "comment":
+        payload["text_sha256"] = sha256_text(text.strip())
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+@contextlib.contextmanager
+def state_guard(state_dir: pathlib.Path) -> Iterator[None]:
+    """Serialize lock, reservation, approval, and ledger mutations via a stable flock file."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    guard_path = state_dir / ".state.flock"
+    fd = os.open(str(guard_path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def atomic_write_json(path: pathlib.Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, indent=2) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def load_json(path: pathlib.Path) -> dict[str, Any]:
@@ -137,7 +312,7 @@ def load_json(path: pathlib.Path) -> dict[str, Any]:
     return data
 
 
-def read_ledger(path: pathlib.Path) -> list[dict[str, Any]]:
+def read_jsonl(path: pathlib.Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     rows: list[dict[str, Any]] = []
@@ -154,10 +329,30 @@ def read_ledger(path: pathlib.Path) -> list[dict[str, Any]]:
     return rows
 
 
+def write_jsonl_atomic(path: pathlib.Path, rows: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def append_jsonl(path: pathlib.Path, row: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        fh.flush()
 
 
 def resolve_phase(policy: dict[str, Any], state: dict[str, Any], today: dt.date) -> str:
@@ -165,54 +360,78 @@ def resolve_phase(policy: dict[str, Any], state: dict[str, Any], today: dt.date)
     if isinstance(started, str):
         try:
             start_date = dt.date.fromisoformat(started[:10])
-            if (today - start_date).days >= 7:
-                return "week_2_plus"
-            return "week_1"
+            days = (today - start_date).days
+            return "week_1" if days < 7 else "week_2_plus"
         except ValueError:
             pass
     return str(state.get("account_age_phase") or "week_1")
 
 
 def primary_account(policy: dict[str, Any]) -> str:
-    if policy.get("account"):
-        return normalize_handle(str(policy["account"]))
-    accts = policy.get("accounts") or []
+    if isinstance(policy.get("account"), str) and policy["account"].strip():
+        return normalize_handle(policy["account"])
+    accts = policy.get("accounts")
     if isinstance(accts, list) and accts:
         return normalize_handle(str(accts[0]))
     return ""
 
 
 def phase_caps(policy: dict[str, Any], phase: str) -> dict[str, int]:
-    ramp = policy.get("ramp_schedule") or {}
-    caps_root = policy.get("daily_caps_per_platform") or {}
-    phase_block = ramp.get(phase) or caps_root.get(phase) or ramp.get("week_1") or caps_root.get("week_1") or {}
+    caps_block = policy.get("daily_caps_per_platform")
+    if isinstance(caps_block, dict) and phase in caps_block:
+        raw = caps_block[phase]
+        return {
+            "like": int(raw.get("like", 10)),
+            "follow": int(raw.get("follow", 3)),
+            "save": int(raw.get("save", 2)),
+            "comment": int(raw.get("comment", 2)),
+        }
+    ramp = policy.get("ramp_schedule", {})
+    raw = ramp.get(phase, ramp.get("week_1", {}))
     return {
-        "like": int(phase_block.get("max_likes_per_platform_day", phase_block.get("likes", 10 if phase == "week_1" else 18))),
-        "follow": int(phase_block.get("max_follows_per_platform_day", phase_block.get("follows", 3 if phase == "week_1" else 5))),
-        "save": int(phase_block.get("max_saves_per_platform_day", phase_block.get("saves", 2 if phase == "week_1" else 4))),
-        "comment": int(phase_block.get("max_comments_per_platform_day", phase_block.get("comments", 2 if phase == "week_1" else 4))),
+        "like": int(raw.get("max_likes_per_platform_day", 10)),
+        "follow": int(raw.get("max_follows_per_platform_day", 3)),
+        "save": int(raw.get("max_saves_per_platform_day", 2)),
+        "comment": int(raw.get("max_comments_per_platform_day", 2)),
     }
 
 
+def min_passive_dwell_seconds(policy: dict[str, Any]) -> int:
+    dwell = policy.get("dwell_seconds_per_clip")
+    if isinstance(dwell, list) and len(dwell) >= 1:
+        val = int(dwell[0])
+        if val > 0:
+            return val
+    return 8
+
+
 def jitter_bounds_seconds(policy: dict[str, Any]) -> tuple[int, int]:
-    bounds = policy.get("start_jitter_min")
-    if isinstance(bounds, list) and len(bounds) == 2:
-        lo, hi = int(bounds[0]) * 60, int(bounds[1]) * 60
+    mins = policy.get("start_jitter_min")
+    if isinstance(mins, list) and len(mins) == 2:
+        lo, hi = int(mins[0]) * 60, int(mins[1]) * 60
         if 0 <= lo <= hi:
             return lo, hi
     return 120, 480
 
 
+def validate_evidence(evidence: str) -> bool:
+    ev = (evidence or "").strip()
+    if len(ev) < 20:
+        return False
+    tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9]+(?::\d+)?", ev)]
+    substantive = {t for t in tokens if len(t) >= 3 and t not in EVIDENCE_FILLER_WORDS}
+    return len(substantive) >= 4
+
+
 def lint_comment(text: str, evidence: str, own_handle: str) -> list[dict[str, str]]:
     failures: list[dict[str, str]] = []
     cleaned = (text or "").strip()
-    ev = (evidence or "").strip()
 
-    if len(ev) < 8:
+    if not validate_evidence(evidence):
         failures.append(
             {
                 "code": "COMMENT_MISSING_EVIDENCE",
-                "message": "Provide --evidence (>= 8 chars) naming the exact visual/physical detail observed.",
+                "message": "Provide specific --evidence (>= 20 chars and >= 4 concrete visual/physical tokens observed in the clip).",
             }
         )
 
@@ -224,7 +443,8 @@ def lint_comment(text: str, evidence: str, own_handle: str) -> list[dict[str, st
             }
         )
 
-    sentences = [s.strip() for s in re.split(r"[.!?]+", cleaned) if s.strip()]
+    # Do not count decimal points (e.g. 1.5s, 0.50) as sentence boundaries.
+    sentences = [s.strip() for s in re.split(r"(?<!\d)[.!?]+(?!\d)", cleaned) if s.strip()]
     if len(sentences) > 2:
         failures.append(
             {
@@ -254,39 +474,30 @@ def lint_comment(text: str, evidence: str, own_handle: str) -> list[dict[str, st
             )
             break
 
-    own_bare = normalize_handle(own_handle).lstrip("@")
-    if own_bare and own_bare in lower:
+    bare = own_handle.lstrip("@").lower()
+    if bare and bare in lower:
         failures.append(
             {
-                "code": "COMMENT_SELF_PROMO",
-                "message": f"Comment mentions own handle `{own_bare}`; remove self-reference.",
+                "code": "COMMENT_OWN_HANDLE",
+                "message": f"Comment mentions own handle `{own_handle}`; remove all self-references.",
             }
         )
 
-    for pat in AI_TELL_PATTERNS:
+    for pat in AI_SLOP_PATTERNS:
         if re.search(pat, lower):
             failures.append(
                 {
-                    "code": "COMMENT_AI_TELLS",
-                    "message": f"Matched AI writing tell `{pat}` (humanizer rule); rewrite in plain engineer prose.",
+                    "code": "COMMENT_AI_SLOP",
+                    "message": f"Matched humanizer/AI-slop pattern `{pat}`; rewrite in plain concrete language.",
                 }
             )
             break
 
-    if cleaned.count("—") >= 1 or cleaned.count("--") >= 1:
-        if not any(f["code"] == "COMMENT_AI_TELLS" for f in failures):
-            failures.append(
-                {
-                    "code": "COMMENT_AI_TELLS",
-                    "message": "Remove em-dashes / double-hyphens; use periods or commas for natural comment cadence.",
-                }
-            )
-
     emoji_count = len(EMOJI_RE.findall(cleaned))
-    if emoji_count >= 2:
+    if emoji_count > 1:
         failures.append(
             {
-                "code": "COMMENT_AI_TELLS",
+                "code": "COMMENT_TOO_MANY_EMOJIS",
                 "message": f"Too many emojis ({emoji_count}); use 0 or at most 1.",
             }
         )
@@ -311,65 +522,102 @@ def pid_alive(pid: int) -> bool:
 def cmd_lock(args: argparse.Namespace) -> int:
     state_dir = pathlib.Path(args.state_dir)
     lock_path = state_dir / "interceptor.lock"
-    state_dir.mkdir(parents=True, exist_ok=True)
 
-    if args.lock_cmd == "status":
-        if not lock_path.exists():
-            print(json.dumps({"locked": False, "path": str(lock_path)}))
+    with state_guard(state_dir):
+        if args.lock_cmd == "status":
+            if not lock_path.exists():
+                print(json.dumps({"locked": False, "path": str(lock_path)}))
+                return 0
+            try:
+                payload = json.loads(lock_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                payload = {}
+            pid = int(payload.get("pid", 0) or 0)
+            alive = pid_alive(pid)
+            print(json.dumps({"locked": alive, "stale": not alive, "payload": payload, "path": str(lock_path)}))
+            return 1 if alive else 0
+
+        if args.lock_cmd == "release":
+            if not lock_path.exists():
+                print(json.dumps({"released": False, "already_unlocked": True, "path": str(lock_path)}))
+                return 0
+            try:
+                payload = json.loads(lock_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                payload = {}
+            holder_pid = int(payload.get("pid", 0) or 0)
+            holder_session = str(payload.get("session", ""))
+            holder_token = str(payload.get("token", ""))
+            alive = pid_alive(holder_pid)
+            owner_matches = (
+                (args.token and holder_token and args.token == holder_token)
+                or (
+                    not args.token
+                    and holder_pid == args.pid
+                    and (not args.session or args.session == "active" or args.session == holder_session)
+                )
+            )
+            if alive and not owner_matches:
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "released": False,
+                            "code": "LOCK_NOT_OWNED",
+                            "holder_pid": holder_pid,
+                            "holder_session": holder_session,
+                            "caller_pid": args.pid,
+                        }
+                    )
+                )
+                return 1
+            if not alive and not owner_matches and not args.force:
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "released": False,
+                            "code": "STALE_LOCK_REQUIRES_FORCE",
+                            "holder_pid": holder_pid,
+                        }
+                    )
+                )
+                return 1
+            lock_path.unlink(missing_ok=True)
+            print(json.dumps({"released": True, "path": str(lock_path)}))
             return 0
-        try:
-            payload = json.loads(lock_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            payload = {}
-        pid = int(payload.get("pid", 0) or 0)
-        alive = pid_alive(pid)
-        print(json.dumps({"locked": alive, "stale": not alive, "payload": payload, "path": str(lock_path)}))
-        return 1 if alive else 0
 
-    if args.lock_cmd == "release":
+        # acquire (serialized by state_guard flock + atomic replace)
         if lock_path.exists():
-            lock_path.unlink()
-        print(json.dumps({"released": True, "path": str(lock_path)}))
+            try:
+                payload = json.loads(lock_path.read_text(encoding="utf-8"))
+                holder_pid = int(payload.get("pid", 0) or 0)
+                holder_session = str(payload.get("session", ""))
+            except (OSError, json.JSONDecodeError, ValueError):
+                payload = {}
+                holder_pid = 0
+                holder_session = ""
+            if pid_alive(holder_pid) and not (holder_pid == args.pid and holder_session == args.session):
+                print(json.dumps({"ok": False, "code": "LOCK_HELD", "holder_pid": holder_pid, "payload": payload}))
+                return 1
+
+        record = {
+            "pid": args.pid,
+            "session": args.session,
+            "token": secrets.token_hex(12),
+            "acquired_at": utc_now().isoformat(),
+        }
+        atomic_write_json(lock_path, record)
+        print(json.dumps({"ok": True, "lock": record, "path": str(lock_path)}))
         return 0
-
-    # acquire
-    if lock_path.exists():
-        try:
-            payload = json.loads(lock_path.read_text(encoding="utf-8"))
-            holder = int(payload.get("pid", 0) or 0)
-        except (OSError, json.JSONDecodeError, ValueError):
-            payload = {}
-            holder = 0
-        if pid_alive(holder) and holder != args.pid:
-            print(json.dumps({"ok": False, "code": "LOCK_HELD", "holder_pid": holder, "payload": payload}))
-            return 1
-        try:
-            lock_path.unlink()
-        except FileNotFoundError:
-            pass
-
-    record = {
-        "pid": args.pid,
-        "session": args.session,
-        "acquired_at": utc_now().isoformat(),
-    }
-    try:
-        fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(record) + "\n")
-    except FileExistsError:
-        print(json.dumps({"ok": False, "code": "LOCK_RACE", "path": str(lock_path)}))
-        return 1
-
-    print(json.dumps({"ok": True, "lock": record, "path": str(lock_path)}))
-    return 0
 
 
 def find_due_canaries(rows: list[dict[str, Any]], now: dt.datetime) -> list[dict[str, Any]]:
     checked_keys: set[tuple[str, str]] = set()
     for r in rows:
         if r.get("action") == "canary_check":
-            checked_keys.add((str(r.get("platform", "")), normalize_url(str(r.get("url", "")))))
+            plat = str(r.get("platform", "")).lower()
+            checked_keys.add((plat, normalize_url(str(r.get("url", "")), plat)))
 
     due: list[dict[str, Any]] = []
     for r in rows:
@@ -379,11 +627,12 @@ def find_due_canaries(rows: list[dict[str, Any]], now: dt.datetime) -> list[dict
         if ts is None:
             continue
         age_h = (now - ts).total_seconds() / 3600.0
-        key = (str(r.get("platform", "")), normalize_url(str(r.get("url", ""))))
+        plat = str(r.get("platform", "")).lower()
+        key = (plat, normalize_url(str(r.get("url", "")), plat))
         if 20.0 <= age_h <= 168.0 and key not in checked_keys:
             due.append(
                 {
-                    "platform": r.get("platform"),
+                    "platform": plat,
                     "url": r.get("url"),
                     "creator": r.get("creator"),
                     "comment_id": r.get("comment_id"),
@@ -395,11 +644,119 @@ def find_due_canaries(rows: list[dict[str, Any]], now: dt.datetime) -> list[dict
     return due
 
 
+def load_active_reservations(state_dir: pathlib.Path, now: dt.datetime) -> list[dict[str, Any]]:
+    res_path = state_dir / "reservations.jsonl"
+    active: list[dict[str, Any]] = []
+    for r in read_jsonl(res_path):
+        if r.get("consumed"):
+            continue
+        exp = parse_iso(str(r.get("expires_at", "")))
+        if exp is not None and exp > now:
+            active.append(r)
+    return active
+
+
+def load_approvals(state_dir: pathlib.Path, approval_file: str = "") -> list[dict[str, Any]]:
+    if approval_file:
+        p = pathlib.Path(approval_file)
+        if not p.exists():
+            return []
+        text = p.read_text(encoding="utf-8").strip()
+        if not text:
+            return []
+        if text.startswith("{"):
+            # Support single JSON object OR JSONL
+            try:
+                obj = json.loads(text)
+                if isinstance(obj, dict):
+                    return [obj]
+            except json.JSONDecodeError:
+                pass
+        return read_jsonl(p)
+    return read_jsonl(state_dir / "approvals.jsonl")
+
+
+def find_matching_approval(
+    approvals: list[dict[str, Any]],
+    expected_digest: str,
+    consumed_digests: set[str],
+) -> dict[str, Any] | None:
+    for rec in approvals:
+        if rec.get("schema") != "warm-scout/action-approval@1":
+            continue
+        if rec.get("action_sha256") != expected_digest:
+            continue
+        if not str(rec.get("approved_by", "")).strip():
+            continue
+        if parse_iso(str(rec.get("approved_at", ""))) is None:
+            continue
+        if expected_digest in consumed_digests:
+            continue
+        return rec
+    return None
+
+
+def cmd_approve_action(args: argparse.Namespace) -> int:
+    state_dir = pathlib.Path(args.state_dir)
+    policy = load_json(state_dir / "policy.json")
+    platform = args.platform.strip().lower()
+    action = args.action.strip().lower()
+    if platform not in DEFAULT_PLATFORMS:
+        print(json.dumps({"ok": False, "code": "INVALID_PLATFORM", "allowed": list(DEFAULT_PLATFORMS)}))
+        return 2
+    if action not in ACTIVE_REACTIONS:
+        print(json.dumps({"ok": False, "code": "INVALID_ACTION", "allowed": sorted(ACTIVE_REACTIONS)}))
+        return 2
+    if not args.approved_by.strip():
+        print(json.dumps({"ok": False, "code": "MISSING_APPROVED_BY"}))
+        return 2
+    canon_url = normalize_url(args.url, platform) if args.url else ""
+    if action in ("like", "save", "comment") and not canon_url:
+        print(json.dumps({"ok": False, "code": "INVALID_TARGET_URL"}))
+        return 2
+    creator = normalize_handle(args.creator)
+    if not creator:
+        print(json.dumps({"ok": False, "code": "INVALID_CREATOR"}))
+        return 2
+    if action == "comment" and not (args.text or "").strip():
+        print(json.dumps({"ok": False, "code": "MISSING_COMMENT_TEXT"}))
+        return 2
+
+    acct = primary_account(policy)
+    digest = action_digest(
+        account=acct,
+        platform=platform,
+        action=action,
+        url=canon_url,
+        creator=creator,
+        text=args.text or "",
+    )
+    receipt: dict[str, Any] = {
+        "schema": "warm-scout/action-approval@1",
+        "approved_by": args.approved_by.strip(),
+        "approved_at": utc_now().isoformat(),
+        "account": acct,
+        "platform": platform,
+        "action": action,
+        "url": canon_url,
+        "creator": creator,
+        "action_sha256": digest,
+    }
+    if action == "comment":
+        receipt["text_sha256"] = sha256_text((args.text or "").strip())
+
+    out_path = pathlib.Path(args.out) if args.out else state_dir / "approvals.jsonl"
+    with state_guard(state_dir):
+        append_jsonl(out_path, receipt)
+    print(json.dumps({"ok": True, "approval": receipt, "path": str(out_path)}, indent=2))
+    return 0
+
+
 def cmd_plan_session(args: argparse.Namespace) -> int:
     state_dir = pathlib.Path(args.state_dir)
     policy = load_json(state_dir / "policy.json")
     state = load_json(state_dir / "state.json")
-    rows = read_ledger(state_dir / "ledger.jsonl")
+    rows = read_jsonl(state_dir / "ledger.jsonl")
     now = utc_now()
     today_str = now.date().isoformat()
     phase = resolve_phase(policy, state, now.date())
@@ -412,8 +769,8 @@ def cmd_plan_session(args: argparse.Namespace) -> int:
     for r in rows:
         if str(r.get("ts", ""))[:10] != today_str:
             continue
-        plat = str(r.get("platform", ""))
-        act = str(r.get("action", ""))
+        plat = str(r.get("platform", "")).lower()
+        act = str(r.get("action", "")).lower()
         if plat in used and act in used[plat]:
             used[plat][act] += 1
 
@@ -441,202 +798,366 @@ def cmd_plan_session(args: argparse.Namespace) -> int:
     return 0
 
 
+def is_qualifying_passive_watch(row: dict[str, Any], platform: str, session_num: int, min_dwell_s: int) -> bool:
+    if row.get("session") != session_num:
+        return False
+    if str(row.get("platform", "")).lower() != platform:
+        return False
+    if row.get("action") != "watch_passive":
+        return False
+    if str(row.get("status") or "ok").lower() != "ok":
+        return False
+    dwell = row.get("dwell_s")
+    if isinstance(dwell, bool) or not isinstance(dwell, (int, float)) or dwell < min_dwell_s:
+        return False
+    return bool(normalize_url(str(row.get("url", "")), platform))
+
+
 def cmd_check_action(args: argparse.Namespace) -> int:
     state_dir = pathlib.Path(args.state_dir)
-    policy = load_json(state_dir / "policy.json")
-    state = load_json(state_dir / "state.json")
-    rows = read_ledger(state_dir / "ledger.jsonl")
-    now = utc_now()
-    today_str = now.date().isoformat()
+    with state_guard(state_dir):
+        policy = load_json(state_dir / "policy.json")
+        state = load_json(state_dir / "state.json")
+        rows = read_jsonl(state_dir / "ledger.jsonl")
+        now = utc_now()
+        today_str = now.date().isoformat()
+        active_res = load_active_reservations(state_dir, now)
 
-    failures: list[dict[str, str]] = []
-    action = args.action.strip().lower()
-    platform = args.platform.strip().lower()
-    own_handle = primary_account(policy)
-    allowed_platforms = [str(p).lower() for p in (policy.get("platforms") or DEFAULT_PLATFORMS)]
-    session_num = args.session if args.session is not None else int(state.get("session_count", 0)) + 1
+        failures: list[dict[str, str]] = []
+        action = args.action.strip().lower()
+        platform = args.platform.strip().lower()
+        own_handle = primary_account(policy)
+        allowed_platforms = [str(p).lower() for p in (policy.get("platforms") or DEFAULT_PLATFORMS)]
+        session_num = args.session if args.session is not None else int(state.get("session_count", 0)) + 1
 
-    if not policy.get("owner_approved_at"):
-        failures.append({"code": "POLICY_UNAPPROVED", "message": "policy.json has no owner_approved_at date."})
+        if not policy.get("owner_approved_at"):
+            failures.append({"code": "POLICY_UNAPPROVED", "message": "policy.json has no owner_approved_at date."})
 
-    if action in FORBIDDEN_ACTIONS:
-        failures.append({"code": "FORBIDDEN_ACTION", "message": f"Action `{action}` is strictly forbidden in warm-scout."})
+        if action in FORBIDDEN_ACTIONS:
+            failures.append({"code": "FORBIDDEN_ACTION", "message": f"Action `{action}` is strictly forbidden in warm-scout."})
 
-    if action not in ACTIVE_REACTIONS:
-        failures.append({"code": "UNKNOWN_ACTION", "message": f"Action `{action}` must be one of {sorted(ACTIVE_REACTIONS)}."})
+        if action not in ACTIVE_REACTIONS:
+            failures.append({"code": "UNKNOWN_ACTION", "message": f"Action `{action}` must be one of {sorted(ACTIVE_REACTIONS)}."})
 
-    if platform not in allowed_platforms:
-        failures.append({"code": "PLATFORM_NOT_ALLOWED", "message": f"Platform `{platform}` not in policy.platforms."})
+        if platform not in allowed_platforms:
+            failures.append({"code": "PLATFORM_NOT_ALLOWED", "message": f"Platform `{platform}` not in policy.platforms."})
 
-    # Verify account receipt exists in current session
-    verified = any(
-        r.get("action") == "account_verified"
-        and str(r.get("platform", "")).lower() == platform
-        and r.get("session") == session_num
-        and normalize_handle(str(r.get("account", ""))) == own_handle
-        and r.get("status", "ok") == "ok"
-        for r in rows
-    )
-    if not verified:
-        failures.append(
-            {
-                "code": "ACCOUNT_NOT_VERIFIED",
-                "message": f"No account_verified receipt for {platform} ({own_handle}) in session {session_num}.",
-            }
-        )
+        # Validate non-blank target URL and creator
+        target_creator = normalize_handle(args.creator or "")
+        target_url = normalize_url(args.url or "", platform)
+        if not target_creator:
+            failures.append({"code": "INVALID_CREATOR", "message": "Provide a non-empty target --creator handle."})
+        if action in ("like", "save", "comment") and not target_url:
+            failures.append({"code": "INVALID_TARGET_URL", "message": f"Provide a valid canonical {platform} target --url for `{action}`."})
+        if action == "follow" and (args.url or "").strip() and not target_url:
+            failures.append({"code": "INVALID_TARGET_URL", "message": "Provided --url is not a valid http(s) URL."})
 
-    # Self-interaction block
-    target_creator = normalize_handle(args.creator or "")
-    target_url = normalize_url(args.url or "")
-    own_bare = own_handle.lstrip("@")
-    if own_handle and (target_creator == own_handle or (own_bare and f"/{own_bare}" in target_url)):
-        failures.append(
-            {
-                "code": "SELF_INTERACTION",
-                "message": f"Refused {action} targeting own account ({own_handle}).",
-            }
-        )
-
-    # Duplicate target block
-    if action == "follow" and target_creator:
-        if any(
-            r.get("action") == "follow"
+        # Verify account receipt exists in current session
+        verified = any(
+            r.get("action") == "account_verified"
             and str(r.get("platform", "")).lower() == platform
-            and normalize_handle(str(r.get("creator", ""))) == target_creator
+            and r.get("session") == session_num
+            and normalize_handle(str(r.get("account", ""))) == own_handle
+            and r.get("status", "ok") == "ok"
             for r in rows
-        ):
+        )
+        if not verified:
             failures.append(
                 {
-                    "code": "DUPLICATE_TARGET",
-                    "message": f"Already followed {target_creator} on {platform}.",
-                }
-            )
-    elif target_url:
-        if any(
-            r.get("action") == action
-            and str(r.get("platform", "")).lower() == platform
-            and normalize_url(str(r.get("url", ""))) == target_url
-            for r in rows
-        ):
-            failures.append(
-                {
-                    "code": "DUPLICATE_TARGET",
-                    "message": f"Already performed `{action}` on {target_url}.",
+                    "code": "ACCOUNT_NOT_VERIFIED",
+                    "message": f"No account_verified receipt for {platform} ({own_handle}) in session {session_num}.",
                 }
             )
 
-    # Daily cap check
-    phase = resolve_phase(policy, state, now.date())
-    caps = phase_caps(policy, phase)
-    used_today = sum(
-        1
-        for r in rows
-        if str(r.get("ts", ""))[:10] == today_str
-        and str(r.get("platform", "")).lower() == platform
-        and str(r.get("action", "")).lower() == action
-    )
-    cap = caps.get(action, 0)
-    if action in caps and used_today >= cap:
-        failures.append(
-            {
-                "code": "DAILY_CAP_REACHED",
-                "message": f"{platform} daily cap for `{action}` reached ({used_today}/{cap} in {phase}).",
-            }
+        # Self-interaction block
+        own_bare = own_handle.lstrip("@")
+        if own_handle and (target_creator == own_handle or (own_bare and f"/{own_bare}" in target_url.lower())):
+            failures.append(
+                {
+                    "code": "SELF_INTERACTION",
+                    "message": f"Refused {action} targeting own account ({own_handle}).",
+                }
+            )
+
+        # Exact-item owner approval receipt bound to account + platform + action + canonical_url + creator (+ text_sha256)
+        expected_digest = action_digest(
+            account=own_handle,
+            platform=platform,
+            action=action,
+            url=target_url,
+            creator=target_creator,
+            text=args.text or "",
         )
+        consumed_digests = {
+            str(r.get("approval_sha256", ""))
+            for r in rows
+            if r.get("approval_sha256")
+        } | {
+            str(r.get("action_sha256", ""))
+            for r in active_res
+            if r.get("action_sha256")
+        }
+        approvals = load_approvals(state_dir, args.approval_file or "")
+        matched_approval = find_matching_approval(approvals, expected_digest, consumed_digests)
+        if matched_approval is None:
+            failures.append(
+                {
+                    "code": "MISSING_EXACT_ITEM_APPROVAL",
+                    "message": f"No unconsumed exact-item owner approval matches action_sha256={expected_digest}. Run approve-action after explicit owner sign-off.",
+                }
+            )
 
-    # Passive-watch warm-up floor before reacting in this session
-    min_passive = int(policy.get("min_passive_before_react", 2))
-    session_passive = sum(
-        1
-        for r in rows
-        if r.get("session") == session_num
-        and str(r.get("platform", "")).lower() == platform
-        and r.get("action") == "watch_passive"
-    )
-    if session_passive < min_passive:
-        failures.append(
-            {
-                "code": "PASSIVE_RATIO_FLOOR",
-                "message": f"Record at least {min_passive} passive watches on {platform} in session {session_num} before `{action}` (have {session_passive}).",
-            }
+        # Duplicate target block across committed ledger AND active reservations
+        combined_existing = rows + active_res
+        if action == "follow" and target_creator:
+            if any(
+                r.get("action") == "follow"
+                and str(r.get("platform", "")).lower() == platform
+                and normalize_handle(str(r.get("creator", ""))) == target_creator
+                for r in combined_existing
+            ):
+                failures.append(
+                    {
+                        "code": "DUPLICATE_TARGET",
+                        "message": f"Already followed or reserved follow for {target_creator} on {platform}.",
+                    }
+                )
+        elif target_url:
+            if any(
+                r.get("action") == action
+                and str(r.get("platform", "")).lower() == platform
+                and normalize_url(str(r.get("url", "")), platform) == target_url
+                for r in combined_existing
+            ):
+                failures.append(
+                    {
+                        "code": "DUPLICATE_TARGET",
+                        "message": f"Already performed or reserved `{action}` on {target_url}.",
+                    }
+                )
+
+        # Daily cap check (committed today + active reservations today)
+        phase = resolve_phase(policy, state, now.date())
+        caps = phase_caps(policy, phase)
+        committed_today = sum(
+            1
+            for r in rows
+            if str(r.get("ts", ""))[:10] == today_str
+            and str(r.get("platform", "")).lower() == platform
+            and str(r.get("action", "")).lower() == action
         )
+        reserved_today = sum(
+            1
+            for r in active_res
+            if str(r.get("ts", ""))[:10] == today_str
+            and str(r.get("platform", "")).lower() == platform
+            and str(r.get("action", "")).lower() == action
+        )
+        used_today = committed_today + reserved_today
+        cap = caps.get(action, 0)
+        if action in caps and used_today >= cap:
+            failures.append(
+                {
+                    "code": "DAILY_CAP_REACHED",
+                    "message": f"{platform} daily cap for `{action}` reached ({used_today}/{cap} in {phase}).",
+                }
+            )
 
-    # Comment quality + humanizer gate
-    if action == "comment":
-        failures.extend(lint_comment(args.text or "", args.evidence or "", own_handle))
+        # Passive-watch floor in current session (qualifying watches only!)
+        min_passive = int(policy.get("min_passive_before_react", 2))
+        min_dwell = min_passive_dwell_seconds(policy)
+        session_passive = sum(
+            1 for r in rows if is_qualifying_passive_watch(r, platform, session_num, min_dwell)
+        )
+        if session_passive < min_passive:
+            failures.append(
+                {
+                    "code": "PASSIVE_RATIO_FLOOR",
+                    "message": f"Record at least {min_passive} qualifying passive watches (status=ok, dwell_s>={min_dwell}, valid url) on {platform} in session {session_num} before `{action}` (have {session_passive}).",
+                }
+            )
 
-    result = {
-        "ok": len(failures) == 0,
-        "platform": platform,
-        "action": action,
-        "phase": phase,
-        "used_today": used_today,
-        "cap": cap,
-        "session": session_num,
-        "session_passive_watches": session_passive,
-        "failures": failures,
-    }
-    print(json.dumps(result, indent=2))
-    return 0 if result["ok"] else 1
+        # Comment quality + humanizer gate
+        if action == "comment":
+            failures.extend(lint_comment(args.text or "", args.evidence or "", own_handle))
+
+        reservation_id = None
+        if not failures and not args.dry_run:
+            reservation_id = f"res_{secrets.token_hex(8)}"
+            res_row = {
+                "reservation_id": reservation_id,
+                "ts": now.isoformat(),
+                "expires_at": (now + dt.timedelta(seconds=RESERVATION_TTL_SECONDS)).isoformat(),
+                "session": session_num,
+                "platform": platform,
+                "account": own_handle,
+                "action": action,
+                "url": target_url,
+                "creator": target_creator,
+                "action_sha256": expected_digest,
+                "consumed": False,
+            }
+            write_jsonl_atomic(state_dir / "reservations.jsonl", active_res + [res_row])
+
+        result = {
+            "ok": len(failures) == 0,
+            "platform": platform,
+            "action": action,
+            "phase": phase,
+            "used_today": used_today,
+            "cap": cap,
+            "session": session_num,
+            "session_passive_watches": session_passive,
+            "action_sha256": expected_digest,
+            "reservation_id": reservation_id,
+            "failures": failures,
+        }
+        print(json.dumps(result, indent=2))
+        return 0 if result["ok"] else 1
 
 
 def cmd_record(args: argparse.Namespace) -> int:
     state_dir = pathlib.Path(args.state_dir)
-    policy = load_json(state_dir / "policy.json")
-    state_path = state_dir / "state.json"
-    state = load_json(state_path)
     action = args.action.strip().lower()
     if action not in ALLOWED_EVENTS:
         print(json.dumps({"ok": False, "code": "UNKNOWN_EVENT", "allowed": sorted(ALLOWED_EVENTS)}))
         return 2
 
-    session_num = args.session if args.session is not None else int(state.get("session_count", 0)) + 1
-    row: dict[str, Any] = {
-        "ts": utc_now().isoformat(),
-        "session": session_num,
-        "platform": args.platform.strip().lower(),
-        "account": primary_account(policy),
-        "action": action,
-    }
-    if args.url:
-        row["url"] = args.url
-    if args.creator:
-        row["creator"] = args.creator
-    if args.dwell_s is not None:
-        row["dwell_s"] = args.dwell_s
-    if args.text:
-        row["text"] = args.text
-    if args.evidence:
-        row["evidence"] = args.evidence
-    if args.comment_id:
-        row["comment_id"] = args.comment_id
-    if args.status:
-        row["status"] = args.status
-    if args.query:
-        row["query"] = args.query
+    platform = args.platform.strip().lower()
+    allowed_plats = set(DEFAULT_PLATFORMS) | ({"all"} if action in ("session_complete", "deferred_lock") else set())
+    if platform not in allowed_plats:
+        print(json.dumps({"ok": False, "code": "INVALID_PLATFORM", "allowed": sorted(allowed_plats)}))
+        return 2
+
+    if args.dwell_s is not None and args.dwell_s < 0:
+        print(json.dumps({"ok": False, "code": "INVALID_DWELL", "message": "dwell_s must be >= 0."}))
+        return 2
+
+    extra: dict[str, Any] = {}
     if args.extra_json:
-        extra = json.loads(args.extra_json)
-        if not isinstance(extra, dict):
+        parsed_extra = json.loads(args.extra_json)
+        if not isinstance(parsed_extra, dict):
             raise ValueError("--extra-json must decode to an object")
-        row.update(extra)
+        bad_keys = sorted(PROTECTED_LEDGER_KEYS.intersection(parsed_extra.keys()))
+        if bad_keys:
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "code": "RESERVED_EXTRA_KEY",
+                        "message": f"--extra-json cannot overwrite protected ledger keys: {bad_keys}",
+                    }
+                )
+            )
+            return 2
+        extra = parsed_extra
 
-    append_jsonl(state_dir / "ledger.jsonl", row)
+    with state_guard(state_dir):
+        policy = load_json(state_dir / "policy.json")
+        state_path = state_dir / "state.json"
+        state = load_json(state_path)
+        now = utc_now()
+        session_num = args.session if args.session is not None else int(state.get("session_count", 0)) + 1
+        acct = primary_account(policy)
 
-    if action == "session_complete":
-        platforms = list(policy.get("platforms") or DEFAULT_PLATFORMS)
-        state["session_count"] = max(int(state.get("session_count", 0)) + 1, session_num)
-        state["last_run_at"] = row["ts"]
-        if args.warmed_platforms:
-            state["last_platforms"] = [p.strip().lower() for p in args.warmed_platforms.split(",") if p.strip()]
-        state["rotation_index"] = (int(state.get("rotation_index", 0)) + 1) % max(1, len(platforms))
-        state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+        canon_url = normalize_url(args.url, platform) if args.url else ""
+        if args.url and not canon_url:
+            print(json.dumps({"ok": False, "code": "INVALID_TARGET_URL", "message": f"Invalid URL: {args.url}"}))
+            return 2
+
+        row: dict[str, Any] = {
+            "ts": now.isoformat(),
+            "session": session_num,
+            "platform": platform,
+            "account": acct,
+            "action": action,
+        }
+        if canon_url:
+            row["url"] = canon_url
+        if args.creator:
+            row["creator"] = normalize_handle(args.creator)
+        if args.dwell_s is not None:
+            row["dwell_s"] = args.dwell_s
+        if args.text:
+            row["text"] = args.text
+            row["text_sha256"] = sha256_text(args.text.strip())
+        if args.evidence:
+            row["evidence"] = args.evidence
+        if args.comment_id:
+            row["comment_id"] = args.comment_id
+        if args.status:
+            row["status"] = args.status
+        if args.query:
+            row["query"] = args.query
+        if action in ACTIVE_REACTIONS:
+            digest = action_digest(
+                account=acct,
+                platform=platform,
+                action=action,
+                url=canon_url,
+                creator=args.creator or "",
+                text=args.text or "",
+            )
+            row["approval_sha256"] = digest
+            if args.reservation_id:
+                row["reservation_id"] = args.reservation_id
+            # Mark matching active reservation as consumed
+            active_res = load_active_reservations(state_dir, now)
+            kept: list[dict[str, Any]] = []
+            for r in active_res:
+                if (args.reservation_id and r.get("reservation_id") == args.reservation_id) or (
+                    r.get("action_sha256") == digest
+                ):
+                    continue
+                kept.append(r)
+            if len(kept) != len(active_res):
+                write_jsonl_atomic(state_dir / "reservations.jsonl", kept)
+        if extra:
+            row["extra"] = extra
+
+        append_jsonl(state_dir / "ledger.jsonl", row)
+
+        if action == "session_complete":
+            platforms = list(policy.get("platforms") or DEFAULT_PLATFORMS)
+            state["session_count"] = max(int(state.get("session_count", 0)) + 1, session_num)
+            state["last_run_at"] = row["ts"]
+            if args.warmed_platforms:
+                state["last_platforms"] = [p.strip().lower() for p in args.warmed_platforms.split(",") if p.strip()]
+            state["rotation_index"] = (int(state.get("rotation_index", 0)) + 1) % max(1, len(platforms))
+            atomic_write_json(state_path, state)
 
     print(json.dumps({"ok": True, "recorded": row}))
     return 0
 
 
+def parse_niche_tsv_handles(tsv_path: pathlib.Path) -> set[str]:
+    """Read creator handles from a TSV using the header column name (falling back to column 0)."""
+    lines = [ln for ln in tsv_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if not lines:
+        return set()
+    header = [c.strip().lower() for c in lines[0].split("\t")]
+    handle_col = 0
+    for idx, col in enumerate(header):
+        if col in ("handle", "creator", "account", "channel", "username"):
+            handle_col = idx
+            break
+    handles: set[str] = set()
+    for line in lines[1:]:
+        parts = line.split("\t")
+        if handle_col < len(parts):
+            val = parts[handle_col].strip().lower().lstrip("@")
+            if val:
+                handles.add(val)
+    return handles
+
+
 def cmd_record_probe(args: argparse.Namespace) -> int:
     state_dir = pathlib.Path(args.state_dir)
+    platform = args.platform.strip().lower()
+    if platform not in DEFAULT_PLATFORMS:
+        print(json.dumps({"ok": False, "code": "INVALID_PLATFORM", "allowed": list(DEFAULT_PLATFORMS)}))
+        return 2
+
     policy = load_json(state_dir / "policy.json")
     state = load_json(state_dir / "state.json")
     session_num = args.session if args.session is not None else int(state.get("session_count", 0)) + 1
@@ -652,10 +1173,7 @@ def cmd_record_probe(args: argparse.Namespace) -> int:
             if len(tok) >= 4:
                 terms.add(tok)
     if args.niche_tsv and pathlib.Path(args.niche_tsv).exists():
-        for line in pathlib.Path(args.niche_tsv).read_text(encoding="utf-8").splitlines()[1:]:
-            parts = line.split("\t")
-            if len(parts) >= 2 and parts[1].strip():
-                terms.add(parts[1].strip().lower().lstrip("@"))
+        terms.update(parse_niche_tsv_handles(pathlib.Path(args.niche_tsv)))
 
     matched = 0
     matched_titles: list[str] = []
@@ -671,7 +1189,7 @@ def cmd_record_probe(args: argparse.Namespace) -> int:
     row = {
         "ts": utc_now().isoformat(),
         "session": session_num,
-        "platform": args.platform.strip().lower(),
+        "platform": platform,
         "account": primary_account(policy),
         "action": "feed_probe",
         "surface": args.surface.strip().lower(),
@@ -680,25 +1198,118 @@ def cmd_record_probe(args: argparse.Namespace) -> int:
         "feed_purity": purity,
         "matched_samples": matched_titles[:5],
     }
-    append_jsonl(state_dir / "ledger.jsonl", row)
+    with state_guard(state_dir):
+        append_jsonl(state_dir / "ledger.jsonl", row)
     print(json.dumps({"ok": True, "probe": row}, indent=2))
     return 0
 
 
+def is_within_dir(target: pathlib.Path, parent: pathlib.Path) -> bool:
+    try:
+        target.resolve().relative_to(parent.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def has_git_ancestor(path: pathlib.Path) -> bool:
+    cur = path.resolve()
+    if not cur.is_dir():
+        cur = cur.parent
+    for candidate in (cur, *cur.parents):
+        if (candidate / ".git").exists():
+            return True
+    return False
+
+
 def cmd_emit_demand(args: argparse.Namespace) -> int:
-    combined = f"{args.theme}\n{args.angle}"
-    for pat in PII_PATTERNS:
-        if re.search(pat, combined):
-            print(
-                json.dumps(
-                    {
-                        "ok": False,
-                        "code": "PII_DETECTED",
-                        "message": f"Demand signal matched PII/quote pattern `{pat}` (content-flow R5). Anonymize handles, emails, and verbatim quotes.",
-                    }
-                )
+    state_dir = pathlib.Path(args.state_dir)
+    platform = args.platform.strip().lower()
+    if platform not in DEFAULT_PLATFORMS:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "code": "INVALID_PLATFORM",
+                    "message": f"Platform must be one of {list(DEFAULT_PLATFORMS)}.",
+                }
             )
-            return 1
+        )
+        return 1
+
+    if not args.redaction_reviewed:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "code": "REDACTION_REVIEW_REQUIRED",
+                    "message": "Pass --redaction-reviewed after verifying theme and angle contain no handles, personal data, or verbatim quotes.",
+                }
+            )
+        )
+        return 1
+
+    # Restrict output strictly to external state_dir (never inside a git checkout)
+    out_path = pathlib.Path(args.out).expanduser()
+    if not is_within_dir(out_path, state_dir) or has_git_ancestor(out_path):
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "code": "OUT_OF_STATE_DIR",
+                    "message": f"Demand output path must reside inside state_dir ({state_dir.resolve()}) and outside any git repository.",
+                }
+            )
+        )
+        return 1
+
+    # Validate canonical media URL for the declared platform and strip any creator handle
+    canon_url = normalize_url(args.source_url, platform)
+    parsed = urllib.parse.urlsplit(canon_url) if canon_url else None
+    if not canon_url or parsed is None or (parsed.hostname or "").lower() not in PLATFORM_HOSTS[platform]:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "code": "INVALID_SOURCE_URL",
+                    "message": f"source_url must be a valid canonical {platform} media URL.",
+                }
+            )
+        )
+        return 1
+    anonymized_url = strip_url_handle(canon_url, platform)
+    if not anonymized_url or "@" in anonymized_url:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "code": "HANDLE_IN_SOURCE_URL",
+                    "message": f"source_url could not be normalized to a handle-free {platform} media URL.",
+                }
+            )
+        )
+        return 1
+
+    theme = args.theme.strip()
+    angle = args.angle.strip()
+    if not theme or not angle:
+        print(json.dumps({"ok": False, "code": "EMPTY_DEMAND_FIELDS", "message": "theme and angle must be non-empty."}))
+        return 2
+
+    for field_name, text_val in (("theme", theme), ("angle", angle)):
+        for pat in PII_TEXT_PATTERNS:
+            if re.search(pat, text_val):
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "code": "PII_DETECTED",
+                            "field": field_name,
+                            "message": f"Demand `{field_name}` matched PII/quote pattern `{pat}` (content-flow R5). Anonymize handles, emails, URLs, and quotes.",
+                        }
+                    )
+                )
+                return 1
 
     if args.evidence_count < 1:
         print(json.dumps({"ok": False, "code": "INVALID_COUNT", "message": "evidence_count must be >= 1."}))
@@ -707,18 +1318,19 @@ def cmd_emit_demand(args: argparse.Namespace) -> int:
     payload = {
         "schema": "warm-scout/demand-signal@1",
         "captured_at": utc_now().isoformat(),
-        "platform": args.platform.strip().lower(),
-        "source_url": normalize_url(args.source_url),
+        "platform": platform,
+        "source_url": anonymized_url,
         "kind": args.kind,
-        "theme": args.theme.strip(),
-        "angle": args.angle.strip(),
+        "theme": theme,
+        "angle": angle,
         "evidence_count": args.evidence_count,
+        "redaction_reviewed": True,
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     payload["sha256"] = "sha256:" + hashlib.sha256(canonical).hexdigest()
 
-    out_path = pathlib.Path(args.out)
-    append_jsonl(out_path, payload)
+    with state_guard(state_dir):
+        append_jsonl(out_path, payload)
     print(json.dumps({"ok": True, "signal": payload}, indent=2))
     return 0
 
@@ -727,29 +1339,31 @@ def cmd_report(args: argparse.Namespace) -> int:
     state_dir = pathlib.Path(args.state_dir)
     policy = load_json(state_dir / "policy.json")
     state = load_json(state_dir / "state.json")
-    rows = read_ledger(state_dir / "ledger.jsonl")
+    rows = read_jsonl(state_dir / "ledger.jsonl")
     now = utc_now()
     cutoff = now - dt.timedelta(days=args.days)
 
-    window_rows = []
+    window_rows: list[tuple[dt.datetime, dict[str, Any]]] = []
     for r in rows:
         ts = parse_iso(str(r.get("ts", "")))
         if ts is not None and ts >= cutoff:
-            window_rows.append(r)
+            window_rows.append((ts, r))
+    window_rows.sort(key=lambda pair: pair[0])
 
     counts: dict[str, dict[str, int]] = collections.defaultdict(lambda: collections.Counter())
-    probes: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    probes: dict[str, dict[str, list[dict[str, Any]]]] = collections.defaultdict(lambda: collections.defaultdict(list))
     canaries = {"checked": 0, "visible": 0, "hidden_or_missing": 0}
     sessions: set[int] = set()
 
-    for r in window_rows:
-        plat = str(r.get("platform", "unknown"))
-        act = str(r.get("action", "unknown"))
+    for ts, r in window_rows:
+        plat = str(r.get("platform", "unknown")).lower()
+        act = str(r.get("action", "unknown")).lower()
         counts[plat][act] += 1
         if isinstance(r.get("session"), int):
             sessions.add(r["session"])
         if act == "feed_probe":
-            probes[plat].append({"ts": r.get("ts"), "surface": r.get("surface"), "feed_purity": r.get("feed_purity")})
+            surface = str(r.get("surface") or "unknown").lower()
+            probes[plat][surface].append({"ts": ts.isoformat(), "surface": surface, "feed_purity": r.get("feed_purity")})
         if act == "canary_check":
             canaries["checked"] += 1
             if r.get("status") == "visible":
@@ -766,14 +1380,16 @@ def cmd_report(args: argparse.Namespace) -> int:
         total = pw + aw
         passive_ratios[plat] = round(pw / total, 3) if total > 0 else None
 
-    purity_delta: dict[str, dict[str, Any]] = {}
-    for plat, plist in probes.items():
-        purity_delta[plat] = {
-            "samples": len(plist),
-            "first": plist[0]["feed_purity"],
-            "latest": plist[-1]["feed_purity"],
-            "delta": round(plist[-1]["feed_purity"] - plist[0]["feed_purity"], 3),
-        }
+    purity_delta: dict[str, dict[str, dict[str, Any]]] = {}
+    for plat, by_surface in probes.items():
+        purity_delta[plat] = {}
+        for surface, plist in by_surface.items():
+            purity_delta[plat][surface] = {
+                "samples": len(plist),
+                "first": plist[0]["feed_purity"],
+                "latest": plist[-1]["feed_purity"],
+                "delta": round(float(plist[-1]["feed_purity"]) - float(plist[0]["feed_purity"]), 3),
+            }
 
     report = {
         "schema": "warm-scout/report@1",
@@ -804,11 +1420,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_lock.add_argument("lock_cmd", choices=["acquire", "release", "status"])
     p_lock.add_argument("--pid", type=int, default=os.getppid())
     p_lock.add_argument("--session", default="active")
+    p_lock.add_argument("--token", default="")
+    p_lock.add_argument("--force", action="store_true", help="Allow releasing a stale lock whose owner PID is dead")
     p_lock.set_defaults(func=cmd_lock)
 
     p_plan = sub.add_parser("plan-session", help="Compute phase, remaining caps, platform pair, jitter, and due canaries")
     p_plan.add_argument("--no-jitter", action="store_true")
     p_plan.set_defaults(func=cmd_plan_session)
+
+    p_app = sub.add_parser("approve-action", help="Record an owner-signed exact-item approval receipt")
+    p_app.add_argument("--platform", required=True)
+    p_app.add_argument("--action", required=True)
+    p_app.add_argument("--url", default="")
+    p_app.add_argument("--creator", required=True)
+    p_app.add_argument("--text", default="")
+    p_app.add_argument("--approved-by", required=True)
+    p_app.add_argument("--out", default="")
+    p_app.set_defaults(func=cmd_approve_action)
 
     p_chk = sub.add_parser("check-action", help="Fail-closed pre-action gate for like/follow/save/comment")
     p_chk.add_argument("--platform", required=True)
@@ -817,7 +1445,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_chk.add_argument("--creator", default="")
     p_chk.add_argument("--text", default="")
     p_chk.add_argument("--evidence", default="")
+    p_chk.add_argument("--approval-file", default="")
     p_chk.add_argument("--session", type=int, default=None)
+    p_chk.add_argument("--dry-run", action="store_true", help="Evaluate without reserving capacity")
     p_chk.set_defaults(func=cmd_check_action)
 
     p_rec = sub.add_parser("record", help="Append a structured event to ledger.jsonl")
@@ -833,6 +1463,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--query", default="")
     p_rec.add_argument("--session", type=int, default=None)
     p_rec.add_argument("--warmed-platforms", default="")
+    p_rec.add_argument("--reservation-id", default="")
     p_rec.add_argument("--extra-json", default="")
     p_rec.set_defaults(func=cmd_record)
 
@@ -854,6 +1485,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dem.add_argument("--theme", required=True)
     p_dem.add_argument("--angle", required=True)
     p_dem.add_argument("--evidence-count", type=int, default=1)
+    p_dem.add_argument("--redaction-reviewed", action="store_true")
     p_dem.set_defaults(func=cmd_emit_demand)
 
     p_rep = sub.add_parser("report", help="Generate rolling N-day compounding & health report")

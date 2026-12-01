@@ -728,16 +728,22 @@ def test_no_poll_starts_at_or_after_the_deadline(video):
 @pytest.mark.parametrize("bad", [
     "ep04-garmin-ppg-biomarkers_safe",
     "Silence by collision. #scienceep05-anc-headphones_safe",
+    "Swashplate_safe",
+    "shot_v2_safe",
+    "clip_safe",
+    "vídeo_final",
     "watch ep06.mp4",
+    "clip.mp4",
 ])
 def test_caption_rejects_raw_filename_artifacts(video, bad):
     payload, reasons, _ = _gate(_card(video, caption=bad), video)
     assert payload is None and any("filename artifact" in r for r in reasons), reasons
 
 
-def test_caption_allows_ordinary_engineering_terms(video):
-    payload, reasons, _ = _gate(
-        _card(video, caption="Why a fail_safe clutch collar slips before a drill motor stalls #engineering"),
-        video,
-    )
+@pytest.mark.parametrize("ok_text", [
+    "Why a fail_safe clutch collar slips before a drill motor stalls #engineering",
+    "How to export a file.mp4 in Blender without banding #blender",
+])
+def test_caption_allows_ordinary_engineering_terms(video, ok_text):
+    payload, reasons, _ = _gate(_card(video, caption=ok_text), video)
     assert payload is not None and reasons == [], reasons

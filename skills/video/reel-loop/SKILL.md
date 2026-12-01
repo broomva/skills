@@ -350,23 +350,24 @@ Schedule it only when the person asks: through the host's scheduler (T3
 1–6 and stops at stage 7 with one approval request, plus any due measurements
 (stage 9). Nothing scheduled ever publishes.
 
-## Feeding from `warm-scout` & cold-start learnings (2026-11-30)
+## Feeding from `warm-scout` & caption filename hygiene (2026-11-30)
 
 - **Separate sessions, structured handoff:** Stage 1 (`Sense`) stays strictly on a
   neutral, non-publishing session so outlier baselines are unskewed. Account warming
-  runs in the publishing session via `warm-scout`, which hands off PII-stripped
-  comment-mined demand themes (`demand_signals.jsonl`) and Scope-Test craft teardowns
-  into Stages 3–4 ideation and scripting.
-- **Cold-start upload pacing (Weeks 1–2):** Space uploads to **at most 1 post per 24 h
-  per platform** on brand-new accounts (never back-to-back 10-minute bursts) and allow
-  **48–72 h** for Stage-1 seed tests to settle before judging.
-- **Caption filename-artifact hygiene:** `reel_loop.py` refuses captions containing raw
-  render filename leaks (`ep04-..._safe`, `.mp4`, `.mov`). On manual web uploaders
-  (TikTok `manual_staging`), always clear the auto-filled filename (`Cmd+A` -> `Backspace`)
-  before typing and assert no `_safe`/`.mp4` artifact remains before clicking Post.
-- **Cold-start hook framing:** On 0-follower accounts, open with concrete, universally
-  recognizable physical mechanisms before specialist jargon (measured 3.5x–4.3x seed-pull
-  lift on `@broomva.science` Slate #1).
+  runs in the publishing session via `warm-scout`, which emits PII-stripped,
+  redaction-reviewed demand themes (`demand_signals.jsonl`) and Scope-Test craft
+  teardowns for manual or schema-bound ideation review.
+- **Deterministic caption filename-artifact hygiene:** `reel_loop.py` (`is_caption_clean`)
+  refuses Instagram captions and YouTube titles/descriptions carrying raw render
+  filename leaks (`*_safe`, `*_final`, `*_render`, `*_export`, `.mp4`, `.mov`, `.mkv`,
+  `.webm`), while allowing ordinary engineering compounds (`fail_safe`) and prose
+  mentions (`file.mp4`). On manual web uploaders (TikTok `manual_staging`), clear the
+  auto-filled filename (`Cmd+A` -> `Backspace`) before typing and verify the field is clean.
+- **Account-level trial hypotheses (not universal rules):** On brand-new accounts
+  (Weeks 1–2), spacing uploads (`<= 1 post / 24 h` per platform, 48–72 h settle
+  window) and leading with concrete recognizable physical mechanisms before specialist
+  jargon are staged trial hypotheses — evaluate per account against settled 48 h / 7 d
+  measurements before adopting as rules.
 
 ## Hard rules
 

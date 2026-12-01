@@ -66,10 +66,41 @@ from statistics import median
 CAPTION_MAX_CHARS = 2200
 CAPTION_MAX_HASHTAGS = 30
 CAPTION_MAX_MENTIONS = 20
-CAPTION_ARTIFACT_RE = re.compile(
-    r"(?:(?:[a-z0-9]+-[a-z0-9-]+|ep\d+[a-z0-9-]*)_(?:safe|final|render|export)(?![a-z0-9])|[a-z0-9_-]+\.(?:mp4|mov|mkv|webm)(?![a-z0-9]))",
-    re.IGNORECASE,
+_SAFE_COMPOUND_WORDS = frozenset(
+    {
+        "fail", "child", "food", "eye", "reef", "fire", "water", "heat",
+        "bio", "laser", "oven", "microwave", "dishwasher", "freezer",
+        "skin", "pet", "kid", "baby", "color", "type", "thread", "null",
+        "memory",
+    }
 )
+_RENDER_SUFFIX_RE = re.compile(
+    r"(?:^|[\s#/\"'(])(?P<stem>[^\W_][\w-]{1,})_(?:safe|final|render|export)(?!\w)",
+    re.IGNORECASE | re.UNICODE,
+)
+_SLUG_VIDEO_EXT_RE = re.compile(
+    r"(?:^|[\s\"'(])(?:#[^\s/\"']+|[^\s/\"']*(?:[-_]|ep\d+)[^\s/\"']*)\.(?:mp4|mov|mkv|webm)(?!\w)",
+    re.IGNORECASE | re.UNICODE,
+)
+_BARE_VIDEO_EXT_RE = re.compile(
+    r"^#?[^\s/\"']+\.(?:mp4|mov|mkv|webm)$",
+    re.IGNORECASE | re.UNICODE,
+)
+
+
+def is_caption_clean(text: str) -> bool:
+    """Reject leaked render/staging filenames while permitting legitimate prose mentions."""
+    stripped = text.strip()
+    if not stripped:
+        return True
+    if _BARE_VIDEO_EXT_RE.match(stripped):
+        return False
+    if _SLUG_VIDEO_EXT_RE.search(text):
+        return False
+    for m in _RENDER_SUFFIX_RE.finditer(text):
+        if m.group("stem").lower() not in _SAFE_COMPOUND_WORDS:
+            return False
+    return True
 GRADUATION_STRATEGIES = ("MANUAL", "SS_PERFORMANCE")
 REEL_MIN_SECONDS = 3.0
 REEL_MAX_SECONDS = 15 * 60.0
@@ -536,8 +567,8 @@ def _youtube_insert_body(card: dict, data: bytes, probe, reasons: list[str], not
     if description is not None and (len(description.encode("utf-8", "surrogatepass")) > 5000 or "<" in description or ">" in description):
         reasons.append("youtube.description must be at most 5000 UTF-8 bytes and contain no < or >")
     for label, text in (("youtube.title", title), ("youtube.description", description)):
-        if isinstance(text, str) and CAPTION_ARTIFACT_RE.search(text):
-            reasons.append(f"{label} contains a raw render filename artifact (e.g. _safe or .mp4)")
+        if isinstance(text, str) and not is_caption_clean(text):
+            reasons.append(f"{label} contains a raw render filename artifact (*_safe/*_final/*_render/*_export or .mp4/.mov/.mkv/.webm)")
     tags = youtube.get("tags")
     for field, values in (("title", [title]), ("description", [description]), ("tags", tags or [])):
         for v in values:
@@ -635,8 +666,8 @@ def gate(card: dict, data: bytes, *, card_dir: Path, probe, now: datetime,
     mentions = len(re.findall(r"(?<![\w@])@[\w.]+", caption))
     if mentions > CAPTION_MAX_MENTIONS:
         reasons.append(f"caption has {mentions} @ tags > {CAPTION_MAX_MENTIONS}")
-    if CAPTION_ARTIFACT_RE.search(caption):
-        reasons.append("caption contains a raw render filename artifact (e.g. _safe or .mp4)")
+    if not is_caption_clean(caption):
+        reasons.append("caption contains a raw render filename artifact (*_safe/*_final/*_render/*_export or .mp4/.mov/.mkv/.webm)")
 
     trial = card.get("trial")
     if trial is not None:
