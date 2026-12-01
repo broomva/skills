@@ -1,0 +1,29 @@
+# Lessons
+
+Each one is a failure that already happened, and the place the skill makes it structural.
+
+## Pronouns were inferred from names
+
+A subagent wrote he or she because the name looked like one. Person pages and drafts about a person use the name or they/them unless the profile states pronouns. `check-draft --pronouns unset` and `pronoun_problems` flag he, she, him, his, her, él, and ella when no pronouns are stated.
+
+## Review the merge-base diff from a detached checkout
+
+A review that runs inside the writer's tree, or diffs against a dirty worktree, comments on other agents' files. Review the branch in a separate checkout, scoped to the diff from the merge-base with the default branch. The writer does not grade their own pass; a different provider does (cross-review).
+
+## Unknown is not no
+
+An outcome check that fails, times out, or comes back partial used to be stored as "the author did not answer". `outcome_answered` keeps a failed or uncovered check as `unknown`. A recorded answer of `yes` stays `yes`. `no` is only a completed check inside the search window that found nothing.
+
+Follows use the follower list, not that function. The id is `yes` when it is in the list, `no` when the list is complete and the id is absent (an unfollow), and `unknown` when the list is incomplete, even if an earlier row said `yes`. `author_summary` must not collapse that `unknown` into `no`. Merging two copies of the same reply still lets `yes` win, so do not send a partial outcome through `record-replies`.
+
+## Partial API bodies
+
+A body with both `data` and `errors` is not a success, and an error envelope (402 credits depleted included) is not an empty timeline. `judge_envelope` is the only guard. Callers do not re-implement it. Id lookups may allow a partial body because a deleted post is listed beside the ones that exist. Nothing is written from an incomplete read.
+
+## External text in a shell string
+
+A draft or an idea that contains `$(...)` or a backtick used to run when the command was built with the text inside quotes. Drafts and ideas are written to files. `check-draft` and `idea-add --idea-file` read the file. The tests include a command substitution that must not execute.
+
+## Both sides, not a slogan
+
+The voice move is to keep the tension. The agent habit is to collapse it into "It's not X, it's Y". The linter rejects that shape in English and in Spanish, including curly apostrophes. A self-reply may carry a link. A reply and an original may not. File names (`CLAUDE.md`, `next.config.js`) are not links.
