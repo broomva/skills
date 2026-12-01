@@ -15,7 +15,7 @@ Commands:
   record-replies   merge reply observations (yes wins; atomic write)
   apply-outcomes   answered / follows; a failed check stays "unknown"
   parse-html       posts from page HTML; fail when articles render and none parse
-  verify-publish   account, duplicate, exact text, then the live post
+  verify-publish   exact approval, verified account, duplicate, exact text, then the live post
   erasure-plan     retention inventory; it deletes nothing
   judge-envelope   the one completeness guard for an optional API body
 """
@@ -341,26 +341,25 @@ def is_dormant(last_reply: str, today: dt.date, days: int = DORMANT_DAYS) -> boo
 
 
 def _approval_text(answer: str) -> str:
+    """Lowercase, treat a comma as a separator, collapse whitespace.
+
+    No other character is removed. A mark stays on its token, so
+    ``publish D1?``, ``publish D1!``, and ``D1.`` fail as one rule.
+    """
     s = answer.strip().lower().replace(",", " ")
-    # A question mark is not decoration. Stripping it turned "publish D1?"
-    # into an approval. Periods and exclamation marks still come off.
-    s = re.sub(r"[.!;:\"“”‘’()\[\]{}]+", " ", s)
     return " ".join(s.split())
 
 
 def approved_drafts(answer: str, draft_ids: list[str]) -> list[str] | None:
     """Ids the owner approved, or None when the answer approves nothing.
 
-    A bare naming approves those ids: ``D1``, ``D1 and D3``, ``D1 y D3``,
-    ``publish D1``, ``publica D1``, ``approve D1``, ``yes D1``. The exact
-    phrases ``all``, ``all replies``, ``all of them``, and ``publish all``
-    approve every id. Any other word approves nothing. A question
-    (``publish D1?``), a refusal, a hedge, or a comment (``D1 is rejected``,
-    ``cannot publish D1``, ``D1 looks good``) does not authorize the draft
-    it names.
+    A token is a known draft id (``d`` plus digits) or one allowlisted word.
+    Anything else approves nothing. A bare naming approves those ids:
+    ``D1``, ``D1 and D3``, ``D1 y D3``, ``publish D1``, ``publica D1``,
+    ``approve D1``, ``yes D1``. The exact phrases ``all``, ``all replies``,
+    ``all of them``, and ``publish all`` approve every id. A refusal, a
+    hedge, a comment, or a token that still carries a mark does not.
     """
-    if any(mark in answer for mark in ("?", "¿", "？")):
-        return None
     s = _approval_text(answer)
     if not s:
         return None
@@ -657,6 +656,9 @@ def signed_in_handle(fragment: str) -> str:
     not the menu. The label is exactly ``Account menu``. A different end tag
     does not close the menu. No menu, or a menu that does not close, means
     the account is unknown.
+
+    This is a reader. It does not authorize a click. ``preclick_gate`` does,
+    and it does not call this function.
     """
     parser = _MenuParser()
     parser.feed(fragment)
@@ -668,6 +670,7 @@ def signed_in_handle(fragment: str) -> str:
 
 
 def profile_signals(html: str) -> dict:
+    """Best-effort reads. ``signed_in`` here is not ``account_verified``."""
     return {
         "follows_you": "Follows you" in html,
         "has_following_link": bool(re.search(r'href="[^"]*/following(?:["/?])', html)),
@@ -687,11 +690,28 @@ def preclick_gate(
     prior_parent_ids: set[str],
     approved_text: str,
     box_text: str,
+    *,
+    owner_answer: str,
+    draft_id: str,
+    draft_ids: list[str],
+    account_verified: bool,
 ) -> list[str]:
-    """Refuse the click unless the account, the target and the box text match."""
+    """Authorize a click from an exact approval and a verified account.
+
+    ``owner_answer`` must match the approval grammar for ``draft_id``.
+    ``account_verified`` must be True, and ``signed_in`` must be the account.
+    This function does not read page HTML. ``signed_in_handle`` and
+    ``parse_articles`` are readers. A handle either one returns does not
+    satisfy ``account_verified``.
+    """
     problems = []
-    if normalize_handle(signed_in) != normalize_handle(expected_handle):
+    if account_verified is not True:
+        problems.append("signed-in account is not verified")
+    if normalize_handle(signed_in) != normalize_handle(expected_handle) or not normalize_handle(signed_in):
         problems.append(f"signed-in account is @{normalize_handle(signed_in) or '?'}, expected @{normalize_handle(expected_handle)}")
+    approved = approved_drafts(owner_answer, list(draft_ids))
+    if approved is None or draft_id not in approved:
+        problems.append("owner answer does not approve this draft")
     if parent_id and parent_id in prior_parent_ids:
         problems.append(f"duplicate reply: this account already replied to {parent_id}")
     if box_text != approved_text:
@@ -700,7 +720,11 @@ def preclick_gate(
 
 
 def verify_live(expected_handle: str, expected_text: str, expected_parent: str, live: dict) -> list[str]:
-    """The live post must be this account, the approved parent, and the approved text."""
+    """The live post must be this account, the approved parent, and the approved text.
+
+    This checks a post that is already live. It does not authorize the click
+    and it does not parse HTML. The click gate is ``preclick_gate``.
+    """
     problems = []
     if normalize_handle(live.get("author", "")) != normalize_handle(expected_handle):
         problems.append("live author is not the account")
@@ -1019,6 +1043,15 @@ def _cmd_verify(args: argparse.Namespace) -> None:
     # object used to be skipped (`if live:`), so `{}` passed with no author,
     # parent, or text check. Omit the live argument only for the pre-click gate.
     live = _load_object(args.live, "live file") if args.live else None
+    owner_answer = expected.get("owner_answer", "")
+    draft_id = expected.get("draft_id", "")
+    draft_ids = expected.get("draft_ids") or []
+    if not isinstance(owner_answer, str):
+        sys.exit("expected file owner_answer must be a string")
+    if not isinstance(draft_id, str):
+        sys.exit("expected file draft_id must be a string")
+    if isinstance(draft_ids, str) or not isinstance(draft_ids, list) or any(not isinstance(i, str) for i in draft_ids):
+        sys.exit("expected file draft_ids must be a list of strings")
     problems = preclick_gate(
         expected.get("signed_in", ""),
         expected["handle"],
@@ -1026,6 +1059,10 @@ def _cmd_verify(args: argparse.Namespace) -> None:
         set(expected.get("prior_parent_ids") or []),
         expected["text"],
         expected.get("box_text", expected["text"]),
+        owner_answer=owner_answer,
+        draft_id=draft_id,
+        draft_ids=draft_ids,
+        account_verified=expected.get("account_verified") is True,
     )
     if live is not None:
         problems.extend(verify_live(expected["handle"], expected["text"], expected.get("parent_id", ""), live))

@@ -6,7 +6,7 @@ Do not post from this file. Publishing happens only after the owner approves the
 
 ## Session
 
-Drive the owner's signed-in Chrome through Interceptor. Use a background tab group in its own background window. Infinite scroll only loads in a painted tab, which is why the group has its own window. Confirm the handle inside a real element whose `aria-label` is exactly `Account menu` (one space) before any write. That element is not an `article`, and it does not contain one. Only its own end tag closes it. A handle elsewhere on the page is not the signed-in account. `data-aria-label`, an HTML comment, raw text, a template, and SVG geometry do not count. HTML inside `foreignObject` does. No menu, or a menu that does not close, means the account is unknown: stop. For the worked example that handle is `@broomva_tech`. Stop if it is a different account.
+Drive the owner's signed-in Chrome through Interceptor. Use a background tab group in its own background window. Infinite scroll only loads in a painted tab, which is why the group has its own window. Read the handle inside a real element whose `aria-label` is exactly `Account menu` (one space) before any write. That element is not an `article`, and it does not contain one. Only its own end tag closes it. A handle elsewhere on the page is not the signed-in account. `data-aria-label`, an HTML comment, raw text, a template, and SVG geometry do not count. HTML inside `foreignObject` does. No menu, or a menu that does not close, means the reader reports the account as unknown. That read is how you look. The click is the Publish section below: `account_verified` true, plus an owner answer the grammar accepts. The page readers do not supply either fact. For the worked example that handle is `@broomva_tech`. Stop if it is a different account.
 
 ## What the 2026 web app actually exposes
 
@@ -43,20 +43,25 @@ Created time comes from the snowflake (`snowflake_datetime`), not from a rendere
 
 ## Publish
 
-1. Confirm the account (`signed_in_handle` / the account menu).
-2. Refuse a duplicate: the parent id must not already be in the interaction ledger.
-3. Type the exact approved text from a file. Do not interpolate it into a shell command.
-4. Read the box back. It must equal the approved text, character for character.
-5. Click Reply or Post.
-6. Find the live post. Check author, parent, and text.
+The click needs two facts. Neither fact is a result from `signed_in_handle` or `parse_articles`.
 
-`verify-publish` encodes steps 1 to 4, and step 6 when a live JSON file is passed. The live file is checked even when the object is empty: `{}` is a miss, not a pass. Exit 1 lists every miss. A miss stops the tick; do not click again with a rewritten text.
+1. `account_verified` is true and `signed_in` is the account handle. Record both from the signed-in session. `signed_in_handle` can show what the page reader extracted. It does not set `account_verified`. `verify-publish` does not call it or `parse_articles`.
+2. `owner_answer` is the owner's words, unchanged. The grammar in SKILL.md phase 6 must approve `draft_id`. A mark left on a token refuses the whole answer.
+3. Refuse a duplicate: the parent id must not already be in the interaction ledger.
+4. Type the exact approved text from a file. Do not interpolate it into a shell command.
+5. Read the box back. It must equal the approved text, character for character.
+6. Click Reply or Post only when `verify-publish` prints `"ok": true` with no live file yet.
+7. Find the live post. Check author, parent, and text by passing the live file.
+
+`verify-publish` encodes steps 1 to 5, and step 7 when a live JSON file is passed. The live file is checked even when the object is empty: `{}` is a miss, not a pass. Exit 1 lists every miss. A miss stops the tick; do not click again with a rewritten text.
 
 Expected file:
 
 ```json
-{"handle":"<handle>","signed_in":"<handle>","parent_id":"<id>","prior_parent_ids":[],"text":"<approved>","box_text":"<what the box shows>"}
+{"handle":"<handle>","signed_in":"<handle>","account_verified":true,"owner_answer":"publish D1","draft_id":"D1","draft_ids":["D1"],"parent_id":"<id>","prior_parent_ids":[],"text":"<approved>","box_text":"<what the box shows>"}
 ```
+
+`account_verified` is the JSON boolean `true`. A matching handle without that boolean is a miss. The gate matches `owner_answer` with the grammar and deletes no character from it.
 
 Live file: `{"author","text","parent_id"}`. An original has an empty `parent_id`.
 

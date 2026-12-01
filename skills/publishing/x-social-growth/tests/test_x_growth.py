@@ -444,14 +444,51 @@ class Browser(unittest.TestCase):
             self.assertIn(needle, text)
 
 
+def _click(signed_in, handle, parent, prior, text, box, **overrides):
+    facts = {
+        "owner_answer": "publish D1",
+        "draft_id": "D1",
+        "draft_ids": ["D1"],
+        "account_verified": True,
+    }
+    facts.update(overrides)
+    return xg.preclick_gate(signed_in, handle, parent, prior, text, box, **facts)
+
+
 class Publish(unittest.TestCase):
     def test_preclick_refuses_wrong_account_duplicate_and_drift(self):
-        problems = xg.preclick_gate("other", ME, "p1", {"p1"}, "exact", "exact")
+        problems = _click("other", ME, "p1", {"p1"}, "exact", "exact")
         self.assertTrue(any("account" in p for p in problems))
         self.assertTrue(any("duplicate" in p for p in problems))
-        drift = xg.preclick_gate(ME, ME, "p2", set(), "exact", "exact ")
+        drift = _click(ME, ME, "p2", set(), "exact", "exact ")
         self.assertTrue(any("box" in p for p in drift))
-        self.assertEqual(xg.preclick_gate(ME, "@" + ME, "p2", set(), "exact", "exact"), [])
+        self.assertEqual(_click(ME, "@" + ME, "p2", set(), "exact", "exact"), [])
+
+    def test_click_needs_exact_approval_and_verified_account(self):
+        menu = '<button aria-label="Account menu"><span>@owner</span></button>'
+        self.assertEqual(xg.signed_in_handle(menu), "owner")
+        unverified = _click("owner", "owner", "p2", set(), "exact", "exact", account_verified=False)
+        self.assertTrue(any("not verified" in p for p in unverified))
+        questioned = _click("owner", "owner", "p2", set(), "exact", "exact", owner_answer="publish D1?")
+        self.assertTrue(any("does not approve" in p for p in questioned))
+        shouted = _click("owner", "owner", "p2", set(), "exact", "exact", owner_answer="publish D1!")
+        self.assertTrue(any("does not approve" in p for p in shouted))
+        other_draft = _click("owner", "owner", "p2", set(), "exact", "exact", draft_id="D2", draft_ids=["D1", "D2"])
+        self.assertTrue(any("does not approve" in p for p in other_draft))
+
+        def boom(*_args, **_kwargs):
+            raise AssertionError("publish path consulted a reader")
+
+        menu_reader = xg.signed_in_handle
+        article_reader = xg.parse_articles
+        xg.signed_in_handle = boom
+        xg.parse_articles = boom
+        try:
+            self.assertEqual(_click("owner", "owner", "p2", set(), "exact", "exact"), [])
+            self.assertTrue(_click("owner", "owner", "p2", set(), "exact", "exact", account_verified=False))
+        finally:
+            xg.signed_in_handle = menu_reader
+            xg.parse_articles = article_reader
 
     def test_live_post_must_match_author_parent_and_text(self):
         self.assertEqual(xg.verify_live(ME, "exact", "p2", {"author": ME, "text": "exact", "parent_id": "p2"}), [])
@@ -473,11 +510,42 @@ class Publish(unittest.TestCase):
             self.assertFalse(payload["ok"])
             self.assertTrue(payload["problems"])
             live.write_text(json.dumps({"author": "owner", "text": "Exact", "parent_id": ""}))
+            scraped = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(scraped.returncode, 1, scraped.stdout + scraped.stderr)
+            self.assertIn("not verified", scraped.stdout)
+            expected.write_text(json.dumps({
+                "handle": "owner",
+                "signed_in": "owner",
+                "account_verified": True,
+                "owner_answer": "publish D1",
+                "draft_id": "D1",
+                "draft_ids": ["D1"],
+                "text": "Exact",
+            }))
             ok = subprocess.run(
                 [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
                 capture_output=True, text=True,
             )
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            expected.write_text(json.dumps({
+                "handle": "owner",
+                "signed_in": "owner",
+                "account_verified": "true",
+                "owner_answer": "publish D1!",
+                "draft_id": "D1",
+                "draft_ids": ["D1"],
+                "text": "Exact",
+            }))
+            marked = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(marked.returncode, 1, marked.stdout + marked.stderr)
+            self.assertIn("not verified", marked.stdout)
+            self.assertIn("does not approve", marked.stdout)
 
     def test_one_original_a_day(self):
         self.assertTrue(xg.original_cap_reached(["2026-11-30"], "2026-11-30"))
@@ -499,6 +567,11 @@ class Approval(unittest.TestCase):
         self.assertIsNone(xg.approved_drafts("D1 looks good", ["D1"]))
         self.assertIsNone(xg.approved_drafts("publish D1?", ["D1", "D3"]))
         self.assertIsNone(xg.approved_drafts("¿publico D1?", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("publish D1!", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1.", ["D1"]))
+        self.assertIsNone(xg.approved_drafts('"D1"', ["D1"]))
+        self.assertIsNone(xg.approved_drafts("publish D1\uff1f", ["D1"]))
+        self.assertEqual(xg.approved_drafts("D1,", ["D1"]), ["D1"])
         self.assertEqual(xg.approved_drafts("publish D1", ["D1", "D2"]), ["D1"])
         self.assertEqual(xg.approved_drafts("D1 and D3", ["D1", "D2", "D3"]), ["D1", "D3"])
         self.assertEqual(xg.approved_drafts("D1 y D3", ["D1", "D2", "D3"]), ["D1", "D3"])

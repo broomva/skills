@@ -103,13 +103,17 @@ Ideas below the threshold stay `queued` for the digest.
 
 Deliver the batch verbatim. Number drafts `D1`, `D2`, ... with the target URL, age, size, `Why them:`, and `Draws on:`. Ask which drafts to publish. Do not repeat the batch in the final reply.
 
-An approval is a bare naming. These pass: `D1`, `D1, D3`, `D1 and D3`, `D1 y D3`, `publish D1`, `publica D1`, `approve D1`, `yes D1`, and the exact phrases `all`, `all replies`, `all of them`, and `publish all`. Any other word approves nothing. A question (`publish D1?`), a hedge (`tweak`, `but`), a refusal (`do not`, `cannot`, `rejected`, `rechazado`), and a comment (`D1 looks good`) all approve nothing: ask again and publish nothing. Naming a draft inside that sentence does not authorize it. Text the owner writes in place of a draft is approved as that new text, and any later edit needs approval again. `approved_drafts` in `scripts/x_growth.py` encodes the naming rule.
+An approval is a bare naming under one grammar. The check lowercases the answer, treats a comma as a separator, and collapses whitespace. It deletes no other character. Each token is a draft id (`D1`) or one allowlisted word (`and`, `publish`, `approve`, `approved`, `yes`, `ok`, `okay`, `y`, `publica`, `publicar`, `aprueba`, `aprobado`, `aprobada`, `sí`, `vale`). These pass: `D1`, `D1, D3`, `D1 and D3`, `D1 y D3`, `publish D1`, `publica D1`, `approve D1`, `yes D1`, and the exact phrases `all`, `all replies`, `all of them`, and `publish all`. Any other token approves nothing. A mark that stays on a token (`publish D1?`, `publish D1!`, `D1.`) approves nothing, and so does a hedge, a refusal, or a comment (`D1 looks good`). Naming a draft inside that sentence does not authorize it. The owner may replace a draft by editing its file. The answer that publishes the file is still a bare naming of that draft id, and any later edit needs a new naming. `approved_drafts` in `scripts/x_growth.py` encodes this grammar.
 
 ### 7. Publish and verify
 
 Only after that approval. Follow `references/browser-operations.md`.
 
-Confirm the signed-in handle from a real account-menu element only. The `aria-label` is the exact string `Account menu` (one space), the element is not an article and does not wrap one, and only that element's own end tag closes it. A timeline handle, `data-aria-label`, a comment, raw text, a template, and SVG geometry are not the account. HTML inside `foreignObject` is. A missing or unclosed menu means the account is unknown. Refuse a duplicate parent. Type the approved text from the file. Read the box back; it must equal the approved text. Click. Find the live post and check author, parent, and text (`verify-publish`). An empty live observation is a failed check. Then record the reply (`record-replies`) and close the tab you opened.
+A click is authorized by `verify-publish` / `preclick_gate`, and by nothing the HTML readers return. Two facts are required together. `account_verified` is true and `signed_in` equals the account handle. The owner answer matches the grammar for this `draft_id`. The box text equals the approved file text. The parent is not a duplicate. `signed_in_handle` and `parse_articles` can help you read the page. They do not set `account_verified`, and the gate does not call them.
+
+The reader still has a contract for when you look. The `aria-label` is the exact string `Account menu` (one space), the element is not an article and does not wrap one, and only that element's own end tag closes it. A timeline handle, `data-aria-label`, a comment, raw text, a template, and SVG geometry are not the account. HTML inside `foreignObject` is. A missing or unclosed menu means the reader reports the account as unknown.
+
+Type the approved text from the file. Read the box back. Click only when the gate reports no problems. Find the live post and check author, parent, and text. An empty live observation is a failed check. Then record the reply (`record-replies`) and close the tab you opened.
 
 Afternoon: `apply-outcomes` from the observations you actually collected. `unknown` means the check failed and is retried next time. It is not a no. Add one line to the page of anyone who answered.
 
@@ -123,7 +127,7 @@ One PR: person pages, both ledgers, voice corrections, digest. Lint new entities
 
 ## What the script guarantees
 
-`scripts/x_growth.py` is the portable writer. Commands: `check-draft`, `idea-add`, `idea-set`, `person-page`, `authors`, `record-replies`, `apply-outcomes`, `parse-html`, `verify-publish`, `erasure-plan`, `judge-envelope`.
+`scripts/x_growth.py` is the portable writer. Commands: `check-draft`, `idea-add`, `idea-set`, `person-page`, `authors`, `record-replies`, `apply-outcomes`, `parse-html`, `verify-publish`, `erasure-plan`, `judge-envelope`. `verify-publish` authorizes a click only when `account_verified` is true, the signed-in handle is the account, and the owner answer matches the approval grammar for that draft. It does not call the HTML readers.
 
 If the account repo also has a ledger script, do not edit it from this skill, and do not run two writers in one tick. Both must keep the same contracts: exact CSV headers, atomic writes, and yes-wins when two rows for the same reply are merged. `unknown` is never stored as `no`. A fresh complete follower list may record an unfollow as `no`. An incomplete follower list stores follows as `unknown`, including over a previous yes, until a complete check. Idea states are `queued → running → filed`, with `dismissed` only when a note is present, and a qualifying idea is reserved at creation. The optional API path uses `judge-envelope` once: an error body or a partial body (data and errors) is a failure, except an id lookup, which may be partial.
 

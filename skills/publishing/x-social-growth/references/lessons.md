@@ -26,7 +26,11 @@ A draft or an idea that contains `$(...)` or a backtick used to run when the com
 
 ## A refusal does not name an approval
 
-`approved_drafts` accepts a bare naming and nothing else. `D1`, `D1 and D3`, `publish D1`, and `all replies` approve. `Do not publish D1`, `D1 is rejected`, `cannot publish D1`, `D1 looks good`, and `publish D1?` approve nothing. A question mark is not stripped off to make an approval. The draft id inside that sentence is not an authorization. Ask again.
+`approved_drafts` is one grammar. It lowercases, treats a comma as a separator, and collapses whitespace. It deletes no other character. A token is a draft id or an allowlisted word, or the answer approves nothing. `D1`, `D1 and D3`, `publish D1`, and `all replies` approve. `Do not publish D1`, `D1 is rejected`, `cannot publish D1`, `D1 looks good`, `publish D1?`, `publish D1!`, and `D1.` approve nothing. The mark stays on the token, so the question, the bang, and the period fail for the same reason. The draft id inside that sentence is not an authorization. Ask again.
+
+## The readers do not authorize a click
+
+`preclick_gate` authorizes a click only when `account_verified` is true, `signed_in` equals the account, and the owner answer matches the grammar for that draft. `signed_in_handle` and `parse_articles` are readers. The gate does not call them, and a handle they return is not `account_verified`. `verify-publish` runs that gate before it checks the live post.
 
 ## The account menu is the only account
 
