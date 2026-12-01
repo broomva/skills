@@ -1,6 +1,6 @@
 # Skills Inventory
 
-> 120 skills across 23 category buckets, mirroring the `skills/<category>/` directory layout. Regenerated from the README discovery surface (canonical). Last updated: 2026-09-24.
+> 121 skills across 23 category buckets, mirroring the `skills/<category>/` directory layout. Regenerated from the README discovery surface (canonical). Last updated: 2026-09-24.
 
 ## Governance & control — `skills/governance/` (13)
 
@@ -51,7 +51,7 @@
 | `prove-the-negative` | Verify a claim whose evidence is an ABSENCE — pairs every denial with a positive control that must succeed, because "everything is denied" and "nothing ran at all" are the same observation; returns INVALID rather than PASS when the controls did not fire |
 | `attempt-audit` | Find absence-assertions that carry no attempt-record — code returning the same empty value whether the work ran and found nothing or was skipped entirely |
 | `skillify` | Skillify-as-a-verb — distill a working session (or a pointed-at chat history) into a permanent, TESTED, registered skill at the end of a workflow |
-| `skills-catalog` | Canonical reference inventory of the 120 skills across 23 category buckets, with a Remotion video showcase generator and X thread copy |
+| `skills-catalog` | Canonical reference inventory of the 121 skills across 23 category buckets, with a Remotion video showcase generator and X thread copy |
 | `mod-anything` | Change or extend software or a device the user owns but whose source they don't control (a desktop app, a website, a game, a device protocol, a CLI) by the cheapest route that reaches the idea. The… |
 | `agent-native-apps` | Build an agent-native app — a small web app installed as its own macOS app (Dock icon, menu bar) through Electron app shims, with a T3 Code thread, Claude Code or Codex wired in as the app's agent behind a tiered, version-bound permission gate; ships a host kit, a scaffold, a validator and an end-to-end check |
 
@@ -96,7 +96,7 @@
 | `stakeholder-update` | Takes one set of project facts and generates three versions: technical for engineering, business-impact for leadership, and customer-facing for success teams |
 | `weekly-review` | Scans the vault for updates from the past week, surfaces what changed, and flags what needs attention |
 
-## Publishing & growth — `skills/publishing/` (7)
+## Publishing & growth — `skills/publishing/` (8)
 
 | Skill | What it does |
 |---|---|
@@ -107,6 +107,7 @@
 | `revenuecast` | revenuecast — turn a real-world capability into a self-demonstrating, high-throughput generative-AI revenue engine (the "Kleos" method) |
 | `seo-llmeo` | SEO and LLM Engine Optimization (LLMEO) skill for BroomVA content |
 | `social-intelligence` | Autonomous social engagement + knowledge extraction loop for Moltbook and X/Twitter |
+| `x-social-growth` | Run an X (Twitter) social-growth loop for any account: draft-only replies and originals, relationship memory, an idea harvest into /checkit, and a bilingual voice linter. Reads and publishes go… |
 
 ## Video & multimedia — `skills/video/` (9)
 
@@ -241,7 +242,7 @@
 
 ## Aggregates
 
-- **Total skills**: 120
+- **Total skills**: 121
 - **Total category buckets**: 23
 - **Largest bucket**: Orchestration & autonomy (14)
 - **Smallest buckets** (1): Science
