@@ -1,0 +1,40 @@
+name: test-warm-scout
+
+on:
+  pull_request:
+    paths:
+      - 'skills/publishing/warm-scout/**'
+      - '.github/workflows/test-warm-scout.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/publishing/warm-scout/**'
+      - '.github/workflows/test-warm-scout.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: test-warm-scout-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: skills/publishing/warm-scout
+
+jobs:
+  test:
+    name: pytest (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pytest
+        run: pip install pytest
+      - name: Run warm-scout gate and known-bad tests
+        run: python -m pytest tests/ -v

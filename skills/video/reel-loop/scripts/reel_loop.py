@@ -66,6 +66,10 @@ from statistics import median
 CAPTION_MAX_CHARS = 2200
 CAPTION_MAX_HASHTAGS = 30
 CAPTION_MAX_MENTIONS = 20
+CAPTION_ARTIFACT_RE = re.compile(
+    r"(?:(?:[a-z0-9]+-[a-z0-9-]+|ep\d+[a-z0-9-]*)_(?:safe|final|render|export)(?![a-z0-9])|[a-z0-9_-]+\.(?:mp4|mov|mkv|webm)(?![a-z0-9]))",
+    re.IGNORECASE,
+)
 GRADUATION_STRATEGIES = ("MANUAL", "SS_PERFORMANCE")
 REEL_MIN_SECONDS = 3.0
 REEL_MAX_SECONDS = 15 * 60.0
@@ -531,6 +535,9 @@ def _youtube_insert_body(card: dict, data: bytes, probe, reasons: list[str], not
     description = youtube.get("description")
     if description is not None and (len(description.encode("utf-8", "surrogatepass")) > 5000 or "<" in description or ">" in description):
         reasons.append("youtube.description must be at most 5000 UTF-8 bytes and contain no < or >")
+    for label, text in (("youtube.title", title), ("youtube.description", description)):
+        if isinstance(text, str) and CAPTION_ARTIFACT_RE.search(text):
+            reasons.append(f"{label} contains a raw render filename artifact (e.g. _safe or .mp4)")
     tags = youtube.get("tags")
     for field, values in (("title", [title]), ("description", [description]), ("tags", tags or [])):
         for v in values:
@@ -628,6 +635,8 @@ def gate(card: dict, data: bytes, *, card_dir: Path, probe, now: datetime,
     mentions = len(re.findall(r"(?<![\w@])@[\w.]+", caption))
     if mentions > CAPTION_MAX_MENTIONS:
         reasons.append(f"caption has {mentions} @ tags > {CAPTION_MAX_MENTIONS}")
+    if CAPTION_ARTIFACT_RE.search(caption):
+        reasons.append("caption contains a raw render filename artifact (e.g. _safe or .mp4)")
 
     trial = card.get("trial")
     if trial is not None:

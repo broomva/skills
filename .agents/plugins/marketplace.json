@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "broomva-skills",
-      "description": "Every broomva/skills skill in one plugin: 120 skills across 23 category buckets. Large always-on footprint; prefer the per-category plugins when you only need a few.",
+      "description": "Every broomva/skills skill in one plugin: 121 skills across 23 category buckets. Large always-on footprint; prefer the per-category plugins when you only need a few.",
       "source": {
         "source": "local",
         "path": "./"
@@ -215,7 +215,7 @@
     },
     {
       "name": "publishing",
-      "description": "Publishing & growth skills from broomva/skills: blog-post, citable, content-creation, format-first, revenuecast, seo-llmeo, social-intelligence.",
+      "description": "Publishing & growth skills from broomva/skills: blog-post, citable, content-creation, format-first, revenuecast, seo-llmeo, social-intelligence, warm-scout.",
       "source": {
         "source": "local",
         "path": "./skills"

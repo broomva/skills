@@ -350,6 +350,24 @@ Schedule it only when the person asks: through the host's scheduler (T3
 1–6 and stops at stage 7 with one approval request, plus any due measurements
 (stage 9). Nothing scheduled ever publishes.
 
+## Feeding from `warm-scout` & cold-start learnings (2026-11-30)
+
+- **Separate sessions, structured handoff:** Stage 1 (`Sense`) stays strictly on a
+  neutral, non-publishing session so outlier baselines are unskewed. Account warming
+  runs in the publishing session via `warm-scout`, which hands off PII-stripped
+  comment-mined demand themes (`demand_signals.jsonl`) and Scope-Test craft teardowns
+  into Stages 3–4 ideation and scripting.
+- **Cold-start upload pacing (Weeks 1–2):** Space uploads to **at most 1 post per 24 h
+  per platform** on brand-new accounts (never back-to-back 10-minute bursts) and allow
+  **48–72 h** for Stage-1 seed tests to settle before judging.
+- **Caption filename-artifact hygiene:** `reel_loop.py` refuses captions containing raw
+  render filename leaks (`ep04-..._safe`, `.mp4`, `.mov`). On manual web uploaders
+  (TikTok `manual_staging`), always clear the auto-filled filename (`Cmd+A` -> `Backspace`)
+  before typing and assert no `_safe`/`.mp4` artifact remains before clicking Post.
+- **Cold-start hook framing:** On 0-follower accounts, open with concrete, universally
+  recognizable physical mechanisms before specialist jargon (measured 3.5x–4.3x seed-pull
+  lift on `@broomva.science` Slate #1).
+
 ## Hard rules
 
 - Copy structure, never wording, footage, audio or a person's likeness. Credit the
