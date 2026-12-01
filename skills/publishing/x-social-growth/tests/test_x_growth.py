@@ -1,0 +1,616 @@
+#!/usr/bin/env python3
+"""Contracts for the x-social-growth skill. No network."""
+import datetime as dt
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import x_growth as xg  # noqa: E402
+
+SCRIPT = ROOT / "scripts" / "x_growth.py"
+ME = "broomva_tech"
+
+
+def _cfg(tmp: pathlib.Path) -> pathlib.Path:
+    people = tmp / "people"
+    people.mkdir()
+    payload = {
+        "handle": ME,
+        "root": str(tmp),
+        "interactions": "interactions.csv",
+        "ideas": "ideas.csv",
+        "person_dir": "people",
+        "dossier_dir": "dossiers",
+        "stale_days": 14,
+        "checkit_threshold": 7,
+    }
+    path = tmp / "growth.json"
+    path.write_text(json.dumps(payload))
+    return path
+
+
+class Voice(unittest.TestCase):
+    BAD = {
+        "em dash": ("Gates matter \u2014 a lot.", "reply"),
+        "not X, it's Y": ("It's not a model problem, it's a harness problem.", "reply"),
+        "hook": ("Here's why the eval failed.", "original"),
+        "praise": ("Great point! Totally.", "reply"),
+        "filler": ("This is a game changer for agents.", "reply"),
+        "link in reply": ("See https://github.com/broomva/bstack for the gate.", "reply"),
+        "curly not X": ("It\u2019s not a model problem; it\u2019s a harness problem.", "reply"),
+        "es contrast": ("No es un problema de modelo, es un problema de harness.", "reply"),
+        "es praise": ("Buen punto: el contexto importa.", "reply"),
+        "www": ("El c\u00f3digo est\u00e1 en www.example.com/repo", "reply"),
+        "bare domain": ("Docs at broomva.tech/docs for the details.", "original"),
+        "expanded contrast": ("It is not a model problem; it is a harness problem.", "reply"),
+        "uncommon tld": ("See docs.example.xyz for the gate.", "reply"),
+        "es sino": ("No es un problema de modelo sino de harness.", "reply"),
+        "es se trata": ("No se trata de velocidad. Se trata de control.", "reply"),
+        "not about": ("This isn't about speed. It's about control.", "original"),
+    }
+
+    def test_each_banned_form_is_caught(self):
+        for name, (text, kind) in self.BAD.items():
+            with self.subTest(name):
+                self.assertTrue(xg.check_draft(text, kind), name)
+
+    def test_clean_drafts_pass(self):
+        ok = [
+            ("I want strict gates on irreversible actions, and at the same time I do not want the server deciding my risk tolerance.", "reply"),
+            ("Code, tests and the kernel details are here: https://github.com/broomva/bstack", "self-reply"),
+            ("Rules in CLAUDE.md and AGENTS.md drift; next.config.js and Node.js are file names, not links.", "reply"),
+            ("Ese punto evita uno de los fallos m\u00e1s silenciosos con agentes: un verde que nunca ejecut\u00f3 la superficie.", "reply"),
+            ("Creo que lo que cambi\u00f3 no es solo la barra para escribir c\u00f3digo, sino qu\u00e9 significa aportar criterio desde el d\u00eda uno.", "reply"),
+        ]
+        for text, kind in ok:
+            with self.subTest(text[:40]):
+                self.assertEqual(xg.check_draft(text, kind), [])
+
+    def test_file_is_not_executed(self):
+        with tempfile.TemporaryDirectory() as d:
+            marker = pathlib.Path(d) / "pwned"
+            draft = pathlib.Path(d) / "draft.txt"
+            draft.write_text(f"Gates matter $(touch {marker}) and `touch {marker}` too.")
+            out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "check-draft", "--kind", "reply", str(draft)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+            self.assertFalse(marker.exists())
+
+    def test_unset_pronouns_are_flagged(self):
+        page = "She builds verification tools and her notes are public."
+        self.assertTrue(xg.pronoun_problems(page, ""))
+        self.assertEqual(xg.pronoun_problems(page, "she/her"), [])
+        self.assertEqual(xg.check_draft("They ship the gate in public.", "reply", pronouns="unset"), [])
+
+
+class Ideas(unittest.TestCase):
+    def test_score_threshold_and_title(self):
+        self.assertEqual(xg.idea_score(3, 2, 2), 7)
+        self.assertEqual(xg.CHECKIT_THRESHOLD, 7)
+        with self.assertRaises(ValueError):
+            xg.idea_score(4, 0, 0)
+        self.assertEqual(xg.checkit_title("I0007"), "checkit I0007")
+        self.assertTrue(xg.should_dispatch("running", "pending"))
+        self.assertFalse(xg.should_dispatch("running", "task-1"))
+
+    def test_reserve_dedupe_and_transitions(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "ideas.csv"
+            created = xg.idea_add(
+                p, source_url="https://twitter.com/a/status/1?s=20", author="@a",
+                idea="Typed gates", novelty=3, specificity=2, relevance=2, target="stack",
+            )
+            stored = xg.read_csv(p, xg.IDEA_FIELDS)
+            self.assertEqual(stored[0]["source_url"], "https://x.com/a/status/1")
+            other = xg.idea_add(
+                p, source_url="https://twitter.com/a/status/1?s=20", author="@a",
+                idea="A different idea on the same post", novelty=1, specificity=1, relevance=1,
+                target="stack",
+            )
+            self.assertEqual(other["idea_id"], "I0002")
+            self.assertEqual((created["status"], created["run_checkit"], created["dispatch_title"]),
+                             ("running", True, "checkit I0001"))
+            with self.assertRaises(SystemExit):
+                xg.idea_add(
+                    p, source_url="https://x.com/b/status/2", author="b", idea="Typed gates",
+                    novelty=1, specificity=1, relevance=1, target="stack",
+                )
+            recorded = xg.idea_set(p, "I0001", "running", ref="task-1")
+            self.assertEqual(recorded["checkit_ref"], "task-1")
+            with self.assertRaises(SystemExit):
+                xg.idea_set(p, "I0001", "running", ref="task-2")
+            filed = xg.idea_set(p, "I0001", "filed", ref="https://github.com/o/r/pull/1")
+            self.assertEqual(filed["status"], "filed")
+            with self.assertRaises(SystemExit):
+                xg.idea_set(p, "I0001", "dismissed", note="too late")
+
+    def test_dismissal_needs_a_reason_and_keeps_shell_text(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "ideas.csv"
+            idea_file = pathlib.Path(d) / "idea.txt"
+            idea_file.write_text("Score gates by $(whoami) literally\n")
+            cfg = _cfg(pathlib.Path(d))
+            out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "idea-add", "--config", str(cfg),
+                 "--source-url", "https://x.com/a/status/1", "--author", "a",
+                 "--idea-file", str(idea_file), "--novelty", "1", "--specificity", "1",
+                 "--relevance", "1", "--target", "stack"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertFalse((pathlib.Path(d) / "pwned").exists())
+            with self.assertRaises(SystemExit):
+                xg.idea_set(p, "I0001", "dismissed", note="")
+            row = xg.idea_set(p, "I0001", "dismissed", note="already an entity")
+            self.assertEqual(row["idea"], "Score gates by $(whoami) literally")
+
+    def test_ids_skip_gaps(self):
+        self.assertEqual(xg.next_idea_id([{"idea_id": "I0001"}, {"idea_id": "I0007"}]), "I0008")
+
+    def test_below_threshold_stays_queued(self):
+        with tempfile.TemporaryDirectory() as d:
+            created = xg.idea_add(
+                pathlib.Path(d) / "q.csv", source_url="https://x.com/a/status/9", author="a",
+                idea="A small note", novelty=1, specificity=1, relevance=2, target="skills",
+            )
+            self.assertEqual((created["score"], created["status"], created["run_checkit"]), (4, "queued", False))
+
+
+class Outcomes(unittest.TestCase):
+    def test_unknown_never_becomes_no(self):
+        self.assertEqual(xg.outcome_answered("", False, True), "unknown")
+        self.assertEqual(xg.outcome_answered("", False, False), "no")
+        self.assertEqual(xg.outcome_answered("yes", False, True), "yes")
+        self.assertEqual(xg.outcome_answered("unknown", False, False, covered=False), "unknown")
+        self.assertEqual(xg.outcome_answered("no", False, False, covered=False), "no")
+
+    def test_apply_keeps_failed_checks_unknown(self):
+        rows = [{
+            "reply_id": "1", "replied_at": "2099-01-01T00:00:00Z", "author": "ada",
+            "author_id": "200", "author_answered": "", "author_follows": "",
+        }]
+        got = xg.apply_outcomes(rows, {
+            "answered_ids": [],
+            "unchecked_ids": ["1"],
+            "follower_ids": [],
+            "followers_complete": False,
+            "metrics": {"1": {"impressions": 5, "likes": 1}},
+        }, dt.datetime(2099, 1, 2, tzinfo=dt.timezone.utc))
+        self.assertEqual(got[0]["author_answered"], "unknown")
+        self.assertEqual(got[0]["author_follows"], "unknown")
+        self.assertEqual(got[0]["impressions"], "5")
+        # A previous yes is an unfollow only when this follower list is complete.
+        rows[0]["author_follows"] = "yes"
+        partial = xg.apply_outcomes(rows, {
+            "answered_ids": [], "unchecked_ids": [], "follower_ids": [],
+            "followers_complete": False,
+        }, dt.datetime(2099, 1, 2, tzinfo=dt.timezone.utc))
+        self.assertEqual(partial[0]["author_follows"], "unknown")
+        gone = xg.apply_outcomes(rows, {
+            "answered_ids": [], "unchecked_ids": [], "follower_ids": [],
+            "followers_complete": True,
+        }, dt.datetime(2099, 1, 2, tzinfo=dt.timezone.utc))
+        self.assertEqual(gone[0]["author_follows"], "no")
+
+    def test_yes_wins_across_duplicate_rows(self):
+        no = {"reply_id": "1", "replied_at": "t", "author_answered": "no", "author_follows": "no"}
+        yes = {"reply_id": "1", "replied_at": "t", "author_answered": "yes", "author_follows": "yes"}
+        rows, added = xg.merge_new([no, yes], [])
+        self.assertEqual((len(rows), added, rows[0]["author_answered"], rows[0]["author_follows"]), (1, 0, "yes", "yes"))
+
+    def test_merge_fills_gaps_and_sorts(self):
+        old = {"reply_id": "1", "replied_at": "2026-11-29T10:00:00Z", "author_answered": "yes", "parent_replies_at_sync": ""}
+        new = {"reply_id": "1", "replied_at": "2026-11-29T10:00:00Z", "parent_replies_at_sync": "12"}
+        other = {"reply_id": "2", "replied_at": "2026-11-28T10:00:00Z"}
+        rows, added = xg.merge_new([old], [new, other])
+        self.assertEqual(added, 1)
+        self.assertEqual([r["reply_id"] for r in rows], ["2", "1"])
+        self.assertEqual(rows[1]["parent_replies_at_sync"], "12")
+        self.assertEqual(rows[1]["author_answered"], "yes")
+
+
+class Ledger(unittest.TestCase):
+    def test_header_and_width_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "f.csv"
+            p.write_text("reply_id,whatever\n1,2\n")
+            with self.assertRaises(SystemExit):
+                xg.read_csv(p, xg.INTERACTION_FIELDS)
+            q = pathlib.Path(d) / "ideas.csv"
+            q.write_text(",".join(xg.IDEA_FIELDS) + "\nonly,three,cells\n")
+            with self.assertRaises(SystemExit):
+                xg.read_csv(q, xg.IDEA_FIELDS)
+
+    def test_atomic_write_round_trips_lf(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "f.csv"
+            xg.write_csv(p, xg.IDEA_FIELDS, [{"idea_id": "I0001", "idea": 'a, b "c"'}])
+            self.assertNotIn(b"\r", p.read_bytes())
+            self.assertEqual(xg.read_csv(p, xg.IDEA_FIELDS)[0]["idea"], 'a, b "c"')
+
+
+class Classify(unittest.TestCase):
+    def test_missing_parent_is_unresolved_not_dropped(self):
+        posts = [
+            {"id": "1", "text": "hi", "created_at": "t", "lang": "en", "in_reply_to": "p1",
+             "parent": {"id": "p1", "author_id": "200", "author": "ada", "reply_count": 3}},
+            {"id": "2", "text": "self", "in_reply_to": "own", "parent": {"id": "own", "author_id": "100", "author": ME}},
+            {"id": "3", "text": "original"},
+            {"id": "4", "text": "gone", "in_reply_to": "missing", "parent": None},
+        ]
+        rows, unresolved = xg.classify_replies(posts, "100", ME)
+        self.assertEqual([r["reply_id"] for r in rows], ["1"])
+        self.assertEqual(unresolved, ["4"])
+        self.assertEqual(rows[0]["parent_url"], "https://x.com/ada/status/p1")
+
+
+class Pages(unittest.TestCase):
+    def test_full_read_is_due_at_fourteen_days(self):
+        today = dt.date(2026, 12, 14)
+        self.assertTrue(xg.needs_full_read("", today, 14))
+        self.assertTrue(xg.needs_full_read("2026-11-30", today, 14))
+        self.assertFalse(xg.needs_full_read("2026-12-01", today, 14))
+
+    def test_updated_does_not_reset_dossier_read(self):
+        text = '---\nupdated: "2026-12-13"\ndossier_read: "2026-11-30"\n---\n'
+        self.assertEqual(xg.dossier_read(text), "2026-11-30")
+
+    def test_person_page_command_for_any_handle(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            cfg = _cfg(root)
+            page = root / "people" / "ada.md"
+            page.write_text('---\nx_handle: "ada"\ndossier_read: "2000-01-01"\n---\nThey build tools.\n')
+            due = xg.person_page_status(root / "people", "@ada", dt.date.today(), 14)
+            missing = xg.person_page_status(root / "people", "bev", dt.date.today(), 14)
+            self.assertTrue(due["needs_full_read"])
+            self.assertEqual(due["dossier_read"], "2000-01-01")
+            self.assertEqual(missing["page"], "")
+            self.assertTrue(missing["needs_full_read"])
+            self.assertTrue(cfg.exists())
+
+    def test_dormant_at_ninety_days(self):
+        self.assertTrue(xg.is_dormant("2026-08-01T00:00:00Z", dt.date(2026, 11, 30), 90))
+        self.assertFalse(xg.is_dormant("2026-11-01T00:00:00Z", dt.date(2026, 11, 30), 90))
+
+
+class Envelope(unittest.TestCase):
+    def test_one_guard(self):
+        partial = {"data": [{"id": "1"}], "errors": [{"title": "Not Found"}]}
+        with self.assertRaises(xg.IncompleteResponse):
+            xg.judge_envelope(partial)
+        self.assertEqual(xg.judge_envelope(partial, allow_partial=True), partial)
+        with self.assertRaises(xg.IncompleteResponse):
+            xg.judge_envelope({"title": "CreditsDepleted", "status": 402})
+
+
+class Browser(unittest.TestCase):
+    HTML = """
+    <div>
+      <button aria-label="Account menu"><span>@broomva_tech</span></button>
+      <article>
+        <a href="/ada/status/2125032033072103862">time</a>
+        <div lang="en">A public note about gates.</div>
+        <div data-engagement-action="reply"><span>3</span></div>
+        <div data-engagement-action="retweet"><span>1</span></div>
+        <div data-engagement-action="like"><span>4</span></div>
+        <a href="/ada/status/2125032033072103862/analytics">12</a>
+        <div data-href="/bev/status/99">quoted</div>
+      </article>
+      <article><div>composer chrome</div></article>
+    </div>
+    """
+
+    def test_parse_status_text_counts_and_quote(self):
+        got = xg.parse_articles(self.HTML)
+        self.assertEqual(got["articles"], 2)
+        self.assertEqual(got["unparsed"], 1)
+        post = got["parsed"][0]
+        self.assertEqual(post["status_id"], "2125032033072103862")
+        self.assertEqual(post["author"], "ada")
+        self.assertEqual(post["text"], "A public note about gates.")
+        self.assertEqual(post["lang"], "en")
+        self.assertEqual(post["reply_count"], "3")
+        self.assertEqual(post["like_count"], "4")
+        self.assertEqual(post["views"], "12")
+        self.assertIn("/bev/status/99", post["quoted_href"])
+        created = xg.snowflake_datetime(post["status_id"])
+        self.assertEqual(created.date().isoformat(), "2026-11-24")
+
+    def test_rendered_but_unparsed_fails_loud(self):
+        with self.assertRaises(xg.ParseError):
+            xg.parse_articles("<article><div>no status link</div></article>")
+        self.assertEqual(xg.parse_articles("<div>empty search</div>"), {"articles": 0, "parsed": [], "unparsed": 0})
+
+    def test_void_tag_keeps_the_rendered_article(self):
+        html = '<article><a href="/user/status/123">time</a><div lang="en">one<br>two</div></article>'
+        got = xg.parse_articles(html)
+        self.assertEqual(got["articles"], 1)
+        self.assertEqual(got["parsed"][0]["status_id"], "123")
+        self.assertEqual(got["parsed"][0]["text"], "one two")
+        slash = html.replace("<br>", "<br/>")
+        self.assertEqual(xg.parse_articles(slash)["parsed"][0]["text"], "one two")
+        img = '<article><a href="/user/status/7">t</a><div lang="en">see<img src="x"> this</div></article>'
+        self.assertEqual(xg.parse_articles(img)["parsed"][0]["text"], "see this")
+        with self.assertRaises(xg.ParseError):
+            xg.parse_articles('<article><div lang="en">one<br>two</div></article>')
+
+    def test_unclosed_article_is_not_an_empty_search(self):
+        got = xg.parse_articles('<article><a href="/user/status/123">time</a>')
+        self.assertEqual(got["articles"], 1)
+        self.assertEqual(got["parsed"][0]["status_id"], "123")
+        with self.assertRaises(xg.ParseError):
+            xg.parse_articles("<article><div>no status and no close")
+        script = '<script><article><a href="/user/status/123">time</a></article></script>'
+        comment = '<!-- <article><a href="/user/status/123">time</a></article> -->'
+        self.assertEqual(xg.parse_articles(script), {"articles": 0, "parsed": [], "unparsed": 0})
+        self.assertEqual(xg.parse_articles(comment), {"articles": 0, "parsed": [], "unparsed": 0})
+        both = script + '<article><a href="/user/status/7">time</a><div lang="en">kept</div>'
+        got_both = xg.parse_articles(both)
+        self.assertEqual(got_both["articles"], 1)
+        self.assertEqual(got_both["parsed"][0]["status_id"], "7")
+        self.assertEqual(got_both["parsed"][0]["text"], "kept")
+        hidden = '<template><article><a href="/user/status/123">time</a></article></template>'
+        self.assertEqual(xg.parse_articles(hidden), {"articles": 0, "parsed": [], "unparsed": 0})
+        icon = (
+            '<article><a href="/user/status/123">time</a>'
+            '<div lang="en">one<svg><path d="M0"></path></svg> two</div></article>'
+        )
+        self.assertEqual(xg.parse_articles(icon)["parsed"][0]["text"], "one two")
+        foreign = (
+            '<svg><foreignObject><article><a href="/user/status/123">time</a>'
+            '</article></foreignObject></svg>'
+        )
+        got_foreign = xg.parse_articles(foreign)
+        self.assertEqual(got_foreign["articles"], 1)
+        self.assertEqual(got_foreign["parsed"][0]["status_id"], "123")
+        self.assertEqual(xg.parse_articles('<svg><path d="M0"></path></svg>'), {"articles": 0, "parsed": [], "unparsed": 0})
+
+    def test_profile_and_account_menu(self):
+        html = self.HTML + '<a href="/ada/following">f</a><a href="/ada/verified_followers">v</a> Follows you'
+        signals = xg.profile_signals(html)
+        self.assertEqual(signals["signed_in"], ME)
+        self.assertTrue(signals["follows_you"])
+        self.assertTrue(signals["has_following_link"])
+        self.assertTrue(signals["has_verified_followers_link"])
+        self.assertEqual(xg.signed_in_handle("<article>Reply to @expected</article>"), "")
+        page = '<article>Reply to @expected</article><button aria-label="Account menu"><span>@owner</span></button>'
+        self.assertEqual(xg.signed_in_handle(page), "owner")
+        fake = '<article data-aria-label="Account menu">Reply to @expected</article>'
+        self.assertEqual(xg.signed_in_handle(fake), "")
+        comment = '<!-- <button aria-label="Account menu"><span>@expected</span></button> -->'
+        self.assertEqual(xg.signed_in_handle(comment), "")
+        self.assertEqual(
+            xg.signed_in_handle('<article aria-label="Account menu">Reply to @expected</article>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<div aria-label="Account menu"><article>Reply to @expected</article></div>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<script><button aria-label="Account menu"><span>@expected</span></button></script>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<template><button aria-label="Account menu"><span>@expected</span></button></template>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<svg><button aria-label="Account menu"><span>@expected</span></button></svg>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<button aria-label="Account  menu"><span>@owner</span></button>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<div><button aria-label="Account menu"><span>@owner</span></div>'),
+            "",
+        )
+        foreign_menu = (
+            '<svg><foreignObject><button aria-label="Account menu">'
+            '<span>@owner</span></button></foreignObject></svg>'
+        )
+        self.assertEqual(xg.signed_in_handle(foreign_menu), "owner")
+        self.assertEqual(
+            xg.signed_in_handle('<textarea><button aria-label="Account menu"><span>@expected</span></button></textarea>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<button aria-label="Account menu"><span>@expected</span>'),
+            "",
+        )
+        nested = (
+            '<div aria-label="Account menu"><article>Reply to @expected</article></div>'
+            '<button aria-label="Account menu"><span>@owner</span></button>'
+        )
+        self.assertEqual(xg.signed_in_handle(nested), "owner")
+        self.assertEqual(
+            xg.signed_in_handle('<div aria-label="Account menu"><span>@owner</span></div>'),
+            "owner",
+        )
+
+    def test_selectors_live_in_the_browser_reference(self):
+        text = (ROOT / "references" / "browser-operations.md").read_text()
+        for needle in (xg.REPLY_BOX, xg.NEW_POST_BOX, xg.ACCOUNT_MENU, "data-engagement-action", "div[lang]", "data-href"):
+            self.assertIn(needle, text)
+
+
+def _click(signed_in, handle, parent, prior, text, box, **overrides):
+    facts = {
+        "owner_answer": "publish D1",
+        "draft_id": "D1",
+        "draft_ids": ["D1"],
+        "account_verified": True,
+    }
+    facts.update(overrides)
+    return xg.preclick_gate(signed_in, handle, parent, prior, text, box, **facts)
+
+
+class Publish(unittest.TestCase):
+    def test_preclick_refuses_wrong_account_duplicate_and_drift(self):
+        problems = _click("other", ME, "p1", {"p1"}, "exact", "exact")
+        self.assertTrue(any("account" in p for p in problems))
+        self.assertTrue(any("duplicate" in p for p in problems))
+        drift = _click(ME, ME, "p2", set(), "exact", "exact ")
+        self.assertTrue(any("box" in p for p in drift))
+        self.assertEqual(_click(ME, "@" + ME, "p2", set(), "exact", "exact"), [])
+
+    def test_click_needs_exact_approval_and_verified_account(self):
+        menu = '<button aria-label="Account menu"><span>@owner</span></button>'
+        self.assertEqual(xg.signed_in_handle(menu), "owner")
+        unverified = _click("owner", "owner", "p2", set(), "exact", "exact", account_verified=False)
+        self.assertTrue(any("not verified" in p for p in unverified))
+        questioned = _click("owner", "owner", "p2", set(), "exact", "exact", owner_answer="publish D1?")
+        self.assertTrue(any("does not approve" in p for p in questioned))
+        shouted = _click("owner", "owner", "p2", set(), "exact", "exact", owner_answer="publish D1!")
+        self.assertTrue(any("does not approve" in p for p in shouted))
+        other_draft = _click("owner", "owner", "p2", set(), "exact", "exact", draft_id="D2", draft_ids=["D1", "D2"])
+        self.assertTrue(any("does not approve" in p for p in other_draft))
+
+        def boom(*_args, **_kwargs):
+            raise AssertionError("publish path consulted a reader")
+
+        menu_reader = xg.signed_in_handle
+        article_reader = xg.parse_articles
+        xg.signed_in_handle = boom
+        xg.parse_articles = boom
+        try:
+            self.assertEqual(_click("owner", "owner", "p2", set(), "exact", "exact"), [])
+            self.assertTrue(_click("owner", "owner", "p2", set(), "exact", "exact", account_verified=False))
+        finally:
+            xg.signed_in_handle = menu_reader
+            xg.parse_articles = article_reader
+
+    def test_live_post_must_match_author_parent_and_text(self):
+        self.assertEqual(xg.verify_live(ME, "exact", "p2", {"author": ME, "text": "exact", "parent_id": "p2"}), [])
+        bad = xg.verify_live(ME, "exact", "p2", {"author": "other", "text": "nope", "parent_id": "p9"})
+        self.assertEqual(len(bad), 3)
+
+    def test_empty_live_file_does_not_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            expected = pathlib.Path(d) / "expected.json"
+            live = pathlib.Path(d) / "live.json"
+            expected.write_text(json.dumps({"handle": "owner", "signed_in": "owner", "text": "Exact"}))
+            live.write_text("{}")
+            out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+            payload = json.loads(out.stdout)
+            self.assertFalse(payload["ok"])
+            self.assertTrue(payload["problems"])
+            live.write_text(json.dumps({"author": "owner", "text": "Exact", "parent_id": ""}))
+            scraped = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(scraped.returncode, 1, scraped.stdout + scraped.stderr)
+            self.assertIn("not verified", scraped.stdout)
+            expected.write_text(json.dumps({
+                "handle": "owner",
+                "signed_in": "owner",
+                "account_verified": True,
+                "owner_answer": "publish D1",
+                "draft_id": "D1",
+                "draft_ids": ["D1"],
+                "text": "Exact",
+            }))
+            ok = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            expected.write_text(json.dumps({
+                "handle": "owner",
+                "signed_in": "owner",
+                "account_verified": "true",
+                "owner_answer": "publish D1!",
+                "draft_id": "D1",
+                "draft_ids": ["D1"],
+                "text": "Exact",
+            }))
+            marked = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(marked.returncode, 1, marked.stdout + marked.stderr)
+            self.assertIn("not verified", marked.stdout)
+            self.assertIn("does not approve", marked.stdout)
+
+    def test_one_original_a_day(self):
+        self.assertTrue(xg.original_cap_reached(["2026-11-30"], "2026-11-30"))
+        self.assertFalse(xg.original_cap_reached(["2026-11-29"], "2026-11-30"))
+
+
+class Approval(unittest.TestCase):
+    def test_named_drafts_and_only_those(self):
+        self.assertEqual(xg.approved_drafts("D1, D3", ["D1", "D2", "D3"]), ["D1", "D3"])
+        self.assertEqual(xg.approved_drafts("all replies", ["D1", "D2"]), ["D1", "D2"])
+        self.assertIsNone(xg.approved_drafts("ok, but tweak the second", ["D1", "D2"]))
+        self.assertIsNone(xg.approved_drafts("D1 but fix the typo", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("Do not publish D1", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("no publiques D1", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1 is rejected", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1 rechazado", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("cannot publish D1", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1 is disapproved", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1 looks good", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("publish D1?", ["D1", "D3"]))
+        self.assertIsNone(xg.approved_drafts("¿publico D1?", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("publish D1!", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("D1.", ["D1"]))
+        self.assertIsNone(xg.approved_drafts('"D1"', ["D1"]))
+        self.assertIsNone(xg.approved_drafts("publish D1\uff1f", ["D1"]))
+        self.assertEqual(xg.approved_drafts("D1,", ["D1"]), ["D1"])
+        self.assertEqual(xg.approved_drafts("publish D1", ["D1", "D2"]), ["D1"])
+        self.assertEqual(xg.approved_drafts("D1 and D3", ["D1", "D2", "D3"]), ["D1", "D3"])
+        self.assertEqual(xg.approved_drafts("D1 y D3", ["D1", "D2", "D3"]), ["D1", "D3"])
+        self.assertEqual(xg.approved_drafts("publica D1", ["D1"]), ["D1"])
+        self.assertEqual(xg.approved_drafts("publish all", ["D1", "D2"]), ["D1", "D2"])
+
+
+class Erasure(unittest.TestCase):
+    def test_plan_names_every_store_and_deletes_nothing(self):
+        plan = xg.erasure_plan(
+            handle="@ada", slug_name="ada", user_id="200",
+            person_dir="research/entities/person", dossier_dir="research/imported-documents/x-dossiers",
+            interactions="docs/playbooks/x-interactions.csv", ideas="docs/playbooks/x-idea-queue.csv",
+            digests="docs/playbooks/x-digests", domains=["example.com"],
+        )
+        self.assertIn("research/entities/person/ada.md", plan["delete_paths"])
+        self.assertEqual(plan["redact_author_to"]["token"], "[removed]")
+        self.assertIn("crm", plan["never_link"])
+        self.assertIn("@ada", plan["identifiers"])
+        self.assertIn("example.com", plan["identifiers"])
+
+
+class Authors(unittest.TestCase):
+    def test_summary_counts(self):
+        rows = [
+            {"author": "ada", "replied_at": "2026-11-28", "author_answered": "no", "author_follows": "no"},
+            {"author": "ada", "replied_at": "2026-11-29", "author_answered": "yes", "author_follows": "yes"},
+            {"author": "bev", "replied_at": "2026-11-27", "author_answered": "no", "author_follows": "no"},
+        ]
+        s = xg.author_summary(rows)
+        self.assertEqual(s[0]["author"], "ada")
+        self.assertEqual((s[0]["replies"], s[0]["answered"], s[0]["follows"]), (2, 1, "yes"))
+        self.assertEqual(s[1]["follows"], "no")
+        unknown = xg.author_summary([
+            {"author": "cy", "replied_at": "2026-11-27", "author_answered": "unknown", "author_follows": "unknown"},
+            {"author": "cy", "replied_at": "2026-11-28", "author_answered": "no", "author_follows": "no"},
+        ])
+        self.assertEqual(unknown[0]["follows"], "unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()
