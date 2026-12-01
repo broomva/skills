@@ -114,13 +114,14 @@ _VOID_TAGS = frozenset({
     "area", "base", "br", "col", "embed", "hr", "img", "input",
     "link", "meta", "param", "source", "track", "wbr",
 })
-# Descendants of these are not the account menu and not a rendered post.
-# script/style/textarea/title are raw in HTMLParser; template, svg, and math
-# are not, so an unclosed <path> would otherwise swallow the article.
+# Raw text and templates are not elements on the page. SVG and MathML
+# geometry are not HTML either, but foreignObject is HTML embedded in SVG
+# and can render a post or the account menu.
 _RAW_TAGS = frozenset({
     "script", "style", "textarea", "title", "noscript", "xmp", "noembed", "plaintext",
-    "template", "svg", "math",
+    "template",
 })
+_SVG_TAGS = frozenset({"svg", "math"})
 
 
 class IncompleteResponse(RuntimeError):
@@ -341,7 +342,9 @@ def is_dormant(last_reply: str, today: dt.date, days: int = DORMANT_DAYS) -> boo
 
 def _approval_text(answer: str) -> str:
     s = answer.strip().lower().replace(",", " ")
-    s = re.sub(r"[.!;:?\"“”‘’()\[\]{}]+", " ", s)
+    # A question mark is not decoration. Stripping it turned "publish D1?"
+    # into an approval. Periods and exclamation marks still come off.
+    s = re.sub(r"[.!;:\"“”‘’()\[\]{}]+", " ", s)
     return " ".join(s.split())
 
 
@@ -351,10 +354,13 @@ def approved_drafts(answer: str, draft_ids: list[str]) -> list[str] | None:
     A bare naming approves those ids: ``D1``, ``D1 and D3``, ``D1 y D3``,
     ``publish D1``, ``publica D1``, ``approve D1``, ``yes D1``. The exact
     phrases ``all``, ``all replies``, ``all of them``, and ``publish all``
-    approve every id. Any other word approves nothing. A refusal, a hedge,
-    or a comment (``D1 is rejected``, ``cannot publish D1``, ``D1 looks good``)
-    does not authorize the draft it names.
+    approve every id. Any other word approves nothing. A question
+    (``publish D1?``), a refusal, a hedge, or a comment (``D1 is rejected``,
+    ``cannot publish D1``, ``D1 looks good``) does not authorize the draft
+    it names.
     """
+    if any(mark in answer for mark in ("?", "¿", "？")):
+        return None
     s = _approval_text(answer)
     if not s:
         return None
@@ -385,26 +391,73 @@ def _digits(text: str) -> str:
     return m.group(0).replace(",", "") if m else ""
 
 
+class _Region:
+    """Live HTML versus raw text and SVG geometry.
+
+    ``foreignObject`` is HTML inside SVG, so a post there still counts.
+    A ``<path>`` does not, and an unclosed one must not swallow the article.
+    """
+
+    def __init__(self) -> None:
+        self.raw: list[str] = []
+        self.svg: list[str] = []
+        self.foreign: list[str] = []
+
+    def skipping(self) -> bool:
+        if self.raw:
+            return True
+        return bool(self.svg) and not self.foreign
+
+    def start(self, tag: str) -> bool:
+        if self.raw:
+            if tag in _RAW_TAGS:
+                self.raw.append(tag)
+            return True
+        if tag in _RAW_TAGS:
+            self.raw.append(tag)
+            return True
+        if tag == "foreignobject" and self.svg:
+            self.foreign.append(tag)
+            return True
+        if self.svg and not self.foreign:
+            if tag in _SVG_TAGS:
+                self.svg.append(tag)
+            return True
+        if tag in _SVG_TAGS:
+            self.svg.append(tag)
+            return True
+        return False
+
+    def end(self, tag: str) -> bool:
+        if self.raw:
+            if tag == self.raw[-1]:
+                self.raw.pop()
+            return True
+        if self.foreign and tag == "foreignobject":
+            self.foreign.pop()
+            return True
+        if self.svg and not self.foreign:
+            if tag == self.svg[-1]:
+                self.svg.pop()
+            return True
+        return False
+
+
 class _ArticleParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.articles: list[dict] = []
         self._depth = 0
-        self._opaque: list[str] = []
+        self._region = _Region()
         self._art_depth: int | None = None
         self._cur: dict | None = None
         self._cap: dict | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag_l = tag.lower()
-        if self._opaque:
-            if tag_l in _RAW_TAGS:
-                self._opaque.append(tag_l)
-            return
-        if tag_l in _RAW_TAGS:
-            if self._cap is not None:
-                self._cap["buf"].append(" ")
-            self._opaque.append(tag_l)
+        if not self._region.skipping() and tag_l in _RAW_TAGS | _SVG_TAGS and self._cap is not None:
+            self._cap["buf"].append(" ")
+        if self._region.start(tag_l):
             return
         self._depth += 1
         self._on_open(tag, attrs)
@@ -455,9 +508,7 @@ class _ArticleParser(HTMLParser):
             self._cap = {"kind": "lang", "end": self._depth, "buf": []}
 
     def handle_endtag(self, tag: str) -> None:
-        if self._opaque:
-            if tag.lower() == self._opaque[-1]:
-                self._opaque.pop()
+        if self._region.end(tag.lower()):
             return
         if self._cap and self._depth == self._cap["end"] and self._cur is not None:
             text = " ".join("".join(self._cap["buf"]).split())
@@ -477,7 +528,7 @@ class _ArticleParser(HTMLParser):
         self._depth = max(0, self._depth - 1)
 
     def handle_data(self, data: str) -> None:
-        if self._opaque:
+        if self._region.skipping():
             return
         if self._cap is not None:
             self._cap["buf"].append(data)
@@ -511,7 +562,8 @@ def parse_articles(html: str) -> dict:
     status link. A painted timeline that yields zero posts is a broken parser,
     not an empty search. An article that never closes is kept, then judged
     by the same rule. Markup inside script, style, textarea, title, template,
-    svg, math, or a comment is not a rendered post.
+    or a comment is not a rendered post. SVG geometry is not either.
+    HTML inside ``foreignObject`` is.
     """
     parser = _ArticleParser()
     parser.feed(html)
@@ -529,27 +581,25 @@ class _MenuParser(HTMLParser):
     """The account menu is a real element, not a substring or a comment.
 
     An article is a post, so it is never the menu, and neither is an element
-    that contains an article. Tags inside script, style, textarea, title,
-    template, svg, math, or a comment are not the account menu.
+    that contains an article. The label is the exact string ``Account menu``
+    (one space). Only that element's own end tag closes it. Raw text,
+    templates, comments, and SVG geometry are not the menu. HTML inside
+    ``foreignObject`` is.
     """
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self._depth = 0
-        self._opaque: list[str] = []
+        self._region = _Region()
         self._menu_depth: int | None = None
+        self._menu_tag: str | None = None
         self._parts: list[str] = []
         self._spoiled = False
         self.closed = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag_l = tag.lower()
-        if self._opaque:
-            if tag_l in _RAW_TAGS:
-                self._opaque.append(tag_l)
-            return
-        if tag_l in _RAW_TAGS:
-            self._opaque.append(tag_l)
+        if self._region.start(tag_l):
             return
         self._depth += 1
         if self._menu_depth is not None and tag_l == "article":
@@ -557,9 +607,11 @@ class _MenuParser(HTMLParser):
             self._parts = []
         elif self._menu_depth is None and not self.closed and tag_l != "article":
             ad = {k.lower(): (v or "") for k, v in attrs}
-            label = " ".join(ad.get("aria-label", "").split())
-            if label == "Account menu":
+            # Ends may be padded. Internal spaces are the label, so
+            # "Account  menu" is not the account menu.
+            if (ad.get("aria-label") or "").strip() == "Account menu":
                 self._menu_depth = self._depth
+                self._menu_tag = tag_l
                 self._parts = []
                 self._spoiled = False
         if tag_l in _VOID_TAGS:
@@ -572,11 +624,14 @@ class _MenuParser(HTMLParser):
         super().handle_startendtag(tag, attrs)
 
     def handle_endtag(self, tag: str) -> None:
-        if self._opaque:
-            if tag.lower() == self._opaque[-1]:
-                self._opaque.pop()
+        tag_l = tag.lower()
+        if self._region.end(tag_l):
             return
-        if self._menu_depth is not None and self._depth == self._menu_depth:
+        if (
+            self._menu_depth is not None
+            and self._depth == self._menu_depth
+            and tag_l == self._menu_tag
+        ):
             text = "".join(self._parts).strip()
             if text and not self._spoiled:
                 self._parts = [text]
@@ -584,11 +639,12 @@ class _MenuParser(HTMLParser):
             else:
                 self._parts = []
             self._menu_depth = None
+            self._menu_tag = None
             self._spoiled = False
         self._depth = max(0, self._depth - 1)
 
     def handle_data(self, data: str) -> None:
-        if self._opaque or self._menu_depth is None or self._spoiled:
+        if self._region.skipping() or self._menu_depth is None or self._spoiled:
             return
         self._parts.append(data)
 
@@ -597,8 +653,9 @@ def signed_in_handle(fragment: str) -> str:
     """Handle inside the account-menu element.
 
     A handle in the timeline is not the signed-in account. ``data-aria-label``,
-    an article, an HTML comment, and a menu inside script, textarea, template,
-    or svg are not the menu. No menu, or a menu that does not close, means
+    an article, an HTML comment, raw text, a template, and SVG geometry are
+    not the menu. The label is exactly ``Account menu``. A different end tag
+    does not close the menu. No menu, or a menu that does not close, means
     the account is unknown.
     """
     parser = _MenuParser()

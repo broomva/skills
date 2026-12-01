@@ -364,6 +364,14 @@ class Browser(unittest.TestCase):
             '<div lang="en">one<svg><path d="M0"></path></svg> two</div></article>'
         )
         self.assertEqual(xg.parse_articles(icon)["parsed"][0]["text"], "one two")
+        foreign = (
+            '<svg><foreignObject><article><a href="/user/status/123">time</a>'
+            '</article></foreignObject></svg>'
+        )
+        got_foreign = xg.parse_articles(foreign)
+        self.assertEqual(got_foreign["articles"], 1)
+        self.assertEqual(got_foreign["parsed"][0]["status_id"], "123")
+        self.assertEqual(xg.parse_articles('<svg><path d="M0"></path></svg>'), {"articles": 0, "parsed": [], "unparsed": 0})
 
     def test_profile_and_account_menu(self):
         html = self.HTML + '<a href="/ada/following">f</a><a href="/ada/verified_followers">v</a> Follows you'
@@ -399,6 +407,19 @@ class Browser(unittest.TestCase):
             xg.signed_in_handle('<svg><button aria-label="Account menu"><span>@expected</span></button></svg>'),
             "",
         )
+        self.assertEqual(
+            xg.signed_in_handle('<button aria-label="Account  menu"><span>@owner</span></button>'),
+            "",
+        )
+        self.assertEqual(
+            xg.signed_in_handle('<div><button aria-label="Account menu"><span>@owner</span></div>'),
+            "",
+        )
+        foreign_menu = (
+            '<svg><foreignObject><button aria-label="Account menu">'
+            '<span>@owner</span></button></foreignObject></svg>'
+        )
+        self.assertEqual(xg.signed_in_handle(foreign_menu), "owner")
         self.assertEqual(
             xg.signed_in_handle('<textarea><button aria-label="Account menu"><span>@expected</span></button></textarea>'),
             "",
@@ -476,6 +497,8 @@ class Approval(unittest.TestCase):
         self.assertIsNone(xg.approved_drafts("cannot publish D1", ["D1"]))
         self.assertIsNone(xg.approved_drafts("D1 is disapproved", ["D1"]))
         self.assertIsNone(xg.approved_drafts("D1 looks good", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("publish D1?", ["D1", "D3"]))
+        self.assertIsNone(xg.approved_drafts("¿publico D1?", ["D1"]))
         self.assertEqual(xg.approved_drafts("publish D1", ["D1", "D2"]), ["D1"])
         self.assertEqual(xg.approved_drafts("D1 and D3", ["D1", "D2", "D3"]), ["D1", "D3"])
         self.assertEqual(xg.approved_drafts("D1 y D3", ["D1", "D2", "D3"]), ["D1", "D3"])
