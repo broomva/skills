@@ -6,7 +6,7 @@ Do not post from this file. Publishing happens only after the owner approves the
 
 ## Session
 
-Drive the owner's signed-in Chrome through Interceptor. Use a background tab group in its own background window. Infinite scroll only loads in a painted tab, which is why the group has its own window. Confirm the handle in `[aria-label="Account menu"]` before any write. For the worked example that handle is `@broomva_tech`. Stop if it is a different account.
+Drive the owner's signed-in Chrome through Interceptor. Use a background tab group in its own background window. Infinite scroll only loads in a painted tab, which is why the group has its own window. Confirm the handle inside `[aria-label="Account menu"]` before any write. A handle elsewhere on the page is not the signed-in account. No menu means the account is unknown: stop. For the worked example that handle is `@broomva_tech`. Stop if it is a different account.
 
 ## What the 2026 web app actually exposes
 
@@ -37,7 +37,7 @@ Save the page HTML to a file and run:
 python3 -I scripts/x_growth.py parse-html <file>
 ```
 
-If `article` elements are present and none contain a status link, the command exits 1 with `posts rendered but none parsed`. That is a broken read, not an empty search. An empty page with no `article` is an empty result. A page that parses some articles and not others returns `unparsed` so the leftover can be checked; do not treat a non-zero `unparsed` as success if the target post is the one that failed.
+If `article` elements are present and none contain a status link, the command exits 1 with `posts rendered but none parsed`. That is a broken read, not an empty search. An empty page with no `article` is an empty result. Void tags (`br`, `img`) stay inside the article; a rendered post the parser drops is the same broken read. A page that parses some articles and not others returns `unparsed` so the leftover can be checked; do not treat a non-zero `unparsed` as success if the target post is the one that failed.
 
 Created time comes from the snowflake (`snowflake_datetime`), not from a rendered "2h" label.
 
@@ -50,7 +50,7 @@ Created time comes from the snowflake (`snowflake_datetime`), not from a rendere
 5. Click Reply or Post.
 6. Find the live post. Check author, parent, and text.
 
-`verify-publish` encodes steps 1 to 4, and step 6 when a live JSON file is passed. Exit 1 lists every miss. A miss stops the tick; do not click again with a rewritten text.
+`verify-publish` encodes steps 1 to 4, and step 6 when a live JSON file is passed. The live file is checked even when the object is empty: `{}` is a miss, not a pass. Exit 1 lists every miss. A miss stops the tick; do not click again with a rewritten text.
 
 Expected file:
 

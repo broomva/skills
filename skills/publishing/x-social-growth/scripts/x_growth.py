@@ -103,6 +103,16 @@ STATUS_RE = re.compile(
 )
 HANDLE_RE = re.compile(r"@([A-Za-z0-9_]{1,15})")
 AMBIGUOUS_APPROVAL = re.compile(r"\b(tweak|change|edit|fix|almost|maybe|but)\b", re.I)
+# A named draft inside a refusal is not an approval. "Do not publish D1" must
+# approve nothing, including in Spanish ("no publiques D1").
+REFUSAL = re.compile(
+    r"\b(?:do not|don't|dont|never|no|not|nada|refuse|reject|cancel|skip|stop|wait|hold|except|without|nothing)\b",
+    re.I,
+)
+_VOID_TAGS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+})
 
 
 class IncompleteResponse(RuntimeError):
@@ -325,12 +335,14 @@ def approved_drafts(answer: str, draft_ids: list[str]) -> list[str] | None:
     """Ids the owner approved, or None when the answer approves nothing.
 
     'all' and 'all replies' approve every id. A list of draft ids approves
-    those ids. A hedge ('tweak', 'but', 'fix') approves nothing: ask again.
+    those ids. A hedge ('tweak', 'but', 'fix') or a refusal ('do not', 'not',
+    'no') approves nothing: ask again. Naming a draft inside a refusal does
+    not authorize that draft.
     """
     s = " ".join(answer.strip().lower().replace(",", " ").split())
     if not s:
         return None
-    if AMBIGUOUS_APPROVAL.search(s):
+    if AMBIGUOUS_APPROVAL.search(s) or REFUSAL.search(s):
         return None
     if s in {"all", "all replies", "all of them", "publish all"}:
         return list(draft_ids)
@@ -363,6 +375,23 @@ class _ArticleParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self._depth += 1
+        self._on_open(tag, attrs)
+        # HTMLParser does not emit an end tag for <br> or <img>. Leaving the
+        # depth raised makes the article's own end tag miss _art_depth, so a
+        # rendered post is dropped and the fail-loud check never sees it.
+        if tag.lower() in _VOID_TAGS:
+            # A <br> or <img> is a break in the post text, not a missing end tag.
+            if self._cap is not None:
+                self._cap["buf"].append(" ")
+            self.handle_endtag(tag)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in _VOID_TAGS:
+            self.handle_starttag(tag, attrs)
+            return
+        super().handle_startendtag(tag, attrs)
+
+    def _on_open(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         ad = {k.lower(): (v or "") for k, v in attrs}
         if tag == "article" and self._cur is None:
             self._cur = {
@@ -435,10 +464,33 @@ def parse_articles(html: str) -> dict:
 
 
 def signed_in_handle(fragment: str) -> str:
-    """Handle held by the account menu, or a bare @handle string."""
-    m = re.search(r'aria-label="Account menu"(.*)$', fragment, re.S | re.I)
-    blob = m.group(1) if m else fragment
-    found = HANDLE_RE.search(blob)
+    """Handle inside the account-menu element.
+
+    A handle in the timeline is not the signed-in account. No menu, or a menu
+    that does not close, means the account is unknown.
+    """
+    m = re.search(
+        r"<([A-Za-z][\w:-]*)\b[^>]*aria-label=[\"']Account menu[\"'][^>]*>",
+        fragment,
+        re.I,
+    )
+    if not m:
+        return ""
+    tag = m.group(1)
+    rest = fragment[m.end():]
+    depth = 1
+    end_at = None
+    for token in re.finditer(rf"<(/?){re.escape(tag)}\b[^>]*>", rest, re.I):
+        if token.group(1):
+            depth -= 1
+            if depth == 0:
+                end_at = token.start()
+                break
+        else:
+            depth += 1
+    if end_at is None:
+        return ""
+    found = HANDLE_RE.search(rest[:end_at])
     return found.group(1) if found else ""
 
 
@@ -778,9 +830,22 @@ def _cmd_parse(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _load_object(path: str, label: str) -> dict:
+    try:
+        data = json.loads(pathlib.Path(path).read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        sys.exit(f"{label} is not readable JSON ({exc})")
+    if not isinstance(data, dict):
+        sys.exit(f"{label} must be a JSON object")
+    return data
+
+
 def _cmd_verify(args: argparse.Namespace) -> None:
-    expected = json.loads(pathlib.Path(args.expected).read_text())
-    live = json.loads(pathlib.Path(args.live).read_text()) if args.live else {}
+    expected = _load_object(args.expected, "expected file")
+    # A supplied live file is checked even when the object is empty. An empty
+    # object used to be skipped (`if live:`), so `{}` passed with no author,
+    # parent, or text check. Omit the live argument only for the pre-click gate.
+    live = _load_object(args.live, "live file") if args.live else None
     problems = preclick_gate(
         expected.get("signed_in", ""),
         expected["handle"],
@@ -789,7 +854,7 @@ def _cmd_verify(args: argparse.Namespace) -> None:
         expected["text"],
         expected.get("box_text", expected["text"]),
     )
-    if live:
+    if live is not None:
         problems.extend(verify_live(expected["handle"], expected["text"], expected.get("parent_id", ""), live))
     _print({"ok": not problems, "problems": problems})
     sys.exit(1 if problems else 0)

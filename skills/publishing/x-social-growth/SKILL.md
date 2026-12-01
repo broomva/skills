@@ -103,13 +103,13 @@ Ideas below the threshold stay `queued` for the digest.
 
 Deliver the batch verbatim. Number drafts `D1`, `D2`, ... with the target URL, age, size, `Why them:`, and `Draws on:`. Ask which drafts to publish. Do not repeat the batch in the final reply.
 
-An answer that names drafts approves exactly that text. `all` or `all replies` approves every draft as sent. Text the owner writes replaces that draft and is approved as written. Any later edit, including a typo, needs approval again. A hedge (`tweak`, `but`, `fix`) approves nothing: ask again and publish nothing. `approved_drafts` in `scripts/x_growth.py` encodes this.
+An answer that names drafts approves exactly that text. `all` or `all replies` approves every draft as sent. Text the owner writes replaces that draft and is approved as written. Any later edit, including a typo, needs approval again. A hedge (`tweak`, `but`, `fix`) or a refusal (`do not`, `not`, `no`, `nunca`) approves nothing: ask again and publish nothing. Naming a draft inside that sentence does not authorize it. `approved_drafts` in `scripts/x_growth.py` encodes this.
 
 ### 7. Publish and verify
 
 Only after that approval. Follow `references/browser-operations.md`.
 
-Confirm the signed-in handle. Refuse a duplicate parent. Type the approved text from the file. Read the box back; it must equal the approved text. Click. Find the live post and check author, parent, and text (`verify-publish`). Then record the reply (`record-replies`) and close the tab you opened.
+Confirm the signed-in handle from the account menu only. A handle in the timeline is not the account, and a missing menu means the account is unknown. Refuse a duplicate parent. Type the approved text from the file. Read the box back; it must equal the approved text. Click. Find the live post and check author, parent, and text (`verify-publish`). An empty live observation is a failed check. Then record the reply (`record-replies`) and close the tab you opened.
 
 Afternoon: `apply-outcomes` from the observations you actually collected. `unknown` means the check failed and is retried next time. It is not a no. Add one line to the page of anyone who answered.
 

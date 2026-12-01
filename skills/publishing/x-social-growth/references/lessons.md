@@ -24,6 +24,22 @@ A body with both `data` and `errors` is not a success, and an error envelope (40
 
 A draft or an idea that contains `$(...)` or a backtick used to run when the command was built with the text inside quotes. Drafts and ideas are written to files. `check-draft` and `idea-add --idea-file` read the file. The tests include a command substitution that must not execute.
 
+## A refusal does not name an approval
+
+`approved_drafts("Do not publish D1")` approves nothing. The draft id inside a no, a not, or a don't is not an authorization. Ask again.
+
+## The account menu is the only account
+
+A handle in the timeline is not the signed-in account. `signed_in_handle` reads the account-menu element and returns nothing when that element is missing or unclosed.
+
+## An empty live check is a miss
+
+`verify-publish` with a live file of `{}` fails. Skipping the check because the object is empty would accept a post with no author, parent, or text.
+
+## A void tag stays inside the article
+
+`<br>` and `<img>` do not close the article. A rendered post the parser drops is a broken read, the same as posts that render and none of them parse.
+
 ## Both sides, not a slogan
 
 The voice move is to keep the tension. The agent habit is to collapse it into "It's not X, it's Y". The linter rejects that shape in English and in Spanish, including curly apostrophes. A self-reply may carry a link. A reply and an original may not. File names (`CLAUDE.md`, `next.config.js`) are not links.

@@ -329,6 +329,19 @@ class Browser(unittest.TestCase):
             xg.parse_articles("<article><div>no status link</div></article>")
         self.assertEqual(xg.parse_articles("<div>empty search</div>"), {"articles": 0, "parsed": [], "unparsed": 0})
 
+    def test_void_tag_keeps_the_rendered_article(self):
+        html = '<article><a href="/user/status/123">time</a><div lang="en">one<br>two</div></article>'
+        got = xg.parse_articles(html)
+        self.assertEqual(got["articles"], 1)
+        self.assertEqual(got["parsed"][0]["status_id"], "123")
+        self.assertEqual(got["parsed"][0]["text"], "one two")
+        slash = html.replace("<br>", "<br/>")
+        self.assertEqual(xg.parse_articles(slash)["parsed"][0]["text"], "one two")
+        img = '<article><a href="/user/status/7">t</a><div lang="en">see<img src="x"> this</div></article>'
+        self.assertEqual(xg.parse_articles(img)["parsed"][0]["text"], "see this")
+        with self.assertRaises(xg.ParseError):
+            xg.parse_articles('<article><div lang="en">one<br>two</div></article>')
+
     def test_profile_and_account_menu(self):
         html = self.HTML + '<a href="/ada/following">f</a><a href="/ada/verified_followers">v</a> Follows you'
         signals = xg.profile_signals(html)
@@ -336,6 +349,9 @@ class Browser(unittest.TestCase):
         self.assertTrue(signals["follows_you"])
         self.assertTrue(signals["has_following_link"])
         self.assertTrue(signals["has_verified_followers_link"])
+        self.assertEqual(xg.signed_in_handle("<article>Reply to @expected</article>"), "")
+        page = '<article>Reply to @expected</article><button aria-label="Account menu"><span>@owner</span></button>'
+        self.assertEqual(xg.signed_in_handle(page), "owner")
 
     def test_selectors_live_in_the_browser_reference(self):
         text = (ROOT / "references" / "browser-operations.md").read_text()
@@ -357,6 +373,27 @@ class Publish(unittest.TestCase):
         bad = xg.verify_live(ME, "exact", "p2", {"author": "other", "text": "nope", "parent_id": "p9"})
         self.assertEqual(len(bad), 3)
 
+    def test_empty_live_file_does_not_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            expected = pathlib.Path(d) / "expected.json"
+            live = pathlib.Path(d) / "live.json"
+            expected.write_text(json.dumps({"handle": "owner", "signed_in": "owner", "text": "Exact"}))
+            live.write_text("{}")
+            out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+            payload = json.loads(out.stdout)
+            self.assertFalse(payload["ok"])
+            self.assertTrue(payload["problems"])
+            live.write_text(json.dumps({"author": "owner", "text": "Exact", "parent_id": ""}))
+            ok = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
     def test_one_original_a_day(self):
         self.assertTrue(xg.original_cap_reached(["2026-11-30"], "2026-11-30"))
         self.assertFalse(xg.original_cap_reached(["2026-11-29"], "2026-11-30"))
@@ -368,6 +405,9 @@ class Approval(unittest.TestCase):
         self.assertEqual(xg.approved_drafts("all replies", ["D1", "D2"]), ["D1", "D2"])
         self.assertIsNone(xg.approved_drafts("ok, but tweak the second", ["D1", "D2"]))
         self.assertIsNone(xg.approved_drafts("D1 but fix the typo", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("Do not publish D1", ["D1"]))
+        self.assertIsNone(xg.approved_drafts("no publiques D1", ["D1"]))
+        self.assertEqual(xg.approved_drafts("publish D1", ["D1", "D2"]), ["D1"])
 
 
 class Erasure(unittest.TestCase):
