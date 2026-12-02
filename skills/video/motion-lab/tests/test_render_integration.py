@@ -166,6 +166,13 @@ class TestRender:
             assert r.returncode == 0, r.stdout + r.stderr
         assert digests(tmp_path / "seekable") == digests(tmp_path / "direct")
 
+    def test_webgl_under_kinetic_text_is_pure(self, tmp_path):
+        """A Bayer-dither shader reel under letter-by-letter text (year-in-ai's standard style, synthetic
+        data). With GPU rasterization the DOM text came out 1/255 off on frame 30 depending on the frames
+        drawn before it; --webgl now rasterizes the DOM on the CPU."""
+        r = render("webgl_dither_reel.html", tmp_path, "--seconds", "20", "--fps", "3", "--width", "1080", "--height", "1920", "--serve", "--webgl", "--verify")
+        assert r.returncode == 0, (r.returncode, r.stdout[-600:])
+
     def test_usage_error(self, tmp_path):
         r = subprocess.run(["node", str(SKILL / "scripts" / "render.mjs"), "--fps", "0", str(FIX / "good.html")],
                            cwd=NODE_DIR, capture_output=True, text=True)

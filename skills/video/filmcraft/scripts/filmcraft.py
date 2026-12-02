@@ -152,12 +152,12 @@ def _default_skill_roots() -> list[Path]:
     here = Path(__file__).resolve()
     # Skills installed together live together: `<root>/filmcraft/scripts/filmcraft.py`
     # sits beside `<root>/motion-lab`, whichever agent directory the installer chose.
-    installed_root = here.parents[2]
-    if installed_root.name != "video":
-        roots.append(installed_root)
-    for home_skills in (Path.home() / ".agents" / "skills", Path.home() / ".claude" / "skills"):
-        if home_skills not in roots:
-            roots.append(home_skills)
+    # A category-bucketed install (`<root>/video/filmcraft`, `<root>/audio/soundcraft`)
+    # needs the root above the category too; `_search_skill_in_root` looks one level down.
+    for candidate in (here.parents[2], here.parents[3] if len(here.parents) > 3 else None,
+                      Path.home() / ".agents" / "skills", Path.home() / ".claude" / "skills"):
+        if candidate is not None and candidate not in roots:
+            roots.append(candidate)
     if len(here.parents) >= 4 and here.parents[3].name == "skills":
         repo_skills = here.parents[3]
         if repo_skills not in roots:

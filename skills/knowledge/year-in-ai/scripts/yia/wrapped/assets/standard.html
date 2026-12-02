@@ -7,6 +7,10 @@
 @font-face { font-family: "Bric"; src: url(/*FONT:Bricolage*/) format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
 @font-face { font-family: "Mono"; src: url(/*FONT:SpaceMono-700*/) format("woff2"); font-weight: 700; }
 html, body { margin: 0; background: #000; }
+/* Grayscale glyph anti-aliasing: Chromium turns subpixel (LCD) text on or off per
+   layer by its transform history, so a frame drawn after other frames differed by
+   1/255 in a few glyph pixels from the same frame drawn fresh. */
+#stage { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
 #gl { position: absolute; inset: 0; width: 1080px; height: 1920px; image-rendering: pixelated; }
 .card { position: absolute; inset: 0; color: var(--ink); display: none; }
@@ -18,6 +22,7 @@ html, body { margin: 0; background: #000; }
 .md { font-size: 66px; font-stretch: 92%; letter-spacing: -0.025em; line-height: 1; }
 .sm { font-size: 44px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.15; font-stretch: 100%; }
 .ac { color: var(--ac); }
+.lab { position: absolute; font-family: "Mono"; font-weight: 700; font-size: 30px; letter-spacing: 0.04em; text-transform: uppercase; }
 .ch { display: inline-block; white-space: pre; transform-origin: 50% 90%; }
 .w { display: inline-block; white-space: nowrap; }
 .ln { display: block; }
@@ -43,7 +48,7 @@ html, body { margin: 0; background: #000; }
 (async () => {
 const D = JSON.parse(document.getElementById("data").textContent);
 const Q = new URLSearchParams(location.search);
-const SHOT = 4, TAU = Math.PI * 2, GW = 360, GH = 640, WIPE = 0.55;
+const TAU = Math.PI * 2, GW = 360, GH = 640, WIPE = 0.55, ODO_ROLL = 0.6;   // every counter lands in 0.6 s
 
 /* ── pure helpers ── */
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -78,9 +83,10 @@ const DEF = {};
 const card = (id, pal, scene, html) => { DEF[id] = { pal: P[pal], scene, html }; };
 
 card("intro", "violet", 0,
-  `<div class="blk k" style="top:150px">${kt("", "Your " + D.year, -1)}</div>
-   <div class="blk xl" style="top:1180px">${kt("", "Wrapped", 0.2)}</div>
-   <div class="blk sm" style="top:1420px">${kt("", "A year with agents,", 0.6)}${kt("", "told in numbers.", 0.75)}</div>`);
+  `<div class="blk k" style="top:150px">${kt("", "Your " + D.year + " with agents", -1)}</div>
+   <div class="blk l" style="top:300px">${kt("", D.authored_short + " words in.", -0.3)}</div>
+   <div class="blk l ac" style="top:450px">${kt("", mill(D.read_central) + " back.", 0.15)}</div>
+   <div class="blk sm" style="top:1440px">${kt("", "And that was not even", 0.8)}${kt("ac", "the biggest number.", 0.95)}</div>`);
 card("first", "teal", 1,
   `<div class="blk k" style="top:150px">${kt("", "It started on", 0.1)}</div>
    <div class="blk xl ac" style="top:300px">${kt("", D.first_day, 0.25)}</div>
@@ -98,41 +104,44 @@ card("words", "ember", 3,
    <div class="blk ml ac" style="top:1420px">${kt("", "≈ " + D.novels + " novels", 1.3)}</div>`);
 card("read", "ink", 4,
   `<div class="blk k" style="top:150px">${kt("", "And you read", 0.1)}</div>
-   <div class="blk xl ac" style="top:300px">${odo(D.read_central, "m", 0.2)}</div>
-   <div class="blk ml" style="top:520px">${kt("", "words back", 0.4)}</div>
-   <div class="blk l" style="top:1290px">${kt("", `<span class="pill">${D.ratio.toFixed(1)} : 1</span>`, 1.2)}</div>
-   <div class="blk sm" style="top:1450px">${kt("", "read for every word you wrote.", 1.4)}</div>
-   <div class="foot">${kt("", "range " + mill(D.read_low) + " – " + mill(D.read_high) + " · 60–70% of each final reply", 1.8)}</div>`);
+   <div class="blk xl ac" style="top:300px">${kt("", D.ratio.toFixed(1) + "×", 0.1)}</div>
+   <div class="blk ml" style="top:520px">${kt("", "what you wrote", 0.3)}</div>
+   <div class="lab" style="left:150px;top:1240px">${kt("", "you wrote 1×", 1.0)}</div>
+   <div class="lab ac" style="left:600px;top:1240px">${kt("", "you read " + D.ratio.toFixed(1) + "×", 1.1)}</div>
+   <div class="blk sm" style="top:1450px">${kt("", "for the " + fmt(D.authored_words) + " you wrote,", 1.4)}${kt("", "about " + D.novels + " novels' worth.", 1.55)}</div>`);
 card("month", "sky", 5,
   `<div class="blk k" style="top:150px">${kt("", "Your loudest month", 0.1)}</div>
    <div class="blk l" style="top:300px">${kt("", D.peak_month, 0.2)}</div>
-   <div class="blk sm" style="top:450px">${kt("", fmt(D.peak_month_n) + " prompts in " + D.peak_month_days + " days.", 0.6)}</div>`);
+   <div class="blk sm" style="top:450px">${kt("", fmt(D.peak_month_n) + " prompts in " + D.peak_month_days + " days.", 0.6)}</div>
+   <div class="mlabels"></div>`);
 card("hour", "violet", 6,
   `<div class="blk k" style="top:150px">${kt("", "Peak hour", 0.1)}</div>
    <div class="blk xl" style="top:300px">${kt("", hr(D.peak_hour), 0.2)}</div>
+   <div class="clock"></div>
    <div class="blk sm" style="top:1450px">${kt("", D.night_share_pct + "% of your prompts", 1.0)}${kt("", "came after midnight.", 1.1)}</div>`);
 card("days", "forest", 7,
   `<div class="blk k" style="top:150px">${kt("", "You showed up", 0.1)}</div>
    <div class="blk xl" style="top:300px">${kt("", D.active_days + " days", 0.2)}</div>
-   <div class="blk ml ac" style="top:520px">${kt("", D.streak + " in a row.", 0.6)}</div>`);
+   <div class="blk ml ac" style="top:520px">${kt("", D.streak + " in a row.", 0.6)}</div>
+   <div class="foot">${kt("", "one column per week · your " + D.streak + "-day streak in colour", 1.4)}</div>`);
 card("busiest", "pink", 8,
   `<div class="blk k" style="top:150px">${kt("", "Your busiest day", 0.05)}</div>
    <div class="blk xl" style="top:1100px">${kt("", D.busiest_day, 0.15)}</div>
    <div class="blk md" style="top:1330px">${kt("", odo(D.busiest_n, "n", 0.3) + " prompts.", 0.3)}${kt("", "In one day.", 0.6)}</div>`);
 card("harnesses", "ember", 9,
-  `<div class="blk k" style="top:150px">${kt("", "Your top harnesses", 0.1)}</div>
+  `<div class="blk k" style="top:150px">${kt("", "Your top AI tools", 0.1)}</div>
    <div class="blk ml" style="top:280px">${kt("", "Where you", 0.2)}${kt("", "did the work.", 0.3)}</div>
    <div class="rows" data-list="families"></div>`);
 card("kinds", "teal", 9,
   `<div class="blk k" style="top:150px">${kt("", "What you worked on", 0.1)}</div>
    <div class="blk ml" style="top:280px">${kt("", "Your year,", 0.2)}${kt("", "by kind of work.", 0.3)}</div>
    <div class="rows" data-list="kinds"></div>
-   <div class="foot">${kt("", "share of sessions · reflection through " + D.reflect_through, 1.8)}</div>`);
+`);
 card("topics", "teal", 9,
   `<div class="blk k" style="top:150px">${kt("", "Your top topics", 0.1)}</div>
    <div class="blk ml" style="top:280px">${kt("", "The threads", 0.2)}${kt("", "you kept pulling.", 0.3)}</div>
    <div class="rows" data-list="topics"></div>
-   <div class="foot">${kt("", "reflection through " + D.reflect_through, 1.8)}</div>`);
+`);
 card("scale", "ink", 10,
   `<div class="blk k" style="top:150px">${kt("", "Behind the scenes", 0.1)}</div>
    <div class="blk l" style="top:300px">${odo(D.tool_calls || 0, "n", 0.2)}</div>
@@ -140,33 +149,34 @@ card("scale", "ink", 10,
    <div class="blk l ac" style="top:600px">${odo(D.subagents || 0, "n", 0.7)}</div>
    <div class="blk md" style="top:750px">${kt("", "subagents sent out", 0.9)}</div>
    <div class="blk sm" style="top:1350px">${kt("", "Across " + fmt(D.sessions || 0) + " sessions you steered.", 1.3)}</div>
-   <div class="foot">${kt("", "reflection through " + D.reflect_through, 1.8)}</div>`);
+`);
 card("agents", "forest", 11,
   `<div class="blk k" style="top:150px">${kt("", "Plot twist", 0.1)}</div>
-   <div class="blk ml" style="top:280px">${kt("", "Agents answered", 0.2)}${kt("", "other agents", 0.3)}</div>
-   <div class="blk xl ac" style="top:480px">${odo(D.agents_replies, "n", 0.45)}</div>
-   <div class="blk ml" style="top:690px">${kt("", "times.", 0.7)}</div>
-   <div class="blk sm" style="top:1420px">${kt("", mill(D.agents_words) + " words", 1.1)}${kt("", "you never had to read.", 1.2)}</div>`);
+   <div class="blk xl ac" style="top:280px">${kt("", mill(D.agents_words), -1)}</div>
+   <div class="blk ml" style="top:500px">${kt("", "words between agents,", -0.4)}${kt("", "none of them for you.", 0.1)}</div>
+   <div class="blk sm" style="top:1420px">${kt("", "Agents answered other agents", 0.6)}${kt("", fmt(D.agents_replies) + " times.", 0.7)}</div>`);
 card("shipped", "lime", 12,
   `<div class="blk k" style="top:150px">${kt("", "What came of it", 0.1)}</div>
    <div class="blk xl" style="top:300px">${odo(D.merged_prs || 0, "n", 0.2)}</div>
    <div class="blk ml" style="top:520px">${kt("", "merged PRs", 0.45)}</div>
    <div class="blk sm" style="top:1420px">${kt("", fmt(D.shipped || 0) + " sessions ended", 0.9)}${kt("", "with something shipped.", 1.0)}</div>
-   <div class="foot">${kt("", "reflection through " + D.reflect_through, 1.8)}</div>`);
+`);
 card("type", "violet", 13,
   `<div class="blk k" style="top:150px">${kt("", "Your agent type", 0.1)}</div>
    <div class="blk l" style="top:300px">${kt("", "The", 0.25)}${kt("ac", D.agent_type.name.replace(/^The /, ""), 0.35)}</div>
    <div class="blk sm" style="top:600px">${kt("", D.agent_type.line, 0.7)}${kt("", "Only " + (D.corrected_pct || 0) + "% of sessions needed a correction.", 0.85)}</div>
    <div class="rows" data-list="steering"></div>
-   <div class="foot">${kt("", "from your top steering style · reflection through " + D.reflect_through, 1.8)}</div>`);
+`);
 card("outro", "ink", 14,
   `<div class="blk k" style="top:130px">${kt("", "Your " + D.year + " Wrapped", 0.05)}</div>
    <div class="tiles"></div>
-   <div class="blk l" style="top:1180px">${kt("", "See you", 1.5)}${kt("ac", "in " + (D.year + 1) + ".", 1.6)}</div>
-   <div class="foot">${kt("", "Ledger through " + D.last_day + (D.reflect_through ? " · reflection through " + D.reflect_through : ""), 2.0)}${kt("", fmt(D.ledger_rows) + " ledger rows · computed on this machine", 2.1)}</div>`);
+   <div class="blk l" style="top:1070px">${kt("", "See you in " + (D.year + 1) + ".", 0.6)}</div>
+   <div class="blk sm ac" style="top:1330px">${kt("", "Make yours:", 0.9)}${kt("", "github.com/broomva/skills", 1.0)}</div>
+   <div class="foot">${kt("", "Computed on your machine · nothing uploaded", 1.3)}</div>`);
 
-const C = D.plan.map((id) => ({ id, ...DEF[id] }));
-const N = C.length, TOTAL = N * SHOT;
+const C = D.plan.map((id, k) => ({ id, dur: D.seconds[k], ...DEF[id] }));
+const N = C.length, START = C.map((_, k) => D.seconds.slice(0, k).reduce((a, b) => a + b, 0));
+const TOTAL = START[N - 1] + C[N - 1].dur;
 
 /* ── DOM: built once; every frame only sets transforms and text ── */
 const stage = document.getElementById("stage");
@@ -195,14 +205,15 @@ const CARDS = C.map((c) => {
   });
   const th = el.querySelector(".tiles");
   if (th) {
-    const tiles = [["Prompts", fmt(D.prompts)], ["Words read", mill(D.read_central)], ["Days", String(D.active_days)],
+    const tiles = [["Prompts", fmt(D.prompts)], ["Words read", mill(D.read_central)],
+      D.agents_replies > 0 ? ["Agent to agent", mill(D.agents_words)] : ["Days", String(D.active_days)],
       ["Streak", D.streak + "d"]].concat(D.reflect_through
       ? [["Merged PRs", fmt(D.merged_prs)], D.agent_type.name ? ["Agent type", D.agent_type.name.replace(/^The /, "")] : ["Sessions", fmt(D.sessions)]]
       : [["Words written", fmt(D.authored_words)], ["Peak hour", hr(D.peak_hour)]]);
     const cols = ["#d4ff3a", "#ff4fa3", "#33d4ff", "#ff9f2e", "#6a3bff", "#fff3e2"];
     tiles.forEach(([k, v], j) => {
       const d = document.createElement("div");
-      d.className = "tile"; d.style.left = 164 + (j % 2) * 350 + "px"; d.style.top = 300 + Math.floor(j / 2) * 270 + "px";
+      d.className = "tile"; d.style.left = 164 + (j % 2) * 350 + "px"; d.style.top = 260 + Math.floor(j / 2) * 260 + "px";
       d.style.background = cols[j]; d.style.color = j === 4 ? "#fff3e2" : "#160c2e"; d.dataset.d = 0.25 + j * 0.12;
       d.append(textEl("div", "tk", k), textEl("div", "tv", v));
       th.appendChild(d);
@@ -241,9 +252,24 @@ const CARDS = C.map((c) => {
         o.appendChild(col); cols.push(col);
       } else o.appendChild(textEl("span", "sep", ch));
     });
-    return { o, n, f, d: +o.dataset.d, cols, digits: final.replace(/\D/g, "").length };
+    return { o, n, f, d: +o.dataset.d * (c.dur / 4), roll: ODO_ROLL, cols, digits: final.replace(/\D/g, "").length };
   });
-  const pops = [...el.querySelectorAll(".row, .tile")].map((e) => [e, +e.dataset.d]);
+  // labels a chart needs, placed where the shader draws it
+  const ml = el.querySelector(".mlabels");
+  if (ml) { const bw = 0.36 / Math.max(1, D.months.length);
+    const short = bw / 0.5625 * 1080 < 72;   // under ~72 px a 3-letter label runs into its neighbour
+    D.months.forEach(([m], k) => { const lab = textEl("div", "lab", short ? m[0] : m); lab.style.left = ((0.08 + (k + 0.5) * bw) / 0.5625 * 1080 - 30) + "px";
+      lab.style.top = "1560px"; lab.style.width = "60px"; lab.style.textAlign = "center"; lab.dataset.d = 0.5 + k * 0.05; ml.appendChild(lab); }); }
+  const ck = el.querySelector(".clock");
+  if (ck) [["12 AM", 540, 560], ["6 AM", 800, 945], ["12 PM", 540, 1330], ["6 PM", 276, 945]].forEach(([txt, x, y]) => {
+    const lab = textEl("div", "lab", txt); lab.style.left = (x - 70) + "px"; lab.style.top = y + "px"; lab.style.width = "140px";
+    lab.style.textAlign = "center"; lab.dataset.d = 0.4; ck.appendChild(lab); });
+  // a 2 s card plays its entrances at double speed
+  const k4 = c.dur / 4;
+  el.querySelectorAll("[data-d]").forEach((e) => { e.dataset.d = (+e.dataset.d * k4).toFixed(3); });
+  // Rounded tiles never animate: any motion on them (fade, scale or rise) left
+  // their anti-aliased corners rasterized by frame history, an impure frame.
+  const pops = [...el.querySelectorAll(".row, .lab")].map((e) => [e, +e.dataset.d]);
   return { ...c, el, chars, odos, pops };
 });
 
@@ -252,7 +278,7 @@ const gl = document.getElementById("gl").getContext("webgl", { preserveDrawingBu
 const VS = "attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }";
 const FS = `
 precision highp float;
-uniform vec2 uRes; uniform float uT, uLt, uBeat, uScene, uPrevScene, uWipe;
+uniform vec2 uRes; uniform float uT, uLt, uBeat, uScene, uPrevScene, uWipe, uPrevDur;
 uniform vec3 uPal[4]; uniform vec3 uPrevPal[4];
 uniform float uMonths[12]; uniform float uNM; uniform float uHours[24]; uniform float uPeakH;
 uniform float uBars[5]; uniform float uNB; uniform float uRatio; uniform float uAmount; uniform vec3 uImpact;
@@ -274,10 +300,10 @@ vec2 scene(float id, vec2 q, float lt, float t){
   float acc = 0.0;
   float grow = 1.0 - pow(1.0 - clamp(lt / 1.4, 0.0, 1.0), 4.0);
   if (id < 0.5) {                                   // intro: a dithered sun with rays
-    vec2 p = q - vec2(0.28, 0.62); float r = length(p), a = atan(p.y, p.x);
-    float rays = smoothstep(0.55, 1.0, sin(a * 14.0 + t * 0.8)) * smoothstep(0.42, 0.12, r);
-    base = max(base, smoothstep(0.26 * grow + 0.02 * uBeat, 0.0, r) * 1.1 + rays * 0.8);
-    acc = ring(r, 0.2 * grow + 0.03 * sin(t * 2.0), 0.012) + ring(r, 0.27 * grow, 0.006);
+    vec2 p = q - vec2(0.28, 0.45); float r = length(p), a = atan(p.y, p.x);
+    float rays = smoothstep(0.55, 1.0, sin(a * 14.0 + t * 0.8)) * smoothstep(0.24, 0.08, r);
+    base = max(base, smoothstep(0.16 * grow + 0.015 * uBeat, 0.0, r) * 1.1 + rays * 0.8);
+    acc = ring(r, 0.13 * grow + 0.02 * sin(t * 2.0), 0.01) + ring(r, 0.17 * grow, 0.005);
   } else if (id < 1.5) {                            // first day: a horizon and a rising disc
     float y0 = 0.6 + 0.02 * sin(q.x * 18.0 + t * 2.0);
     float sun = smoothstep(0.13, 0.0, length(q - vec2(0.28, mix(0.4, 0.6, grow))));
@@ -304,7 +330,7 @@ vec2 scene(float id, vec2 q, float lt, float t){
     base = base * 0.45 + band * (thin * 0.9 + river * (0.5 + 0.5 * flow));
     acc = band * river * step(0.62, flow);
   } else if (id < 5.5) {                            // month: bars from the data, a wave runs through them
-    float bw = 0.405 / uNM; float k = floor((q.x - 0.08) / bw);
+    float bw = 0.36 / uNM; float k = floor((q.x - 0.08) / bw);
     float v = 0.0; for (int m = 0; m < 12; m++) if (float(m) == k) v = uMonths[m];
     float inb = step(0.0, k) * step(k, uNM - 1.0) * step(0.12, fract((q.x - 0.08) / bw)) * step(fract((q.x - 0.08) / bw), 0.88);
     float h = v * 0.48 * clamp((lt - 0.4 - k * 0.07) / 0.7, 0.0, 1.0);
@@ -315,8 +341,8 @@ vec2 scene(float id, vec2 q, float lt, float t){
     vec2 p = q - vec2(0.28, 0.5); float r = length(p), a = atan(p.x, p.y); if (a < 0.0) a += 6.2831853;
     float hpos = a / 6.2831853 * 24.0, k = floor(hpos + 0.5); float v = 0.0;
     for (int hh = 0; hh < 24; hh++) if (float(hh) == mod(k, 24.0)) v = uHours[hh];
-    float spoke = step(abs(hpos - k), 0.28) * step(0.06, r) * step(r, 0.06 + 0.15 * v * grow);
-    float sweep = smoothstep(0.25, 0.0, mod(hpos - t * 3.0, 24.0)) * step(r, 0.22);
+    float spoke = step(abs(hpos - k), 0.28) * step(0.05, r) * step(r, 0.05 + 0.12 * v * grow);
+    float sweep = smoothstep(0.25, 0.0, mod(hpos - t * 3.0, 24.0)) * step(r, 0.18);
     base = base * 0.4 + spoke + sweep * 0.35;
     acc = spoke * (step(mod(k, 24.0), 3.5) + step(abs(mod(k, 24.0) - uPeakH), 0.5));
   } else if (id < 7.5) {                            // days: the calendar from a data texture, swept in
@@ -353,18 +379,22 @@ vec2 scene(float id, vec2 q, float lt, float t){
       vec2 pp = mix(a1, a2, mod(fk, 2.0) < 0.5 ? ph : 1.0 - ph) + vec2(0.0, 0.07 * sin(ph * 3.14159) * (mod(fk, 2.0) < 0.5 ? 1.0 : -1.0));
       s += smoothstep(0.008, 0.0, length(q - pp)); }
     base = base * 0.45 + smoothstep(0.05 + 0.01 * uBeat, 0.0, length(q - a1)) + smoothstep(0.05 + 0.01 * uBeat, 0.0, length(q - a2));
-    acc = min(s, 1.0);
+    // the drop: shockwaves from between the two cores, on the beat, kept clear of the text
+    float rr = length(q - vec2(0.28, 0.42)), keep = smoothstep(0.17, 0.12, rr);
+    base += (smoothstep(0.012, 0.0, abs(rr - mod(lt * 0.3, 0.16))) + smoothstep(0.012, 0.0, abs(rr - mod(lt * 0.3 + 0.08, 0.16)))) * keep * 0.9;
+    base += 0.35 * uBeat * keep;
+    acc = min(s, 1.0) + step(0.6, uBeat) * keep * step(0.7, fbm(q * 25.0 + t));
   } else if (id < 12.5) {                           // shipped: streams converge into a ring
     vec2 p = q - vec2(0.28, 0.44); float r = length(p), a = atan(p.y, p.x);
     float streams = smoothstep(0.6, 1.0, sin(a * 24.0)) * smoothstep(0.08, 0.3, r) * step(fract(r * 6.0 + t * 0.8), 0.5 + 0.5 * grow);
     base = base * 0.45 + streams * 0.7 + ring(r, 0.08, 0.008 + 0.004 * uBeat);
     acc = ring(r, 0.08, 0.006) * grow;
   } else if (id < 13.5) {                           // type: a kaleidoscope of the steering mix
-    vec2 p = q - vec2(0.28, 0.42); float r = length(p), a = abs(mod(atan(p.y, p.x) + t * 0.2, 1.0472) - 0.5236);
+    vec2 p = q - vec2(0.28, 0.2); float r = length(p), a = abs(mod(atan(p.y, p.x) + t * 0.2, 1.0472) - 0.5236);
     vec2 k = r * vec2(cos(a), sin(a)); float f = fbm(k * 9.0 + t * 0.3);
-    float hollow = smoothstep(0.1, 0.2, r);          // keep the rows readable over the core
-    base = base * 0.3 + smoothstep(0.32, 0.0, r) * f * 1.2 * hollow;
-    acc = step(0.62, f) * smoothstep(0.3, 0.14, r) * hollow;
+    // below the rows, small enough to stay clear of them
+    base = base * 0.3 + smoothstep(0.12, 0.0, r) * f * 1.3;
+    acc = step(0.6, f) * smoothstep(0.11, 0.05, r);
   } else {                                          // outro: a slow tunnel behind the tiles
     vec2 p = q - vec2(0.28, 0.5); float r = length(p) + 1e-3, a = atan(p.y, p.x);
     float tun = fbm(vec2(a * 2.0, 0.12 / r + t * 0.5));
@@ -391,7 +421,7 @@ void main(){
   vec3 col = shade(scene(uScene, q, uLt, uT), uPal, th);
   if (uWipe < 1.0) {                                // dithered dissolve from the previous card
     float m = fbm(q * 5.0 + 3.0) * 0.7 + th * 0.3;
-    if (m > uWipe) col = shade(scene(uPrevScene, q, uLt + 4.0, uT), uPrevPal, th);
+    if (m > uWipe) col = shade(scene(uPrevScene, q, uLt + uPrevDur, uT), uPrevPal, th);
   }
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -418,7 +448,7 @@ gl.uniform1f(U.uPeakH, D.peak_hour);
 const weeks = Math.ceil(D.calendar.length / 7), cmax = Math.max(...D.calendar, 1);
 const tex = new Uint8Array(weeks * 7 * 4);
 D.calendar.forEach((v, j) => { const x = Math.floor(j / 7), y = j % 7, o = (y * weeks + x) * 4;
-  tex[o] = v > 0 ? Math.round(255 * (0.3 + 0.7 * Math.sqrt(v / cmax))) : 0; tex[o + 1] = v >= cmax * 0.85 ? 255 : 0; tex[o + 3] = 255; });
+  tex[o] = v > 0 ? Math.round(255 * (0.3 + 0.7 * Math.sqrt(v / cmax))) : 0; tex[o + 1] = j >= D.streak_cells[0] && j <= D.streak_cells[1] ? 255 : 0; tex[o + 3] = 255; });
 gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, weeks, 7, 0, gl.RGBA, gl.UNSIGNED_BYTE, tex);
 [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((p) => gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST));
@@ -445,7 +475,7 @@ CARDS.forEach((c) => { c.el.style.display = "block";
 function paintDom(c, lt, show, last) {
   c.el.style.display = show ? "block" : "none";
   if (!show) return;
-  const x = last ? 0 : out4(pr(lt, SHOT - 0.22, 0.22));   // exit inside the card's own last beat
+  const x = last ? 0 : out4(pr(lt, c.dur - 0.22, 0.22));   // exit inside the card's own last beat
   for (const s of c.chars) {
     const p = pr(lt, +s.dataset.d, 0.5), e = outBack(p);
     s.style.transform = p >= 1 && x === 0 ? "none"
@@ -453,7 +483,7 @@ function paintDom(c, lt, show, last) {
     s.style.opacity = (clamp(p * 3, 0, 1) * (1 - x)).toFixed(3);
   }
   for (const o of c.odos) {
-    const v = o.n * out4(pr(lt, o.d, 1.4)), shown = o.f === "m" ? mill(v) : fmt(v);
+    const v = o.n * out4(pr(lt, o.d, o.roll)), shown = o.f === "m" ? mill(v) : fmt(v);
     const digits = shown.replace(/\D/g, "").padStart(o.digits, "0").slice(-o.digits);
     // each column rolls to its digit; the last one rolls continuously with the value
     // A mechanical odometer: the lowest wheel turns with the value; a higher wheel
@@ -470,14 +500,17 @@ function paintDom(c, lt, show, last) {
     o.o.style.opacity = clamp(pr(lt, o.d - 0.2, 0.3) * 2, 0, 1).toFixed(3);
   }
   for (const [e, d] of c.pops) {
-    const p = outBack(pr(lt, d, 0.6)); e.style.opacity = clamp(p * 1.5, 0, 1).toFixed(3);
-    e.style.transform = lt >= d + 0.6 ? "none" : `translateX(${((1 - clamp(p, 0, 1.2)) * -140).toFixed(1)}px) skewX(${((1 - clamp(p, 0, 1)) * -12).toFixed(2)}deg)`;
+    const p = outBack(pr(lt, d, 0.6)), done = lt >= d + 0.6;
+    e.style.opacity = clamp(p * 1.5, 0, 1).toFixed(3);
+    e.style.transform = done ? "none" : `translateY(${((1 - clamp(p, 0, 1.2)) * 50).toFixed(1)}px)`;
   }
 }
 
 window.renderAt = function (t) {
   t = clamp(t, 0, TOTAL - 1e-6);
-  const i = Math.floor(t / SHOT), lt = t - i * SHOT, c = CARDS[i], prev = CARDS[Math.max(0, i - 1)];
+  let i = 0; while (i < N - 1 && t >= START[i + 1]) i++;
+  const lt = t - START[i], c = CARDS[i], prev = CARDS[Math.max(0, i - 1)];
+  document.body.dataset.card = c.id;   // which card is on screen, for tests and tools
   const wipe = i === 0 ? 1 : clamp(lt / WIPE, 0, 1);
   // Text cuts on the beat while the field dissolves. Keeping the old card's text
   // on screen across the cut made the compositor paint it differently by call
@@ -486,7 +519,7 @@ window.renderAt = function (t) {
   paintDom(c, lt, true, i === N - 1);
   // shader state
   gl.uniform1f(U.uT, t); gl.uniform1f(U.uLt, lt); gl.uniform1f(U.uBeat, beat(t));
-  gl.uniform1f(U.uScene, c.scene); gl.uniform1f(U.uPrevScene, prev.scene); gl.uniform1f(U.uWipe, wipe);
+  gl.uniform1f(U.uScene, c.scene); gl.uniform1f(U.uPrevScene, prev.scene); gl.uniform1f(U.uWipe, wipe); gl.uniform1f(U.uPrevDur, prev.dur);
   gl.uniform3fv(U.uPal, palU(c.pal)); gl.uniform3fv(U.uPrevPal, palU(prev.pal));
   gl.uniform1f(U.uAmount, AMOUNT[c.id] || 0.5);
   gl.uniform1f(U.uRatio, RATIO[c.id] || 1);
@@ -495,7 +528,7 @@ window.renderAt = function (t) {
   gl.uniform1f(U.uNB, bars.length);
   // the most recent counter to land strikes the field
   let imp = [0, 0, -1];
-  for (const o of c.odos) { const age = lt - (o.d + 1.4); if (age >= 0) imp = [o.at[0], o.at[1], age]; }
+  for (const o of c.odos) { const age = lt - (o.d + o.roll); if (age >= 0) imp = [o.at[0], o.at[1], age]; }
   gl.uniform3f(U.uImpact, imp[0], imp[1], imp[2]);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   gl.finish();

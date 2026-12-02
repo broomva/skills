@@ -21,8 +21,10 @@ the shipped look instead: `wrapped --style standard`.
 
 ## 2. The cards and the clock
 
-One card per stat, {{SECONDS}} s in all, 4 s per card at 120 BPM (two bars).
-The score drops at {{DROP}} s, on the busiest-day card: make that the loudest
+One card per stat, {{SECONDS}} s in all, at 120 BPM. Each card has its own
+length, in whole bars (one bar is 2 s), listed below and in `data.json`
+(`plan`, `seconds`): keep them, because `score.wav` is cut to them. The score
+drops at {{DROP}} s, on the `{{DROP_CARD}}` card: make that the loudest
 picture too.
 
 {{PLAN}}
@@ -42,7 +44,8 @@ payload does not hold.
   `window.__ready = true` once fonts and shaders are loaded.
 - Fonts and textures inline or local; no network requests.
 - Set every label from the data with `textContent`, never `innerHTML`.
-- Text inside the safe zone (x 143–938, y 277–1643); nothing in the bottom
+- Text inside the safe zone (x 143–938, y 277–1643), except a card's kicker
+  and headline, which may sit in the title band (y 121–436); nothing in the bottom
   277 px, and nothing right of x 872 below y 922 (the feed's action rail).
   No text smaller than 30 px.
 - Lint it: `python3 <skills>/motion-lab/scripts/motion_lint.py index.html`.
