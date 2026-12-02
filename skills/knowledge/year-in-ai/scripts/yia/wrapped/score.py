@@ -1,6 +1,7 @@
 """A synthesized 120 BPM score cut to the card plan. Every sound is synthesized; no samples.
 
-One card is 4 s, two bars. The map, with ``drop`` the busiest-day card's start:
+Cards are whole bars (one bar is 2 s). The map, with ``drop`` the start of the drop
+card (``drop_card``: agents answering agents, else the busiest day):
 
   0-4              intro: pad and hats, a riser into the first cut
   4 .. drop-4      groove: four-on-the-floor, claps, offbeat bass, chord stabs
@@ -154,7 +155,7 @@ def write_score(out: Path, seconds: float, drop: float, seed: int = 2026) -> Pat
 
     g0, g1 = int((drop - 0.5) * SR), int(drop * SR)
     mix[g0:g1] *= np.linspace(1, 0, g1 - g0)[:, None] ** 3
-    a, b = int((drop + 6) * SR), int(drop_end * SR)
+    a, b = int((drop + 2) * SR), int(drop_end * SR)  # ease from the second bar, so the loudest second is the drop's
     if b > a:
         mix[a:b] *= np.linspace(1.0, 0.84, b - a)[:, None]
     mix = np.tanh(mix * 1.1) / np.tanh(1.1)

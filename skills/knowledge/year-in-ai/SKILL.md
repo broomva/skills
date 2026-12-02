@@ -41,7 +41,7 @@ computed in December from the stores alone. The skill therefore has:
 
 ## Commands
 
-Run from `scripts/` with Python 3.9 or later. No third-party packages.
+Run from `scripts/` with Python 3.9 or later. No third-party packages, except numpy for the `wrapped` score.
 
 ```bash
 # First run: read everything still on disk.
@@ -59,8 +59,10 @@ python3 year_in_ai.py run --year 2026 --outdir ./year-in-ai-out
 
 ## The Wrapped reel
 
-A 9:16 story film of the year: one card per stat, 4 s each, cut to a
-synthesized 120 BPM score whose drop lands on the busiest day. It holds
+A 9:16 story film of the year: one card per stat, 4 s for a number or a
+chart and 2 s for the busiest-day punch, cut to a synthesized 120 BPM score
+that drops on the plot twist (agents answering agents; the busiest day when
+there were none). It holds
 aggregates only, never message text. Two styles:
 
 - **Your own (the default).** `wrapped` writes `data.json`, `score.wav` and
@@ -79,19 +81,22 @@ aggregates only, never message text. Two styles:
 ```bash
 npx skills add broomva/skills --skill year-in-ai --skill filmcraft --skill motion-lab --skill soundcraft
 cd <skills>/year-in-ai/scripts
+python3 -m pip install --user numpy        # the score's one dependency (or prefix with `uv run --with numpy`)
 python3 year_in_ai.py harvest --backfill
 python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped                    # data, score, brief.md
 python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped --page ~/wrapped/index.html --render
 python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped --style standard --render --install-playwright
 ```
 
-- **Cards.** The ledger gives up to twelve: first day, prompts, words
-  written and read, loudest month, peak hour, calendar, busiest day,
-  harnesses, agents answering agents, a summary. A card the data cannot
-  carry is left out (no agent-to-agent replies, one harness, no hours). If
-  `reflect` has run, its `data.json` adds kinds of work, tool calls and
-  subagents, merged PRs, and an agent type named after the top steering
-  style (a label, not a measurement). `--no-reflect` leaves them out.
+- **Cards.** The ledger gives up to ten: a cold open (words in, words
+  back), prompts, words read for words written, loudest month, peak hour,
+  the calendar with the longest streak, busiest day, agents answering
+  agents, AI tools, and an end card with the call to action. A card the data
+  cannot carry is left out (no agent-to-agent replies, one tool, no hours).
+  If `reflect` has run, its `data.json` adds tool calls and subagents,
+  merged PRs, and an agent type named after the top steering style (a label,
+  not a measurement). `--no-reflect` leaves them out. `data.json` carries the
+  plan and each card's `seconds`; `brief.md` lists both.
 - **What can reach the reel.** Counts, dates, harness names and the reflect
   step's fixed vocabularies (kinds, steering). Topic names are free text a
   model wrote, so they stay off unless you pass `--show-topics`;
@@ -101,9 +106,11 @@ python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped --style standard --
 - **Output.** `data.json`, `score.wav`, and `brief.md` (own style) or
   `index.html` (a page). With `--render`: `wrapped.mp4` and `verify.json`,
   the `filmcraft verify` receipt. With `--render`, exit 0 means every gate ran
-  and passed. Exit 2 is a missing tool or page (the message names it), 3 an
-  empty year.
-- **Needs.** numpy for the score; node, ffmpeg and the three sibling skills
+  and passed. Exit 2 is a missing tool, page or unusable input (the message
+  names it), 3 an empty year. A failing render or gate passes its own code
+  through: motion-lab's (3 an impure frame, 5 a page error) or filmcraft
+  verify's (1 a failed gate); `render.log` and `verify.json` say which.
+- **Needs.** numpy for the score (without it, `wrapped` writes `data.json` and the brief, then exits 2 naming the install); node, ffmpeg and the three sibling skills
   for `--render`. `--install-playwright` adds Playwright to `--outdir` and
   its headless Chromium to Playwright's own browser cache (bun, else npm).
 

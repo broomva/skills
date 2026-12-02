@@ -5,11 +5,13 @@ Three steps, each its own function so they can be tested apart:
 1. ``build_payload``: the attention fold (and, if present, the reflect step's
    ``data.json``) become an aggregates-only payload plus a card plan. No message
    text, quote, file path or repository name is ever read into it.
-2. ``write_page``: the payload is inlined into ``assets/template.html`` with the
+2. ``write_page``: the payload is inlined into ``assets/standard.html`` (or a page
+   the person's agent built from ``assets/brief.md``) with the
    fonts, giving one self-contained page that obeys the motion-lab render
    contract (``window.renderAt(t)``, pure in ``t``).
 3. ``score.write_score``: a synthesized 120 BPM soundtrack cut to the plan, so
-   the drop lands on the busiest-day card.
+   the drop lands on ``drop_card(plan)``: agents answering agents, or the
+   busiest day when there were none.
 
 ``render`` then runs the motion-lab renderer, mastering, muxing and
 ``filmcraft verify``, the delivery gate.
@@ -19,13 +21,14 @@ from __future__ import annotations
 
 import base64
 import calendar
+import math
 import datetime as dt
 import json
 from pathlib import Path
 from typing import Iterable, List, Optional
 
 ASSETS = Path(__file__).resolve().parent / "assets"
-SHOT_SECONDS = 4
+SHOT_SECONDS = 4  # the default card length
 FONTS = ("Bricolage", "SpaceMono-700")
 MONTH = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September",
          "October", "November", "December"]
@@ -43,7 +46,12 @@ AGENT_TYPE = {
     "exploratory": ("The Explorer", "You went looking before you built."),
     "corrective": ("The Editor", "You steered closely and corrected often."),
 }
-CORE = ["intro", "first", "prompts", "words", "read", "month", "hour", "days", "harnesses"]
+# Seconds per card, whole bars at 120 BPM (one bar is 2 s): a single number lands in
+# one bar, a card with a chart or a list holds two. The retention review of the
+# first cut found a fixed 4 s metronome turned the reel into a slideshow.
+CARD_SECONDS = {"busiest": 2, "outro": 6}
+# Round 2 of the review: a chart cut at 2 s showed half-grown bars (November
+# looked shorter than March), and a 2 s end card hid its call to action.
 # Fixed vocabularies from the digest schema (reflect/digest.py). Only these
 # labels reach the reel by default: a topic name is free text a model wrote,
 # so it can carry a client or a phrase from a prompt, and is opt-in.
@@ -55,26 +63,71 @@ class NoDataError(ValueError):
     """The window holds no prompts a person wrote: there is no year to wrap."""
 
 
+def _short(n: int) -> str:
+    return f"{n / 1e6:.2f}M" if n >= 1e6 else f"{round(n / 1e3)}K" if n >= 1e4 else f"{n:,}"
+
+
 def _day(iso: str) -> str:
     d = dt.date.fromisoformat(iso)
     return f"{MON[d.month]} {d.day}"
 
 
+def _number(v: object) -> bool:
+    """A finite JSON number. Python's json reads NaN and Infinity, which the page's JSON.parse rejects."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def check_reflect(reflect: object) -> None:
+    """Raise ValueError unless this is the reflect step's data.json shape (the fields the reel reads)."""
+    if not isinstance(reflect, dict):
+        raise ValueError("expected a JSON object")
+    totals, outcomes = reflect.get("totals"), reflect.get("outcomes")
+    need = {"totals": (totals, ("episodes", "tool_calls", "subagents", "episodes_with_corrections_pct")),
+            "outcomes": (outcomes, ("merged_prs_linked",))}
+    for name, (obj, keys) in need.items():
+        if not isinstance(obj, dict):
+            raise ValueError(f"missing `{name}`")
+        missing = [k for k in keys if not _number(obj.get(k))]
+        if missing:
+            raise ValueError(f"`{name}` lacks numeric {', '.join(missing)}")
+    # every row the payload reads, with the numeric field it reads from that row
+    for name, field in (("steering", "pct"), ("kinds", "pct"), ("topics", "count"), ("outcome_status", "count")):
+        rows = reflect.get(name, [])
+        if not isinstance(rows, list) or not all(
+                isinstance(r, dict) and isinstance(r.get("name"), str) and _number(r.get(field)) for r in rows):
+            raise ValueError(f"`{name}` must be a list of rows with a `name` and a numeric `{field}`")
+
+
 def plan_cards(has_reflect: bool, has_agents: bool = True, harnesses: int = 2, has_hours: bool = True,
                show_topics: bool = False, has_steering: bool = True) -> List[str]:
-    """Card ids in order. The busiest day sits in the middle, where the score drops.
+    """Card ids in order: the thesis first, the person's year, then the agents' year.
 
-    A card the data cannot carry is left out rather than shown empty: no
-    agent-to-agent replies drops "agents"; a single harness drops the ranking.
+    The score drops on the plot twist (agents answering agents), or on the
+    busiest day when there were none. A card the data cannot carry is left out
+    rather than shown empty: no agent-to-agent replies, one harness, no hours.
     """
-    core = [c for c in CORE if (c != "harnesses" or harnesses >= 2) and (c != "hour" or has_hours)]
-    reflect_core = ["topics" if show_topics else "kinds", "scale"]
-    tail = ["shipped"] + (["type"] if has_steering else [])
-    body = core + (reflect_core if has_reflect else []) + (["agents"] if has_agents else []) \
-        + (tail if has_reflect else [])
-    total = len(body) + 2  # busiest + outro
-    body.insert(total // 2, "busiest")
-    return body + ["outro"]
+    ranking = ["harnesses"] if harnesses >= 2 else []
+    plan = ["intro", "prompts", "read"] + (ranking if has_reflect else [])  # "read" carries words written too
+    plan += ["month"] + (["hour"] if has_hours else []) + ["days", "busiest"]
+    plan += ["agents"] if has_agents else []
+    if has_reflect:
+        plan += (["topics"] if show_topics else []) + ["scale", "shipped"] + (["type"] if has_steering else [])
+    else:
+        plan += ranking  # without the reflection's cards, the ranking follows the drop so it lands mid-film
+    return plan + ["outro"]
+
+
+def card_seconds(plan: List[str]) -> List[int]:
+    return [CARD_SECONDS.get(c, SHOT_SECONDS) for c in plan]
+
+
+def drop_card(plan: List[str]) -> str:
+    return "agents" if "agents" in plan else "busiest"
+
+
+def drop_seconds(plan: List[str]) -> int:
+    """When the score drops: the start of the drop card, always on a bar line."""
+    return sum(card_seconds(plan)[: plan.index(drop_card(plan))])
 
 
 def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
@@ -100,6 +153,20 @@ def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
         cal.append(-1 if d < first else by_day.get(d.isoformat(), 0))
         d += dt.timedelta(days=1)
     busy = act["busiest_days"][0]
+    # the longest run of consecutive active days, as calendar cell indices
+    run, best, prev = [], [], None
+    for k, v in enumerate(cal):
+        if v > 0 and (prev is None or k == prev + 1) and run:
+            run.append(k)
+        elif v > 0:
+            run = [k]
+        else:
+            run = []
+        if v > 0:
+            prev = k
+        if len(run) > len(best):
+            best = list(run)
+    streak_cells = [best[0], best[-1]] if best else [-1, -1]
     out = {
         "year": year,
         "plan": plan_cards(reflect is not None, summary["agents_own"]["replies"] > 0, len(families),
@@ -124,13 +191,16 @@ def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
         "peak_hour": max(range(24), key=lambda h: hours[h]),
         "by_hour": hours,
         "night_share_pct": round(100 * sum(hours[0:4]) / max(sum(hours), 1)),
-        "months": [[MON[int(m[5:])], n] for m, n in sorted(months.items())],
+        # every month from January to the last active one, so a quiet month shows as empty
+        "months": [[MON[k], months.get(f"{year}-{k:02d}", 0)] for k in range(1, int(act["last_day"][5:7]) + 1)],
         "peak_month": MONTH[int(peak_m[0][5:])],
         "peak_month_n": peak_m[1],
         "peak_month_days": calendar.monthrange(year, int(peak_m[0][5:]))[1],
         "families": sorted(([k, v] for k, v in families.items()), key=lambda kv: -kv[1])[:5],
         "calendar": cal,
+        "streak_cells": streak_cells,
         "ledger_rows": summary.get("ledger_rows", 0),
+        "authored_short": _short(written["authored_words"]),
         "reflect_through": None,
         "topics": [], "steering": [], "kinds": [],
         "agent_type": {"name": "", "line": ""},
@@ -155,11 +225,13 @@ def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
             "shipped": status.get("shipped", {}).get("count", 0),
             "agent_type": {"name": name, "line": line},
         })
+    out["seconds"] = card_seconds(out["plan"])
+    out["drop"] = drop_card(out["plan"])
     return out
 
 
 def duration(payload: dict) -> int:
-    return len(payload["plan"]) * SHOT_SECONDS
+    return sum(payload["seconds"])
 
 
 STYLES = {"standard": "standard.html"}
@@ -185,7 +257,9 @@ def write_page(payload: dict, out: Path, style: str = "standard", page_src: Opti
 def write_brief(payload: dict, out: Path, seconds: int, drop: float) -> Path:
     """The contract an agent follows to build the reel in the user's own style."""
     text = (ASSETS / "brief.md").read_text(encoding="utf-8")
-    plan = "\n".join(f"{k + 1:>2}. `{cid}`  {k * SHOT_SECONDS}-{(k + 1) * SHOT_SECONDS} s" for k, cid in enumerate(payload["plan"]))
-    text = text.replace("{{PLAN}}", plan).replace("{{SECONDS}}", str(seconds)).replace("{{DROP}}", f"{drop:g}")
+    starts = [sum(payload["seconds"][:k]) for k in range(len(payload["plan"]) + 1)]
+    plan = "\n".join(f"{k + 1:>2}. `{cid}`  {starts[k]}-{starts[k + 1]} s" for k, cid in enumerate(payload["plan"]))
+    text = (text.replace("{{PLAN}}", plan).replace("{{SECONDS}}", str(seconds)).replace("{{DROP}}", f"{drop:g}")
+            .replace("{{DROP_CARD}}", drop_card(payload["plan"])))
     out.write_text(text, encoding="utf-8")
     return out
