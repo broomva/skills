@@ -8,7 +8,7 @@ description: >
   (2) creating app icons for iOS/Android, (3) generating Open Graph and Twitter Card
   images, (4) producing social media profile/banner images, (5) ensuring brand
   consistency across platforms.
-version: 1.0.0
+version: 1.0.1
 category: design
 latent_only: true
 tags:
@@ -52,9 +52,10 @@ Visual identity asset generation and management for BroomVA projects.
 ### Generating a full icon set
 
 **When asked to generate an icon set from a source image**, read the source
-SVG/PNG (it must be at least 512x512 so nothing is upscaled) and produce a complete
-set of favicons, app icons, and a PWA/OG template, writing them under the output
-directory (default `icons/`).
+SVG/PNG. Prefer vector artwork or a raster source that covers the largest
+requested export without upscaling. For example, use at least 1024×1024 for a
+1024×1024 app icon. Compose share cards separately from the icon artwork.
+Write the requested exports under the output directory (default `icons/`).
 
 Target output structure:
 ```
@@ -65,6 +66,7 @@ icons/
 ├── apple-touch-icon.png # 180x180
 ├── icon-192.png         # PWA manifest
 ├── icon-512.png         # PWA manifest
+├── maskable-icon.png    # opaque background with a protected central mark
 ├── android/
 │   ├── mipmap-mdpi/     # 48x48
 │   ├── mipmap-hdpi/     # 72x72
@@ -84,8 +86,9 @@ using the BroomVA brand template (optionally with a subtitle).
 Specifications:
 - Dimensions: 1200x630 pixels
 - Format: PNG (with JPEG fallback for smaller size)
-- Brand elements: Logo, gradient background, typography from DESIGN.md
-- Dynamic text: Title (max 60 chars), optional subtitle
+- Use the brand mark, color, and type roles from the project’s DESIGN.md.
+- Check the title at feed-preview size and adjust its line breaks or copy.
+  Allow for platform crops and preserve the mark and message.
 
 ### Auditing a project for brand assets
 
@@ -96,8 +99,10 @@ inconsistent brand assets and report against this checklist:
 - [ ] PWA icons in manifest (192, 512)
 - [ ] OG image referenced in meta tags
 - [ ] Twitter card image present
-- [ ] Icons use consistent brand colors
-- [ ] No pixelated/upscaled icons (source must be >= target size)
+- [ ] The mark is recognizable at native 16px and 32px sizes
+- [ ] Manifest paths resolve, and declared sizes match the exported files
+- [ ] The maskable mark fits the safe zone under representative masks
+- [ ] Brand colors hold on the supported backgrounds and raster exports are sharp
 
 ### Generating social media images
 
@@ -124,17 +129,23 @@ the right dimensions for the target platform:
 | apple-touch-icon.png | 180x180 | iOS home screen |
 | icon-192.png | 192x192 | Android Chrome / PWA |
 | icon-512.png | 512x512 | PWA splash screen |
-| maskable-icon.png | 512x512 | Android adaptive (safe area: 80%) |
+| maskable-icon.png | 512x512 | PWA icon for platform masks |
+
+Keep the mark inside the centrally positioned safe-zone circle with a
+radius of 40% of the shorter edge. Use opaque artwork outside that circle
+and preview common masks. See the [Web App Manifest specification](https://www.w3.org/TR/appmanifest/#icon-masks).
 
 ### HTML Integration
 
 ```html
-<link rel="icon" href="/favicon.ico" sizes="48x48">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0a0a12">
 ```
+
+Set these URLs to the paths where the assets are actually served. Keep
+optional icon links only when their files exist.
 
 ### manifest.webmanifest
 

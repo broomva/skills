@@ -10,6 +10,10 @@ Versioning is per-skill within the `broomva/skills` monorepo; releases are tagge
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-02
+
+- Clarify source size, maskable icon geometry, and small-size visual checks.
+
 ## [1.0.0] — 2026-06-09
 
 Initial documented release.
