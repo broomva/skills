@@ -104,11 +104,10 @@ card("words", "ember", 3,
    <div class="blk ml ac" style="top:1420px">${kt("", "≈ " + D.novels + " novels", 1.3)}</div>`);
 card("read", "ink", 4,
   `<div class="blk k" style="top:150px">${kt("", "And you read", 0.1)}</div>
-   <div class="blk xl ac" style="top:300px">${odo(D.read_central, "m", 0.2)}</div>
-   <div class="blk ml" style="top:520px">${kt("", "words back", 0.4)}</div>
+   <div class="blk xl ac" style="top:300px">${kt("", D.ratio.toFixed(1) + "×", 0.1)}</div>
+   <div class="blk ml" style="top:520px">${kt("", "what you wrote", 0.3)}</div>
    <div class="lab" style="left:150px;top:1240px">${kt("", "you wrote 1×", 1.0)}</div>
    <div class="lab ac" style="left:600px;top:1240px">${kt("", "you read " + D.ratio.toFixed(1) + "×", 1.1)}</div>
-   <div class="blk l" style="top:1290px">${kt("", `<span class="pill">${D.ratio.toFixed(1)} : 1</span>`, 1.2)}</div>
    <div class="blk sm" style="top:1450px">${kt("", "for the " + fmt(D.authored_words) + " you wrote,", 1.4)}${kt("", "about " + D.novels + " novels' worth.", 1.55)}</div>`);
 card("month", "sky", 5,
   `<div class="blk k" style="top:150px">${kt("", "Your loudest month", 0.1)}</div>
@@ -153,10 +152,9 @@ card("scale", "ink", 10,
 `);
 card("agents", "forest", 11,
   `<div class="blk k" style="top:150px">${kt("", "Plot twist", 0.1)}</div>
-   <div class="blk ml" style="top:280px">${kt("", "Agents answered", 0.2)}${kt("", "other agents", 0.3)}</div>
-   <div class="blk xl ac" style="top:480px">${odo(D.agents_replies, "n", 0.0)}</div>
-   <div class="blk ml" style="top:690px">${kt("", "times.", 0.7)}</div>
-   <div class="blk sm" style="top:1420px">${kt("", mill(D.agents_words) + " words", 1.1)}${kt("", "you never had to read.", 1.2)}</div>`);
+   <div class="blk xl ac" style="top:280px">${kt("", mill(D.agents_words), -1)}</div>
+   <div class="blk ml" style="top:500px">${kt("", "words between agents,", -0.4)}${kt("", "none of them for you.", 0.1)}</div>
+   <div class="blk sm" style="top:1420px">${kt("", "Agents answered other agents", 0.6)}${kt("", fmt(D.agents_replies) + " times.", 0.7)}</div>`);
 card("shipped", "lime", 12,
   `<div class="blk k" style="top:150px">${kt("", "What came of it", 0.1)}</div>
    <div class="blk xl" style="top:300px">${odo(D.merged_prs || 0, "n", 0.2)}</div>
@@ -174,7 +172,7 @@ card("outro", "ink", 14,
    <div class="tiles"></div>
    <div class="blk l" style="top:1070px">${kt("", "See you in " + (D.year + 1) + ".", 0.6)}</div>
    <div class="blk sm ac" style="top:1330px">${kt("", "Make yours:", 0.9)}${kt("", "github.com/broomva/skills", 1.0)}</div>
-   <div class="foot">${kt("", "Prompts through " + D.last_day + (D.reflect_through ? " · sessions through " + D.reflect_through : "") + " · computed locally", 1.3)}</div>`);
+   <div class="foot">${kt("", "Computed on your machine · nothing uploaded", 1.3)}</div>`);
 
 const C = D.plan.map((id, k) => ({ id, dur: D.seconds[k], ...DEF[id] }));
 const N = C.length, START = C.map((_, k) => D.seconds.slice(0, k).reduce((a, b) => a + b, 0));
