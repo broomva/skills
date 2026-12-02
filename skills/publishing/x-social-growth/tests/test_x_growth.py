@@ -867,11 +867,11 @@ class OriginalPiece(unittest.TestCase):
             (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and repo: https://github.com/broomva/b")
             self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
             (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and the demo at example.com/demo")
-            self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
+            self.assertTrue(any("bare host" in p for p in xg.check_original(d)))
             (d / "self-reply.txt").write_text("The full guide is on the site.")
             self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
             (d / "self-reply.txt").write_text("The full guide: https://.")
-            self.assertTrue(any("not a valid link" in p for p in xg.check_original(d)))
+            self.assertTrue(any("not a full https:// link" in p for p in xg.check_original(d)))
 
     def test_verify_publish_gates_an_original_on_its_piece(self):
         with tempfile.TemporaryDirectory() as t:
@@ -907,10 +907,6 @@ class OriginalPiece(unittest.TestCase):
             d = self._piece(pathlib.Path(t), media=[{"path": "media/1.png", "alt": "The chart shows the fix in pull request #1545"}])
             self.assertTrue(any("alt text:" in p for p in xg.check_original(d)))
 
-    def test_bare_hosts_count_as_links(self):
-        self.assertEqual(xg.count_links("https://example.org/guide and example.com/demo"), 2)
-        self.assertEqual(xg.count_links("The guide: https://broomva.tech/guides/prune-rules"), 1)
-
     def test_bad_strings_are_problems(self):
         for media in ([{"path": "media/\x00.png", "alt": "x"}], [{"path": "media/1.png", "alt": "\ud800"}]):
             with self.subTest(media=media), tempfile.TemporaryDirectory() as t:
@@ -923,16 +919,25 @@ class OriginalPiece(unittest.TestCase):
                     self.assertEqual(out.stderr, "")
                     self.assertFalse(json.loads(out.stdout)["ok"])
 
-    def test_same_host_links_count_by_path(self):
-        self.assertEqual(xg.count_links("broomva.tech/guide and broomva.tech/demo"), 2)
-        self.assertEqual(xg.count_links("broomva.tech/guide, then broomva.tech/guide again"), 1)
-        self.assertEqual(xg.count_links("broomva.tech/Guide and broomva.tech/guide"), 2)
-        self.assertEqual(xg.count_links("https://broomva.tech/Guide and https://broomva.tech/guide"), 2)
-        self.assertEqual(xg.count_links("https://Broomva.TECH/guide and https://broomva.tech/guide"), 1)
-        self.assertEqual(xg.count_links("https://broomva.tech?Id=A and https://broomva.tech?Id=a"), 2)
-        self.assertEqual(xg.count_links("https://broomva.tech#Guide and https://broomva.tech#guide"), 2)
-        self.assertEqual(xg.count_links("broomva.tech?Id=A and broomva.tech?Id=a"), 2)
-        self.assertEqual(xg.count_links("broomva.tech/g#A and broomva.tech/g#B"), 2)
+    def test_self_reply_has_exactly_one_full_https_link(self):
+        ok = ("The guide: https://broomva.tech/guides/prune-rules",
+              'The guide: "https://broomva.tech/guides/prune-rules"',
+              "The guide is here: https://broomva.tech/guides/prune-rules!",
+              "Repo: https://github.com/broomva/skills (see the README).")
+        for text in ok:
+            with self.subTest(text=text):
+                self.assertEqual(xg.self_reply_link_problems(text), [])
+        bad = ("The guide: https://.",
+               "The guide: http://broomva.tech/guide",
+               "The guide: a-.com/foo",
+               "The guide: broomva.tech:8080/a and broomva.tech:8080/b",
+               "Write to user@broomva.tech for the guide.",
+               "Guide: https://broomva.tech/a and demo: https://broomva.tech/b",
+               "Guide: https://broomva.tech/a and the demo at example.com/demo",
+               "The full guide is on the site.")
+        for text in bad:
+            with self.subTest(text=text):
+                self.assertTrue(xg.self_reply_link_problems(text))
 
     def test_unicode_digits_are_not_a_parent(self):
         with tempfile.TemporaryDirectory() as t:
@@ -973,7 +978,7 @@ class OriginalPiece(unittest.TestCase):
 
     def test_own_projects_must_be_a_list_of_strings(self):
         self.assertEqual(xg.own_projects_value(["arcan"]), ("arcan",))
-        for bad in ("arcan", True, [True], [""]):
+        for bad in ("arcan", True, [True], [""], ["  "], ["arc\x00an"], ["\ud800"]):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 xg.own_projects_value(bad)
 

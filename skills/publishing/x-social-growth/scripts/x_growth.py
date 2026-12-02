@@ -330,33 +330,25 @@ def _inside(root: pathlib.Path, name: object) -> pathlib.Path | None:
     return path if root.resolve() in path.parents else None
 
 
-_BARE_LINK_RE = re.compile(r"\b(?:[a-z0-9-]+\.)+([a-z]{2,24})\b(?![a-z0-9-])(?:[/?#][^\s]*)?", re.I)
-_URL_HOST_RE = re.compile(r"(?:https?://|www\.)(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#]|$)", re.I)
+# The self-reply rule is deliberately small (subtracted after three review
+# rounds found edge cases in bare-link parsing): exactly one full https:// link
+# with a real host, and no bare host anywhere else in the self-reply.
+_HTTPS_LINK_RE = re.compile(
+    r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#]\S*)?", re.I)
+_LINK_TRAIL = ".,;:!?)]}>\"'"
 
 
-def malformed_links(text: str) -> list[str]:
-    """URLs whose host is not a real dotted host (https://., https:///x)."""
-    return [m.group(0) for m in URL_IN_TEXT.finditer(text) if not _URL_HOST_RE.match(m.group(0).rstrip(".,;:)"))]
-
-
-def _link_key(link: str) -> str:
-    """Hosts compare case-insensitively; paths and queries keep their case."""
-    link = link.rstrip(".,;:)")
-    scheme, sep, rest = link.partition("://")
-    if not sep:
-        scheme, rest = "", link
-    cut = min((i for i in (rest.find(c) for c in "/?#") if i >= 0), default=len(rest))
-    host, tail = rest[:cut], rest[cut:]
-    return f"{scheme.lower()}{sep}{host.lower()}{tail}"
-
-
-def count_links(text: str) -> int:
-    """Each distinct URL, www. link or bare host-and-path once."""
-    found = {_link_key(m.group(0)) for m in URL_IN_TEXT.finditer(text)}
+def self_reply_link_problems(text: str) -> list[str]:
+    """Exactly one full https:// link with a real host; no other URL or bare host."""
+    links = [m.group(0).rstrip(_LINK_TRAIL) for m in URL_IN_TEXT.finditer(text)]
+    problems = [f"{_show(u)} is not a full https:// link with a real host"
+                for u in links if not _HTTPS_LINK_RE.fullmatch(u)]
     rest = URL_IN_TEXT.sub(" ", text)
-    found |= {_link_key(m.group(0)) for m in _BARE_LINK_RE.finditer(rest)
-              if m.group(1).lower() not in FILE_EXTENSIONS}
-    return len(found)
+    if any(m.group(1).lower() not in FILE_EXTENSIONS for m in HOST_RE.finditer(rest)):
+        problems.append("write the link as a full https:// URL; a bare host (or an email address) is not allowed here")
+    if len(links) != 1:
+        problems.append("exactly one link: the full guide, the demo page or the repo")
+    return problems
 
 
 def own_projects_value(value: object) -> tuple[str, ...]:
@@ -406,27 +398,27 @@ def _media_problems(root: pathlib.Path, media: object, own_projects: tuple[str, 
             problems.append(f"{where}: name a file inside the piece folder")
             continue
         if path in seen:
-            problems.append(f"{where}: {m['path']} is attached twice")
+            problems.append(f"{where}: {_show(m['path'])} is attached twice")
             continue
         seen.add(path)
         ext = path.suffix.lower().lstrip(".")
         if ext not in MEDIA_LIMITS:
-            problems.append(f"{where}: {path.name} is not png, jpg, webp, gif, mp4 or mov")
+            problems.append(f"{where}: {_show(path.name)} is not png, jpg, webp, gif, mp4 or mov")
             continue
         try:
             size = path.stat().st_size if path.is_file() else 0
         except OSError:
             size = 0
         if size == 0:
-            problems.append(f"{where}: {m['path']} is missing, unreadable or empty")
+            problems.append(f"{where}: {_show(m['path'])} is missing, unreadable or empty")
             continue
         if size > MEDIA_LIMITS[ext]:
-            problems.append(f"{where}: {path.name} is over the limit for .{ext}")
+            problems.append(f"{where}: {_show(path.name)} is over the limit for .{ext}")
         try:
             if not _media_kind(path, ext):
-                problems.append(f"{where}: {path.name} does not start with a .{ext} signature")
+                problems.append(f"{where}: {_show(path.name)} does not start with a .{ext} signature")
         except OSError as e:
-            problems.append(f"{where}: {m['path']} cannot be read ({e.__class__.__name__})")
+            problems.append(f"{where}: {_show(m['path'])} cannot be read ({e.__class__.__name__})")
             continue
         alt = m.get("alt")
         if alt is not None and not _clean_str(alt):
@@ -516,10 +508,7 @@ def check_original(piece_dir: pathlib.Path, own_projects: tuple[str, ...] = (), 
         if reply is not None:
             problems += [f"self_reply: {p}" for p in check_draft(reply, "self-reply")]
             problems += [f"self_reply: {p}" for p in pr_problems(reply, own_projects)]
-            for bad in malformed_links(reply):
-                problems.append(f"self_reply: {_show(bad)} is not a valid link")
-            if count_links(reply) != 1:
-                problems.append("self_reply: exactly one link (the full guide, the demo page or the repo)")
+            problems += [f"self_reply: {p}" for p in self_reply_link_problems(reply)]
     problems += _media_problems(piece_dir, spec.get("media"), own_projects)
     if ready:
         review = spec.get("review")
