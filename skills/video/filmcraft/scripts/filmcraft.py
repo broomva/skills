@@ -149,9 +149,15 @@ def _default_skill_roots() -> list[Path]:
     env_root = os.environ.get("FILMCRAFT_SKILLS_ROOT")
     if env_root:
         roots.append(Path(env_root).expanduser())
-    home_skills = Path.home() / ".agents" / "skills"
-    roots.append(home_skills)
     here = Path(__file__).resolve()
+    # Skills installed together live together: `<root>/filmcraft/scripts/filmcraft.py`
+    # sits beside `<root>/motion-lab`, whichever agent directory the installer chose.
+    installed_root = here.parents[2]
+    if installed_root.name != "video":
+        roots.append(installed_root)
+    for home_skills in (Path.home() / ".agents" / "skills", Path.home() / ".claude" / "skills"):
+        if home_skills not in roots:
+            roots.append(home_skills)
     if len(here.parents) >= 4 and here.parents[3].name == "skills":
         repo_skills = here.parents[3]
         if repo_skills not in roots:

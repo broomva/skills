@@ -302,6 +302,7 @@ def fold(rows: Iterable[dict], read_share=(0.60, 0.65, 0.70), utc_offset_hours: 
             "longest_streak": _streak(sorted(days)),
             "busiest_days": [{"day": d.isoformat(), "prompts": n} for d, n in days.most_common(5)],
             "by_hour": [hours.get(h, 0) for h in range(24)],
+            "by_day": {d.isoformat(): n for d, n in sorted(days.items())},
         },
         "by_harness": dict(harnesses.most_common()),
         "by_month": {k: dict(v) for k, v in sorted(months.items())},
