@@ -125,6 +125,18 @@
       "note": "token use and cost read from local traces"
     },
     {
+      "name": "autoany",
+      "kind": "service",
+      "parts": [
+        "learning"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": "https://github.com/broomva/autoany",
+      "note": "improvement only as far as an evaluator can judge it, with rollback"
+    },
+    {
       "name": "autonomous",
       "kind": "skill",
       "parts": [
@@ -174,6 +186,51 @@
         "any"
       ],
       "note": "the twenty primitives: gate, pipeline, bridge, crystallize, fanout"
+    },
+    {
+      "name": "bstack-arcs",
+      "kind": "contract",
+      "parts": [
+        "ontology"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": ".control/arcs.yaml (arcs.v1)",
+      "note": "a control arc declared as state, actions, sensor, controller and horizon"
+    },
+    {
+      "name": "bstack-policy",
+      "kind": "contract",
+      "parts": [
+        "shield",
+        "verifiers"
+      ],
+      "rungs": [
+        "track-record"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": ".control/policy.yaml (gate.v1, setpoint.v1)",
+      "note": "hard gates, and setpoints measured over time"
+    },
+    {
+      "name": "bstack-verify",
+      "kind": "contract",
+      "parts": [
+        "evidence",
+        "verifiers"
+      ],
+      "rungs": [
+        "measurement",
+        "judgment"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": "bstack verify <measurement|claim-review|review-result> <record.json>",
+      "note": "versioned records for a measurement with its positive control and for a review"
     },
     {
       "name": "ccr",
@@ -266,6 +323,19 @@
         "any"
       ],
       "note": "a shared read-only board of what each session is doing"
+    },
+    {
+      "name": "cuenca",
+      "kind": "service",
+      "parts": [
+        "shield",
+        "claims"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": "https://github.com/broomva/cuenca",
+      "note": "work happens in a fork and is verified against checks the base declares"
     },
     {
       "name": "data-provider",
@@ -489,6 +559,18 @@
       "note": "personal health record with typed sources"
     },
     {
+      "name": "identity",
+      "kind": "service",
+      "parts": [
+        "performers"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": "https://github.com/broomva/identity",
+      "note": "typed identity of hosts, agents and the owner"
+    },
+    {
       "name": "keel",
       "kind": "skill",
       "parts": [
@@ -514,6 +596,36 @@
       "note": "what the workspace already knows"
     },
     {
+      "name": "kinetic",
+      "kind": "service",
+      "parts": [
+        "ontology",
+        "verifiers",
+        "evidence"
+      ],
+      "rungs": [
+        "proof",
+        "track-record"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": "https://github.com/broomva/kinetic",
+      "note": "typed state with units, guarded actions, invariants as data; simulator and verifier may not depend on each other"
+    },
+    {
+      "name": "lago",
+      "kind": "service",
+      "parts": [
+        "evidence"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": "https://github.com/broomva/life (crates/lago)",
+      "note": "append-only event log: the log is the state"
+    },
+    {
       "name": "legal-readiness",
       "kind": "skill",
       "parts": [
@@ -530,6 +642,32 @@
       "note": "inventory of every public and contractual claim against evidence"
     },
     {
+      "name": "maestro",
+      "kind": "service",
+      "parts": [
+        "shield",
+        "flow"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": "https://github.com/broomva/maestro",
+      "note": "agents read and request; owner verbs are not exposed to models; reads the workspace at origin/main"
+    },
+    {
+      "name": "maestro-flow-kernel",
+      "kind": "service",
+      "parts": [
+        "flow",
+        "evidence"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": "https://github.com/broomva/maestro (crates/flow)",
+      "note": "no stored current step: the next node is derived from receipts"
+    },
+    {
       "name": "make-spec",
       "kind": "skill",
       "parts": [
@@ -539,6 +677,21 @@
         "any"
       ],
       "note": "the human-readable document the claims live in"
+    },
+    {
+      "name": "nous",
+      "kind": "service",
+      "parts": [
+        "verifiers"
+      ],
+      "rungs": [
+        "judgment"
+      ],
+      "domains": [
+        "any"
+      ],
+      "where": "https://github.com/broomva/life (crates/nous)",
+      "note": "evaluators that score agent behaviour as it runs"
     },
     {
       "name": "p9",
@@ -574,6 +727,19 @@
         "any"
       ],
       "note": "progress that survives a context restart"
+    },
+    {
+      "name": "praxis",
+      "kind": "service",
+      "parts": [
+        "shield"
+      ],
+      "domains": [
+        "code",
+        "infrastructure"
+      ],
+      "where": "https://github.com/broomva/life (crates/praxis)",
+      "note": "tool execution inside a sandbox"
     },
     {
       "name": "pre-mortem",
@@ -772,6 +938,21 @@
       "note": "a deterministic gate over frontend output"
     },
     {
+      "name": "warm-scout",
+      "kind": "skill",
+      "parts": [
+        "verifiers"
+      ],
+      "rungs": [
+        "measurement",
+        "track-record"
+      ],
+      "domains": [
+        "content"
+      ],
+      "note": "gates account warming, exact-item approvals, unsearched feed purity, and PII-stripped demand signals"
+    },
+    {
       "name": "weekly-review",
       "kind": "skill",
       "parts": [
@@ -784,172 +965,6 @@
         "any"
       ],
       "note": "what changed this week against what was planned"
-    },
-    {
-      "name": "autoany",
-      "kind": "service",
-      "parts": [
-        "learning"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": "https://github.com/broomva/autoany",
-      "note": "improvement only as far as an evaluator can judge it, with rollback"
-    },
-    {
-      "name": "bstack-arcs",
-      "kind": "contract",
-      "parts": [
-        "ontology"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": ".control/arcs.yaml (arcs.v1)",
-      "note": "a control arc declared as state, actions, sensor, controller and horizon"
-    },
-    {
-      "name": "bstack-policy",
-      "kind": "contract",
-      "parts": [
-        "shield",
-        "verifiers"
-      ],
-      "rungs": [
-        "track-record"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": ".control/policy.yaml (gate.v1, setpoint.v1)",
-      "note": "hard gates, and setpoints measured over time"
-    },
-    {
-      "name": "bstack-verify",
-      "kind": "contract",
-      "parts": [
-        "evidence",
-        "verifiers"
-      ],
-      "rungs": [
-        "measurement",
-        "judgment"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": "bstack verify <measurement|claim-review|review-result> <record.json>",
-      "note": "versioned records for a measurement with its positive control and for a review"
-    },
-    {
-      "name": "cuenca",
-      "kind": "service",
-      "parts": [
-        "shield",
-        "claims"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": "https://github.com/broomva/cuenca",
-      "note": "work happens in a fork and is verified against checks the base declares"
-    },
-    {
-      "name": "identity",
-      "kind": "service",
-      "parts": [
-        "performers"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": "https://github.com/broomva/identity",
-      "note": "typed identity of hosts, agents and the owner"
-    },
-    {
-      "name": "kinetic",
-      "kind": "service",
-      "parts": [
-        "ontology",
-        "verifiers",
-        "evidence"
-      ],
-      "rungs": [
-        "proof",
-        "track-record"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": "https://github.com/broomva/kinetic",
-      "note": "typed state with units, guarded actions, invariants as data; simulator and verifier may not depend on each other"
-    },
-    {
-      "name": "lago",
-      "kind": "service",
-      "parts": [
-        "evidence"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": "https://github.com/broomva/life (crates/lago)",
-      "note": "append-only event log: the log is the state"
-    },
-    {
-      "name": "maestro",
-      "kind": "service",
-      "parts": [
-        "shield",
-        "flow"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": "https://github.com/broomva/maestro",
-      "note": "agents read and request; owner verbs are not exposed to models; reads the workspace at origin/main"
-    },
-    {
-      "name": "maestro-flow-kernel",
-      "kind": "service",
-      "parts": [
-        "flow",
-        "evidence"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": "https://github.com/broomva/maestro (crates/flow)",
-      "note": "no stored current step: the next node is derived from receipts"
-    },
-    {
-      "name": "nous",
-      "kind": "service",
-      "parts": [
-        "verifiers"
-      ],
-      "rungs": [
-        "judgment"
-      ],
-      "domains": [
-        "any"
-      ],
-      "where": "https://github.com/broomva/life (crates/nous)",
-      "note": "evaluators that score agent behaviour as it runs"
-    },
-    {
-      "name": "praxis",
-      "kind": "service",
-      "parts": [
-        "shield"
-      ],
-      "domains": [
-        "code",
-        "infrastructure"
-      ],
-      "where": "https://github.com/broomva/life (crates/praxis)",
-      "note": "tool execution inside a sandbox"
     }
   ],
   "no_role": [
