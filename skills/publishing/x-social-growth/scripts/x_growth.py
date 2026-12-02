@@ -341,7 +341,8 @@ _HTTPS_LINK_RE = re.compile(
 _LINK_TRAIL = ".,;:!?)]}>\"'"
 
 
-_SCHEME_RE = re.compile(r"(?i)[a-z][a-z0-9+.-]*://|\bwww\.")
+# A scheme, or a bare "www." that does not follow one: "https://www.x" is one link.
+_SCHEME_RE = re.compile(r"(?i)[a-z][a-z0-9+.-]*://|(?<!://)\bwww\.")
 
 
 def self_reply_link_problems(text: str) -> list[str]:

@@ -923,7 +923,9 @@ class OriginalPiece(unittest.TestCase):
         ok = ("The guide: https://broomva.tech/guides/prune-rules",
               'The guide: "https://broomva.tech/guides/prune-rules"',
               "The guide is here: https://broomva.tech/guides/prune-rules!",
-              "Repo: https://github.com/broomva/skills (see the README).")
+              "Repo: https://github.com/broomva/skills (see the README).",
+              "Demo: https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+              "Guide: https://www.broomva.tech/guides/prune-rules")
         for text in ok:
             with self.subTest(text=text):
                 self.assertEqual(xg.self_reply_link_problems(text), [])
@@ -936,7 +938,9 @@ class OriginalPiece(unittest.TestCase):
                "Guide: https://broomva.tech/a and the demo at example.com/demo",
                "The full guide is on the site.",
                "Guide: https://broomva.tech/a,https://evil.com/b",
-               "Guide: https://broomva.tech/ahttps://evil.com/b")
+               "Guide: https://broomva.tech/ahttps://evil.com/b",
+               "Guide: https://broomva.tech/a,www.evil.com",
+               "Guide: https://www.broomva.tech/a,www.evil.com")
         for text in bad:
             with self.subTest(text=text):
                 self.assertTrue(xg.self_reply_link_problems(text))
