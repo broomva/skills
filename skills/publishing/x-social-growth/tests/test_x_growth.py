@@ -2,6 +2,7 @@
 """Contracts for the x-social-growth skill. No network."""
 import datetime as dt
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -864,9 +865,13 @@ class OriginalPiece(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             d = self._piece(pathlib.Path(t))
             (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and repo: https://github.com/broomva/b")
-            self.assertTrue(any("one link only" in p for p in xg.check_original(d)))
+            self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
             (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and the demo at example.com/demo")
-            self.assertTrue(any("one link only" in p for p in xg.check_original(d)))
+            self.assertTrue(any("bare host" in p for p in xg.check_original(d)))
+            (d / "self-reply.txt").write_text("The full guide is on the site.")
+            self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
+            (d / "self-reply.txt").write_text("The full guide: https://.")
+            self.assertTrue(any("not a full https:// link" in p for p in xg.check_original(d)))
 
     def test_verify_publish_gates_an_original_on_its_piece(self):
         with tempfile.TemporaryDirectory() as t:
@@ -902,17 +907,66 @@ class OriginalPiece(unittest.TestCase):
             d = self._piece(pathlib.Path(t), media=[{"path": "media/1.png", "alt": "The chart shows the fix in pull request #1545"}])
             self.assertTrue(any("alt text:" in p for p in xg.check_original(d)))
 
-    def test_bare_hosts_count_as_links(self):
-        self.assertEqual(xg.count_links("https://example.org/guide and example.com/demo"), 2)
-        self.assertEqual(xg.count_links("The guide: https://broomva.tech/guides/prune-rules"), 1)
-
     def test_bad_strings_are_problems(self):
         for media in ([{"path": "media/\x00.png", "alt": "x"}], [{"path": "media/1.png", "alt": "\ud800"}]):
             with self.subTest(media=media), tempfile.TemporaryDirectory() as t:
                 d = self._piece(pathlib.Path(t), media=media)
                 self.assertTrue(xg.check_original(d))
-                out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True, text=True)
-                self.assertEqual(out.returncode, 1, out.stderr)
+                for extra in ([], ["--ready"]):
+                    out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", *extra, str(d)],
+                                         capture_output=True, text=True)
+                    self.assertEqual(out.returncode, 1, out.stderr)
+                    self.assertEqual(out.stderr, "")
+                    self.assertFalse(json.loads(out.stdout)["ok"])
+
+    def test_self_reply_has_exactly_one_full_https_link(self):
+        ok = ("The guide: https://broomva.tech/guides/prune-rules",
+              'The guide: "https://broomva.tech/guides/prune-rules"',
+              "The guide is here: https://broomva.tech/guides/prune-rules!",
+              "Repo: https://github.com/broomva/skills (see the README).")
+        for text in ok:
+            with self.subTest(text=text):
+                self.assertEqual(xg.self_reply_link_problems(text), [])
+        bad = ("The guide: https://.",
+               "The guide: http://broomva.tech/guide",
+               "The guide: a-.com/foo",
+               "The guide: broomva.tech:8080/a and broomva.tech:8080/b",
+               "Write to user@broomva.tech for the guide.",
+               "Guide: https://broomva.tech/a and demo: https://broomva.tech/b",
+               "Guide: https://broomva.tech/a and the demo at example.com/demo",
+               "The full guide is on the site.",
+               "Guide: https://broomva.tech/a,https://evil.com/b",
+               "Guide: https://broomva.tech/ahttps://evil.com/b")
+        for text in bad:
+            with self.subTest(text=text):
+                self.assertTrue(xg.self_reply_link_problems(text))
+
+    def test_unicode_digits_are_not_a_parent(self):
+        with tempfile.TemporaryDirectory() as t:
+            expected = pathlib.Path(t) / "expected.json"
+            for parent in ("²", "٣", "①"):
+                with self.subTest(parent=parent):
+                    expected.write_text(json.dumps({"handle": "owner", "signed_in": "owner", "account_verified": True,
+                                                    "owner_answer": "publish D1", "draft_id": "D1", "draft_ids": ["D1"],
+                                                    "text": "PR #814 lands.", "parent_id": parent}))
+                    out = subprocess.run([sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected)],
+                                         capture_output=True, text=True)
+                    self.assertEqual(out.returncode, 1, out.stdout)
+
+    def test_bad_config_exits_with_a_message(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            cfg = pathlib.Path(t) / "cfg.json"
+            for content in (None, "[]", "{nope"):
+                with self.subTest(content=content):
+                    if content is None:
+                        cfg.unlink(missing_ok=True)
+                    else:
+                        cfg.write_text(content)
+                    out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", "--config", str(cfg), str(d)],
+                                         capture_output=True, text=True)
+                    self.assertNotEqual(out.returncode, 0)
+                    self.assertNotIn("Traceback", out.stderr)
 
     def test_helper_refuses_a_bool_count(self):
         with tempfile.TemporaryDirectory() as t:
@@ -926,9 +980,17 @@ class OriginalPiece(unittest.TestCase):
 
     def test_own_projects_must_be_a_list_of_strings(self):
         self.assertEqual(xg.own_projects_value(["arcan"]), ("arcan",))
-        for bad in ("arcan", True, [True], [""]):
+        for bad in ("arcan", True, [True], [""], ["  "], ["arc\x00an"], ["\ud800"]):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 xg.own_projects_value(bad)
+
+    def test_receipt_forms(self):
+        for good in ("https://github.com/broomva/skills/pull/361#issuecomment-1", "t3-thread://v2/abc/thread:x",
+                     "HTTPS://example.org/r/1", "https://example.org?review=1"):
+            self.assertTrue(xg._REVIEW_RECORD_RE.fullmatch(good), good)
+        for bad in ("https://github.com", "https://example.org/", "https://---.com/r", "http://example.org/r/1",
+                    "https://...", "https:///review", "link"):
+            self.assertFalse(xg._REVIEW_RECORD_RE.fullmatch(bad), bad)
 
     def test_review_needs_a_receipt(self):
         with tempfile.TemporaryDirectory() as t:
@@ -936,6 +998,11 @@ class OriginalPiece(unittest.TestCase):
             spec = json.loads((d / "piece.json").read_text())
             self._set(d, review={"verdict": "PASS", "digest": xg.piece_digest(d, spec)})
             self.assertTrue(any("receipt" in p for p in xg.check_original(d, ready=True)))
+            for by, record in (("  ", "https://example.org/r/1"), ("codex", "  "), ("codex", "link"),
+                               ("codex", "https://..."), ("codex", "https:///review"), ("codex", "http://example.org/r/1")):
+                with self.subTest(by=by, record=record):
+                    self._set(d, review={"by": by, "record": record, "verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+                    self.assertTrue(any("receipt" in p for p in xg.check_original(d, ready=True)))
 
     def test_manifest_link_out_of_the_folder_fails(self):
         with tempfile.TemporaryDirectory() as t:
@@ -956,6 +1023,204 @@ class OriginalPiece(unittest.TestCase):
             bad = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True)
             self.assertEqual(bad.returncode, 1)
             self.assertFalse(json.loads(bad.stdout)["ok"])
+
+
+class Boundary(unittest.TestCase):
+    """P20 round 4 on skills#361 (STRUCTURAL): every CLI input passes one
+    reader and one schema. A malformed input yields JSON problems (or a clean
+    exit message), never a traceback, and never ok: true."""
+
+    BAD = [None, True, 0, -1, [], [[]], {}, "", "  ", "\x00", "\ud800", "²", "x" * 5]
+
+    def _piece(self, root: pathlib.Path) -> pathlib.Path:
+        d = root / "piece"
+        (d / "media").mkdir(parents=True)
+        (d / "post.txt").write_text("A whole guide to pruning a rules file, with the script and the before and after.")
+        (d / "self-reply.txt").write_text("The guide: https://broomva.tech/guides/prune-rules")
+        (d / "media" / "1.png").write_bytes(PNG)
+        spec = {"value": "guide", "reader_gets": "A method to cut a rules file to what a check cannot enforce.",
+                "post": "post.txt", "self_reply": "self-reply.txt",
+                "media": [{"path": "media/1.png", "alt": "Before and after line counts"}]}
+        spec["review"] = {"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS",
+                          "digest": xg.piece_digest(d, spec)}
+        (d / "piece.json").write_text(json.dumps(spec))
+        return d
+
+    def _run(self, *argv: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), *argv], capture_output=True, text=True)
+
+    def _no_crash(self, out: subprocess.CompletedProcess, label: str) -> None:
+        """A refusal is exit 1, a JSON body with ok: false and named problems, and nothing on stderr."""
+        self.assertEqual(out.returncode, 1, f"{label}: {out.stderr[-300:]}")
+        self.assertEqual(out.stderr, "", label)
+        body = json.loads(out.stdout)
+        self.assertFalse(body["ok"], label)
+        self.assertTrue(body["problems"], label)
+
+    def test_every_piece_field_is_validated(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            good = json.loads((d / "piece.json").read_text())
+            self.assertEqual(self._run("check-original", "--ready", str(d)).returncode, 0)
+            for key in ("value", "reader_gets", "post", "self_reply", "media", "review"):
+                for bad in self.BAD:
+                    if key == "self_reply" and bad is None:
+                        continue  # an absent self-reply is allowed
+                    spec = {**good, key: bad}
+                    (d / "piece.json").write_text(json.dumps(spec))
+                    for extra in ([], ["--ready"]):
+                        if key == "review" and not extra:
+                            continue  # the review is read only by --ready
+                        self._no_crash(self._run("check-original", *extra, str(d)), f"{key}={bad!r} {extra}")
+            (d / "piece.json").write_text(json.dumps(good))
+            (d / "post.txt").write_text("A whole guide\x00 with a NUL inside it, long enough to read.")
+            self._no_crash(self._run("check-original", str(d)), "NUL in post")
+
+    def test_every_expected_and_live_field_is_validated(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            expected, live = root / "expected.json", root / "live.json"
+            base = {"handle": "owner", "signed_in": "owner", "account_verified": True, "owner_answer": "publish D1",
+                    "draft_id": "D1", "draft_ids": ["D1"], "text": "Exact", "parent_id": "9", "prior_parent_ids": []}
+            good_live = {"author": "owner", "text": "Exact", "parent_id": "9"}
+            expected.write_text(json.dumps(base))
+            live.write_text(json.dumps(good_live))
+            self.assertEqual(self._run("verify-publish", str(expected), str(live)).returncode, 0)
+            for key in ("handle", "text", "signed_in", "owner_answer", "draft_id", "draft_ids", "box_text",
+                        "parent_id", "prior_parent_ids", "piece", "attachments", "own_projects"):
+                for bad in self.BAD:
+                    if bad is None and key not in ("handle", "text"):
+                        continue  # optional fields may be absent
+                    if key == "parent_id" and bad == "":
+                        continue  # empty parent means an original, refused below without a piece
+                    if key in ("prior_parent_ids", "draft_ids", "own_projects") and bad == []:
+                        continue  # an empty list is valid
+                    if key in ("piece", "attachments") and bad in ("x" * 5, 0):
+                        continue  # only read for an original
+                    if bad in ("", "x" * 5) and key in ("signed_in", "owner_answer", "draft_id", "box_text", "piece"):
+                        continue  # a plain string is a valid value for these; the gate judges its content
+                    expected.write_text(json.dumps({**base, key: bad}))
+                    # a wrong type fails the schema; a wrong value fails the reply gate itself
+                    self._no_crash(self._run("verify-publish", str(expected), str(live)), f"{key}={bad!r}")
+            expected.write_text(json.dumps(base))
+            for key in ("author", "text", "parent_id"):
+                for bad in self.BAD:
+                    live.write_text(json.dumps({**good_live, key: bad}))
+                    self._no_crash(self._run("verify-publish", str(expected), str(live)), f"live {key}={bad!r}")
+
+    def test_original_mode_refuses_every_bad_field(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            d = self._piece(root)
+            expected = root / "expected.json"
+            post = (d / "post.txt").read_text()
+            base = {"handle": "owner", "signed_in": "owner", "account_verified": True, "owner_answer": "publish D1",
+                    "draft_id": "D1", "draft_ids": ["D1"], "text": post, "box_text": post, "piece": str(d),
+                    "attachments": 1}
+            expected.write_text(json.dumps(base))
+            self.assertEqual(self._run("verify-publish", str(expected)).returncode, 0)
+            for key in ("box_text", "piece", "attachments", "own_projects", "text"):
+                for bad in self.BAD:
+                    if key == "own_projects" and bad in (None, []):
+                        continue  # absent or empty: no own projects
+                    expected.write_text(json.dumps({**base, key: bad}))
+                    self._no_crash(self._run("verify-publish", str(expected)), f"original {key}={bad!r}")
+
+    def test_duplicate_and_classification_share_one_id(self):
+        with tempfile.TemporaryDirectory() as t:
+            expected = pathlib.Path(t) / "expected.json"
+            base = {"handle": "owner", "signed_in": "owner", "account_verified": True, "owner_answer": "publish D1",
+                    "draft_id": "D1", "draft_ids": ["D1"], "text": "Exact"}
+            for parent, prior in ((" 123 ", ["123"]), ("123", [" 123 "])):
+                expected.write_text(json.dumps({**base, "parent_id": parent, "prior_parent_ids": prior}))
+                out = self._run("verify-publish", str(expected))
+                self.assertEqual(out.returncode, 1)
+                self.assertTrue(any("duplicate" in p for p in json.loads(out.stdout)["problems"]))
+            expected.write_text(json.dumps({**base, "parent_id": "123", "prior_parent_ids": "123"}))
+            self._no_crash(self._run("verify-publish", str(expected)), "scalar prior")
+
+    def test_blank_draft_id_alone_is_refused_by_the_schema(self):
+        _, problems = xg.validate_expected({"handle": "owner", "text": "Exact", "parent_id": "9",
+                                            "owner_answer": "all", "draft_id": "   ", "draft_ids": ["D1"]})
+        self.assertTrue(any("draft_id: not blank" in p for p in problems))
+
+    def test_empty_piece_path_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", ""], capture_output=True,
+                                 text=True, cwd=d)
+            self._no_crash(out, "empty piece path from inside a piece")
+
+    def test_print_never_emits_invalid_utf8(self):
+        script = ("import sys; sys.path.insert(0, sys.argv[1]); import x_growth as xg; "
+                  "xg._print({'ok': False, 'problems': ['bad-\\udcff.png is not a png']})")
+        out = subprocess.run([sys.executable, "-I", "-c", script, str(SCRIPT.parent)], capture_output=True,
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(json.loads(out.stdout.decode("utf-8"))["ok"])
+
+    def test_blank_draft_ids_and_empty_paths_are_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            expected = root / "expected.json"
+            base = {"handle": "owner", "signed_in": "owner", "account_verified": True, "text": "Exact",
+                    "parent_id": "9", "prior_parent_ids": []}
+            for extra in ({"owner_answer": "publish D1", "draft_id": "D1", "draft_ids": ["D1", "   "]},
+                          {"owner_answer": "all", "draft_id": "   ", "draft_ids": ["   "]}):
+                expected.write_text(json.dumps({**base, **extra}))
+                self._no_crash(self._run("verify-publish", str(expected)), str(extra))
+            expected.write_text(json.dumps({**base, "owner_answer": "publish D1", "draft_id": "D1", "draft_ids": ["D1"]}))
+            self._no_crash(self._run("verify-publish", str(expected), ""), "empty live path")
+            d = self._piece(root)
+            out = self._run("check-original", "--config", "", str(d))
+            self.assertNotEqual(out.returncode, 0)
+            self.assertNotIn("Traceback", out.stderr)
+
+    def test_undecodable_media_target_keeps_the_output_valid(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            target = os.fsdecode(bytes(d / "media") + b"/bad-\xff.png")
+            try:
+                pathlib.Path(target).write_bytes(b"not a png")
+            except OSError:
+                self.skipTest("this filesystem refuses non-UTF-8 file names (APFS); _print is covered directly")
+            (d / "media" / "1.png").unlink()
+            (d / "media" / "1.png").symlink_to(target)
+            out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True,
+                                 env={**os.environ, "LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8", "PYTHONIOENCODING": "utf-8"})
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(out.stderr, b"")
+            self.assertFalse(json.loads(out.stdout.decode("utf-8"))["ok"])
+
+    def test_unreadable_and_hostile_files(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            bad_utf8 = root / "bad.json"
+            bad_utf8.write_bytes(b"\xff\xfe{}")
+            huge = root / "huge.json"
+            huge.write_text('{"handle": ' + "9" * 4500 + "}")
+            for f in (bad_utf8, huge, root / "missing.json"):
+                self._no_crash(self._run("verify-publish", str(f)), f.name)
+            for f in (bad_utf8, root / "missing.json"):  # huge.json is valid draft text
+                self._no_crash(self._run("check-draft", "--kind", "original", str(f)), f.name)
+            for raw in (b"\xff\xfe broken", b"", b"   \n", b"A draft with a \x00 inside"):
+                out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-draft", "--kind", "original", "-"],
+                                     input=raw, capture_output=True)
+                self.assertEqual(out.returncode, 1, raw)
+                self.assertEqual(out.stderr, b"", raw)
+                body = json.loads(out.stdout.decode("utf-8"))
+                self.assertFalse(body["ok"], raw)
+                self.assertTrue(body["problems"], raw)
+            weird = os.fsdecode(bytes(root) + b"/missing-\xff.txt")
+            for argv in (["check-draft", "--kind", "original", weird], ["check-original", weird]):
+                out = subprocess.run([sys.executable, "-I", str(SCRIPT), *argv], capture_output=True)
+                self.assertEqual(out.returncode, 1, argv)
+                self.assertEqual(out.stderr, b"", argv)
+                self.assertFalse(json.loads(out.stdout.decode("utf-8"))["ok"], argv)
+            d = self._piece(root)
+            (d / "post.txt").unlink()
+            (d / "post.txt").symlink_to(d / "post.txt")  # a loop
+            self._no_crash(self._run("check-original", str(d)), "symlink loop")
 
 
 if __name__ == "__main__":
