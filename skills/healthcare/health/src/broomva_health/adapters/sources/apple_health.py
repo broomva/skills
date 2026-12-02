@@ -46,7 +46,12 @@ from broomva_health.ports.rate_limiter import RateLimiter
 from broomva_health.ports.repository import TraceRepository
 from broomva_health.ports.token_store import TokenStore
 
-__all__ = ["AppleHealthTraceSource", "find_export", "iter_samples"]
+__all__ = [
+    "AppleHealthTraceSource",
+    "find_export",
+    "iter_samples",
+    "missing_export_reason",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +116,10 @@ SLEEP_STAGES: Final[dict[str, str]] = {
 
 # A value runs to the next ", key:" (hardware ids like "Watch6,1" carry commas).
 _DEVICE_FIELD = re.compile(r"(\w+):(.*?)(?=, \w+:|>\s*$|$)")
+
+# Bumped when a sample is edited. It is not part of identity: a re-export of the
+# same sample must update the row, not insert another.
+_VOLATILE_METADATA: Final = frozenset({"HKMetadataKeySyncVersion"})
 
 
 def parse_device(raw: str | None) -> Device | None:
@@ -281,6 +290,9 @@ def iter_samples(
     # S314: this is the owner's own local export; expat >= 2.4.1 caps entity
     # expansion and never fetches external entities.
     stack: list[ET.Element] = []
+    # MetadataEntry is removed from its Record before the Record ends, so the
+    # entries are copied here first. Keyed by the Record element.
+    extras: dict[int, list[tuple[str, str]]] = {}
     for event, elem in ET.iterparse(stream, events=("start", "end")):  # noqa: S314
         if event == "start":
             if not stack and elem.tag != "HealthData":
@@ -290,11 +302,17 @@ def iter_samples(
         stack.pop()
         parent = stack[-1] if stack else None
         sample = None
-        if elem.tag == "Record" and parent is not None and len(stack) == 1:
-            try:
-                sample = _to_sample(elem.attrib, start=start, end=end)
-            except (ValueError, KeyError) as exc:
-                logger.debug("apple_health: skipped a record: %s", exc)
+        if elem.tag == "MetadataEntry" and parent is not None and parent.tag == "Record":
+            key = elem.attrib.get("key")
+            if key:
+                extras.setdefault(id(parent), []).append((key, elem.attrib.get("value") or ""))
+        elif elem.tag == "Record":
+            metadata = extras.pop(id(elem), [])
+            if parent is not None and len(stack) == 1:
+                try:
+                    sample = _to_sample(elem.attrib, start=start, end=end, metadata=metadata)
+                except (ValueError, KeyError) as exc:
+                    logger.debug("apple_health: skipped a record: %s", exc)
         if parent is not None:
             parent.remove(elem)
         if sample is not None:
@@ -312,29 +330,54 @@ def _value_text(raw: str | None) -> str:
         return raw or ""
 
 
-def record_identity(a: dict[str, str], kind: str) -> str:
+def _device_identity(raw: str | None) -> str:
+    """Stable device fields. The ``HKDevice`` pointer changes on every export."""
+    device = parse_device(raw)
+    if device is None:
+        return ""
+    return "\x1f".join((device.manufacturer, device.product or "", device.software_version or ""))
+
+
+def _metadata_identity(metadata: list[tuple[str, str]]) -> str:
+    stable = sorted((k, v) for k, v in metadata if k not in _VOLATILE_METADATA)
+    return "\x1e".join(f"{k}\x1f{v}" for k, v in stable)
+
+
+def record_identity(
+    a: dict[str, str], kind: str, metadata: list[tuple[str, str]] | None = None
+) -> str:
     """A digest of every field that makes an Apple Health record what it is.
 
     Apple records carry no id, so a record *is* its fields: type, producer,
-    interval, creation time, value and unit. Instants are normalised to UTC and
-    numbers to their float form, so the same record re-exported under another
-    offset or rendering maps to the same row. Any two records that differ in
-    any field get different keys, so none overwrites another.
+    device, interval, creation time, value, unit, and metadata. Instants are
+    normalised to UTC, numbers to their float form, and the device to its
+    manufacturer, model and software (the ``HKDevice`` pointer is dropped), so
+    the same record re-exported under another offset or rendering maps to the
+    same row. ``HKMetadataKeySyncVersion`` is left out: it changes when a sample
+    is edited and must update the row, not insert another. Any two records that
+    differ in a remaining field, including ``HKMetadataKeySyncIdentifier``, get
+    different keys.
     """
     fields = (
         kind,
         a.get("sourceName") or "",
+        _device_identity(a.get("device")),
         _utc_text(a.get("startDate")),
         _utc_text(a.get("endDate")),
         _utc_text(a.get("creationDate")),
         _value_text(a.get("value")) if kind != SLEEP_TYPE else (a.get("value") or ""),
         a.get("unit") or "",
+        _metadata_identity(metadata or []),
     )
     return hashlib.sha256("\x1f".join(fields).encode("utf-8")).hexdigest()
 
 
 def _to_sample(
-    a: dict[str, str], *, start: date, end: date
+    a: dict[str, str],
+    *,
+    start: date,
+    end: date,
+    metadata: list[tuple[str, str]] | None = None,
 ) -> QuantitySample | CategorySample | None:
     kind = a.get("type", "")
     if kind not in QUANTITY_MAP and kind != SLEEP_TYPE:
@@ -350,7 +393,7 @@ def _to_sample(
         "start_ts": parse_ts(a["startDate"]),
         "end_ts": end_utc,
         "producer": producer,
-        "record_key": record_identity(a, kind),
+        "record_key": record_identity(a, kind, metadata),
         "metadata": {
             k: v
             for k, v in (
@@ -372,6 +415,26 @@ def _to_sample(
         logger.debug("apple_health: unit %r not convertible for %s", a.get("unit"), kind)
         return None
     return QuantitySample(metric=metric, value=value, unit=unit, **common)
+
+
+def missing_export_reason(paths: HealthPaths, configured: str | None) -> str | None:
+    """Why an explicit Apple Health backfill cannot run, or None for the generic message.
+
+    Returned only when a path was configured and it is not a readable HealthData
+    export. With no configured path, the caller keeps "source is not registered".
+    """
+    if find_export(paths, configured) is not None or not configured:
+        return None
+    path = Path(configured).expanduser()
+    if path.is_file():
+        return (
+            f"Apple Health export {path} is unreadable or not a HealthData document; "
+            "export it again from the iPhone"
+        )
+    return (
+        f"Apple Health export configured at {path} is not there. On the iPhone: Health → "
+        "profile → Export All Health Data, then put export.zip there."
+    )
 
 
 def find_export(paths: HealthPaths, configured: str | None = None) -> Path | None:

@@ -32,10 +32,12 @@ Versioning is per-skill within the `broomva/skills` monorepo; releases are tagge
 - `hr_variability_sdnn` metric: Apple Watch HRV is SDNN and stays separate from RMSSD.
 - Samples carry `producer` (the app behind an Apple Health record) and `record_key`, their identity
   beyond (source, metric, start). Migration `004_producer_record_key` keys every sample table on
-  `record_key`. For Apple Health it is a digest of the whole normalised record (type, producer, UTC
-  start, end and creation time, value, unit), so distinct records never overwrite each other and a
-  re-export maps to the same row. Garmin (empty key) still updates a day in place. Existing rows
-  keep empty values.
+  `record_key`. For Apple Health it is a digest of the normalised record (type, producer, device,
+  UTC start, end and creation time, value, unit, and metadata other than `HKMetadataKeySyncVersion`),
+  so records that differ only by device or `HKMetadataKeySyncIdentifier` both stay, and a re-export
+  maps to the same row. Garmin (empty key) still updates a day in place. Existing rows keep empty values.
+- A configured Apple Health path that is missing or not a HealthData export stays unregistered, so an
+  all-source backfill skips it. `health backfill --source apple_health` names that path and why.
 - `health series --producer`: select one producer. Buckets never pool producers or sources.
 - Apple Health is import-only (`IMPORT_ONLY_SOURCES`). `sync`, `auth`, `context`, `daily-note` and
   synthesis skip it until a producer-aware reconciliation exists (BRO-3793), and `backfill` re-reads

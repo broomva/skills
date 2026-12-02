@@ -242,7 +242,9 @@ earlier wearables (Apple Watch, Oura, Whoop, Withings, phone step counts) gets i
 
 1. iPhone: Health → profile picture → **Export All Health Data**. AirDrop `export.zip` to the Mac.
 2. Put it in `<data_dir>/exports/apple_health/` (default `~/broomva-health/exports/apple_health/`),
-   or set `[apple_health] export_path`. The source registers only once an export exists.
+   or set `[apple_health] export_path`. The source registers only when that file is a readable
+   HealthData export. A missing or other file stays out of all-source runs; `backfill --source
+   apple_health` names the configured path and why.
 3. `health backfill --source apple_health --from 2018-01-01` stream-parses the zip in place
    (no extraction, flat memory: 1M records in about 20 s) into `traces/apple_health.db`.
    **Import-only:** Apple Health holds several producers and has no reconciliation projection yet
@@ -261,9 +263,11 @@ SpO2, steps, floors, active/basal energy, distance, weight, lean mass, body fat,
 pressure, glucose, water, and sleep stages (in bed, asleep, light/core, deep, REM, awake). Workouts are
 not imported yet. Records nested in a Correlation are read once, from their top-level copies (Apple's
 DTD lists them at both places). Apple records carry no id, so each record's identity (`record_key`) is a
-digest of all its fields: type, producer, UTC start, end and creation time, value and unit. Two
-distinct records never overwrite each other, and the same record re-exported under another offset
-maps to the same row (migration `004_producer_record_key`). The export's DOCTYPE is cut out up to
+digest of its fields: type, producer, device (manufacturer, model, software — not the `HKDevice`
+pointer), UTC start, end and creation time, value, unit, and metadata other than
+`HKMetadataKeySyncVersion`. Two distinct records never overwrite each other, including ones that
+differ only by device or `HKMetadataKeySyncIdentifier`, and the same record re-exported under another
+offset maps to the same row (migration `004_producer_record_key`). The export's DOCTYPE is cut out up to
 the `<HealthData>` start tag before parsing; some iOS versions wrote an invalid DTD. `health series --producer <app>` selects one
 producer, and buckets never pool producers.
 

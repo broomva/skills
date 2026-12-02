@@ -663,15 +663,83 @@ def _backfill_all(paths: HealthPaths, export: Path) -> None:
         repo.close()
 
 
-def test_a_configured_file_that_is_not_an_export_registers_and_explains(
+def test_a_configured_file_that_is_not_an_export_stays_unregistered(
     tmp_paths: HealthPaths, tmp_settings: HealthSettings, tmp_path: Path
 ) -> None:
     wrong = tmp_path / "notes.xml"
     wrong.write_text("<Notes/>", encoding="utf-8")
     settings = tmp_settings.model_copy(update={"apple_health": {"export_path": str(wrong)}})
-    assert Source.APPLE_HEALTH in build_sources(settings, tmp_paths)
+    assert Source.APPLE_HEALTH not in build_sources(settings, tmp_paths)
     with pytest.raises(SourceUnavailable, match="not a HealthData document"):
         _backfill_all(tmp_paths, wrong)
+
+
+def test_explicit_backfill_names_a_configured_export_that_is_not_healthdata(
+    tmp_paths: HealthPaths, tmp_settings: HealthSettings, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from broomva_health.cli import backfill
+
+    wrong = tmp_path / "notes.xml"
+    wrong.write_text("<Notes/>", encoding="utf-8")
+    settings = tmp_settings.model_copy(update={"apple_health": {"export_path": str(wrong)}})
+    assert Source.APPLE_HEALTH not in build_sources(settings, tmp_paths)
+    container = SimpleNamespace(
+        sources=build_sources(settings, tmp_paths),
+        settings=settings,
+        paths=tmp_paths,
+        repository_for=lambda _src: (_ for _ in ()).throw(AssertionError("db opened")),
+        token_store=None,
+        rate_limiter=None,
+        mfa=None,
+    )
+    result = CliRunner().invoke(
+        backfill.app,
+        ["--source", "apple_health", "--from", "2024-01-01"],
+        obj={"container": container, "format": "json", "fields": None},
+    )
+    assert result.exit_code == 1
+    assert str(wrong) in result.output
+    assert "HealthData" in result.output
+    # The bad file is not in the all-source set, so other sources are not failed by it.
+    assert Source.APPLE_HEALTH not in container.sources
+
+
+def test_explicit_backfill_without_a_configured_export_stays_generic(
+    tmp_paths: HealthPaths, tmp_settings: HealthSettings
+) -> None:
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from broomva_health.cli import backfill
+
+    container = SimpleNamespace(
+        sources={},
+        settings=tmp_settings,
+        paths=tmp_paths,
+        repository_for=lambda _src: None,
+        token_store=None,
+        rate_limiter=None,
+        mfa=None,
+    )
+    result = CliRunner().invoke(
+        backfill.app,
+        ["--source", "apple_health", "--from", "2024-01-01"],
+        obj={"container": container, "format": "json", "fields": None},
+    )
+    assert result.exit_code == 1
+    assert "is not registered" in result.output
+    garmin = CliRunner().invoke(
+        backfill.app,
+        ["--source", "garmin", "--from", "2024-01-01"],
+        obj={"container": container, "format": "json", "fields": None},
+    )
+    assert garmin.exit_code == 1
+    assert "Source 'garmin' is not registered." in garmin.output
 
 
 def test_a_corrupt_deflate_stream_is_a_source_error(tmp_paths: HealthPaths, tmp_path: Path) -> None:
@@ -746,6 +814,43 @@ def test_distinct_records_sharing_producer_and_interval_all_survive(
     )
     _backfill_all(tmp_paths, path)
     assert _hr_rows(tmp_paths) == [60.0, 61.0]
+
+
+def _tagged(device: str, sync_id: str, value: str, version: str) -> str:
+    ts = "2024-05-01 09:00:00 +0000"
+    return (
+        f'<Record type="{HK}HeartRate" sourceName="Watch" unit="count/min" device="{device}" '
+        f'creationDate="{ts}" startDate="{ts}" endDate="{ts}" value="{value}">'
+        f'<MetadataEntry key="HKMetadataKeySyncIdentifier" value="{sync_id}"/>'
+        f'<MetadataEntry key="HKMetadataKeySyncVersion" value="{version}"/></Record>'
+    )
+
+
+def test_records_that_differ_only_by_device_or_sync_id_both_survive(
+    tmp_paths: HealthPaths, tmp_path: Path
+) -> None:
+    path = _mini_export(
+        tmp_path / "x.zip",
+        [
+            _tagged(WATCH, "a", "60", "1"),
+            _tagged(RING, "a", "60", "1"),
+            _tagged(WATCH, "b", "60", "1"),
+        ],
+    )
+    _backfill_all(tmp_paths, path)
+    assert _hr_rows(tmp_paths) == [60.0, 60.0, 60.0]
+
+
+def test_a_re_export_ignores_the_device_pointer_and_sync_version(
+    tmp_paths: HealthPaths, tmp_path: Path
+) -> None:
+    first = _mini_export(tmp_path / "a.zip", [_tagged(WATCH, "a", "60", "1")])
+    # The HKDevice pointer and the sync version both change; the sample does not.
+    moved = WATCH.replace("0x1", "0x999")
+    second = _mini_export(tmp_path / "b.zip", [_tagged(moved, "a", "60.0", "9")])
+    _backfill_all(tmp_paths, first)
+    _backfill_all(tmp_paths, second)
+    assert _hr_rows(tmp_paths) == [60.0]
 
 
 def test_a_re_export_of_the_same_record_maps_to_the_same_row(

@@ -22,7 +22,6 @@ by `[garmin] backend` in config:
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from broomva_health.adapters.sources.apple_health import AppleHealthTraceSource, find_export
@@ -92,20 +91,15 @@ def build_sources(settings: HealthSettings | None, paths: HealthPaths) -> dict[S
     sources: dict[Source, TraceSource] = {
         Source.GARMIN: _garmin_source(settings, paths),
     }
-    # Apple Health is file-based: it joins only once an export is configured or
-    # present, so all-source runs never fail on a machine without one.
+    # Apple Health is file-based: it joins only when find_export returns a
+    # readable HealthData document. A missing, moved, or non-export file stays
+    # out, so an all-source backfill never fails on it. An explicit
+    # ``--source apple_health`` still names that configured path.
     apple_cfg = dict(getattr(settings, "apple_health", {}) or {}) if settings else {}
     export_path = apple_cfg.get("export_path")
-    # A configured file that exists registers even when it is unreadable, so its
-    # backfill explains why. A configured path that is gone does not register, so
-    # a moved archive never fails an all-source run.
-    configured = Path(str(export_path)).expanduser() if export_path else None
-    if (configured is not None and configured.is_file()) or (
-        configured is None and find_export(paths) is not None
-    ):
-        sources[Source.APPLE_HEALTH] = AppleHealthTraceSource(
-            paths=paths, export_path=str(export_path) if export_path else None
-        )
+    configured = str(export_path) if export_path else None
+    if find_export(paths, configured) is not None:
+        sources[Source.APPLE_HEALTH] = AppleHealthTraceSource(paths=paths, export_path=configured)
     return sources
 
 
