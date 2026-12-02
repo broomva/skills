@@ -763,3 +763,16 @@ def test_bucketed_install_under_any_root_name_finds_siblings(tmp_path):
                          capture_output=True, text=True, env=env)
     report = json.loads(out.stdout)
     assert report["skills"]["motion-lab"]["found"] and report["skills"]["soundcraft"]["found"]
+
+
+def test_default_discovery_from_a_bucketed_install_needs_no_flag(tmp_path, monkeypatch):
+    """No --skills-root: filmcraft must look in the root above its own category directory."""
+    root = tmp_path / "anyname"
+    for cat, skill in (("video", "filmcraft"), ("video", "motion-lab"), ("audio", "soundcraft")):
+        (root / cat / skill / "scripts").mkdir(parents=True)
+        (root / cat / skill / "SKILL.md").write_text("---\nname: x\n---\n")
+    monkeypatch.setattr(filmcraft, "__file__", str(root / "video" / "filmcraft" / "scripts" / "filmcraft.py"))
+    monkeypatch.setenv("HOME", str(tmp_path / "elsewhere"))
+    monkeypatch.delenv("FILMCRAFT_SKILLS_ROOT", raising=False)
+    assert filmcraft.find_skill_dir("soundcraft") == root / "audio" / "soundcraft"
+    assert filmcraft.find_skill_dir("motion-lab") == root / "video" / "motion-lab"

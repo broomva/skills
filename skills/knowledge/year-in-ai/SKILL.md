@@ -102,8 +102,10 @@ python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped --style standard --
 - **Output.** `data.json`, `score.wav`, and `brief.md` (own style) or
   `index.html` (a page). With `--render`: `wrapped.mp4` and `verify.json`,
   the `filmcraft verify` receipt. With `--render`, exit 0 means every gate ran
-  and passed. Exit 2 is a missing tool or page (the message names it), 3 an
-  empty year.
+  and passed. Exit 2 is a missing tool, page or unusable input (the message
+  names it), 3 an empty year. A failing render or gate passes its own code
+  through: motion-lab's (3 an impure frame, 5 a page error) or filmcraft
+  verify's (1 a failed gate); `render.log` and `verify.json` say which.
 - **Needs.** numpy for the score (without it, `wrapped` writes `data.json` and the brief, then exits 2 naming the install); node, ffmpeg and the three sibling skills
   for `--render`. `--install-playwright` adds Playwright to `--outdir` and
   its headless Chromium to Playwright's own browser cache (bun, else npm).

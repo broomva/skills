@@ -11,11 +11,13 @@ on:
   pull_request:
     paths:
       - 'skills/knowledge/year-in-ai/**'
+      - 'skills/video/motion-lab/scripts/render.mjs'
       - '.github/workflows/test-year-in-ai.yml'
   push:
     branches: [main]
     paths:
       - 'skills/knowledge/year-in-ai/**'
+      - 'skills/video/motion-lab/scripts/render.mjs'
       - '.github/workflows/test-year-in-ai.yml'
   workflow_dispatch:
 
@@ -41,11 +43,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: Install pytest and zstd
+      - name: Install pytest, numpy (the wrapped score) and zstd
         run: |
-          pip install pytest
+          pip install pytest numpy
           command -v zstd || (sudo apt-get update -q && sudo apt-get install -y -q zstd)
+      - name: Install Playwright (outside the skill tree) for the shader render test
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null
+          npm i playwright@1.64.0
+          npx playwright install --with-deps chromium
       - name: Tests
+        env:
+          YIA_TEST_PLAYWRIGHT_DIR: ${{ runner.temp }}/pw
         run: python -m pytest tests/ -v
 
   test-py39:
@@ -57,7 +67,7 @@ jobs:
       - name: Install pytest and zstd
         run: |
           apt-get update -q && apt-get install -y -q zstd
-          pip install pytest
+          pip install pytest numpy
       - name: Confirm the interpreter
         run: python -c "import sys; assert sys.version_info[:2] == (3, 9), sys.version; print(sys.version)"
       - name: Tests

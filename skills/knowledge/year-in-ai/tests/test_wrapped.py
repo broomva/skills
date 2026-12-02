@@ -49,25 +49,37 @@ REFLECT = {
 }
 
 
-@pytest.mark.parametrize("has_reflect,cards", [(True, 16), (False, 12)])
-def test_plan_puts_the_busiest_day_in_the_middle(has_reflect, cards):
+@pytest.mark.parametrize("has_reflect,cards,seconds", [(True, 14, 48), (False, 11, 36)])
+def test_plan_opens_on_the_thesis_and_drops_on_the_plot_twist(has_reflect, cards, seconds):
     plan = W.plan_cards(has_reflect)
     assert len(plan) == cards and plan[0] == "intro" and plan[-1] == "outro"
-    assert plan.index("busiest") == cards // 2
-    assert ("kinds" in plan) is has_reflect and ("type" in plan) is has_reflect and "topics" not in plan
+    assert sum(W.card_seconds(plan)) == seconds and "first" not in plan
+    assert W.drop_card(plan) == "agents" and plan.index("busiest") == plan.index("agents") - 1
+    assert W.drop_seconds(plan) % 2 == 0  # on a bar line at 120 BPM
+    assert ("type" in plan) is has_reflect and "topics" not in plan and "kinds" not in plan
+
+
+def test_with_the_reflection_the_drop_lands_mid_film():
+    plan = W.plan_cards(True)
+    assert 0.3 <= W.drop_seconds(plan) / sum(W.card_seconds(plan)) <= 0.6
+
+
+def test_a_single_number_gets_one_bar_and_a_chart_two():
+    secs = dict(zip(W.plan_cards(True), W.card_seconds(W.plan_cards(True))))
+    assert secs["prompts"] == secs["busiest"] == 2 and secs["read"] == secs["agents"] == 4
 
 
 def test_every_planned_card_exists_in_the_template():
     page = (W.ASSETS / "standard.html").read_text(encoding="utf-8")
     defined = set(re.findall(r'\ncard\("([a-z]+)"', page))
-    assert set(W.plan_cards(True)) | set(W.plan_cards(True, show_topics=True)) == defined
+    assert set(W.plan_cards(True)) | set(W.plan_cards(True, show_topics=True)) <= defined
 
 
 def test_payload_without_reflect_has_no_reflect_cards():
     p = W.build_payload(summary(), 2026)
     assert p["reflect_through"] is None and p["topics"] == [] and "sessions" not in p
     assert p["busiest_day"] == "Mar 2" and p["peak_hour"] == 11 and p["families"][0] == ["Claude Code", 30]
-    assert W.duration(p) == 48
+    assert W.duration(p) == 36
 
 
 def test_payload_with_reflect_hides_topics_and_names_the_type():
@@ -75,7 +87,7 @@ def test_payload_with_reflect_hides_topics_and_names_the_type():
                         show_topics=True)
     assert [t[0] for t in p["topics"]] == ["testing"] and "topics" in p["plan"]
     assert p["agent_type"]["name"] == "The Dispatcher" and p["reflect_through"] == "Nov 15"
-    assert W.duration(p) == 64
+    assert W.duration(p) == 52  # 48 + the opt-in topics card
 
 
 def test_empty_year_is_an_error_not_an_empty_film():
@@ -129,18 +141,18 @@ def test_cli_refuses_an_empty_ledger(tmp_path):
 def test_cards_the_data_cannot_carry_are_dropped():
     plan = W.plan_cards(False, has_agents=False, harnesses=1)
     assert "agents" not in plan and "harnesses" not in plan
-    assert plan.index("busiest") == len(plan) // 2 and plan[-1] == "outro"
+    assert W.drop_card(plan) == "busiest" and plan[-1] == "outro"
     s = summary()
     s["agents_own"] = {"replies": 0, "words": 0}
     s["by_harness"] = {"claude-cli": 40}
     p = W.build_payload(s, 2026)
-    assert "agents" not in p["plan"] and "harnesses" not in p["plan"] and W.duration(p) == 40
+    assert "agents" not in p["plan"] and "harnesses" not in p["plan"] and W.duration(p) == 28
 
 
 def test_free_text_topics_stay_off_the_reel_by_default(tmp_path):
     r = dict(REFLECT, topics=[{"name": SECRET, "count": 9}, {"name": "<img src=x onerror=alert(1)>", "count": 3}])
     p = W.build_payload(summary(), 2026, r)
-    assert "topics" not in p["plan"] and "kinds" in p["plan"] and p["topics"] == []
+    assert "topics" not in p["plan"] and p["topics"] == []
     assert p["kinds"] == [["build", 57]]  # only the digest schema's own labels
     page = W.write_page(p, tmp_path / "index.html").read_text(encoding="utf-8")
     assert SECRET not in page and "onerror" not in page
@@ -239,7 +251,12 @@ def test_without_numpy_the_brief_is_written_and_the_exit_names_the_install(tmp_p
 def test_a_malformed_reflection_is_an_input_error_not_a_traceback(tmp_path):
     cmd = _ledger_with_prompts(tmp_path)
     cmd.remove("--no-reflect")
-    for bad in ("{not json", json.dumps({"totals": {"episodes": "many"}}), json.dumps([1, 2])):
+    ok = {"totals": {"episodes": 1, "tool_calls": 1, "subagents": 1, "episodes_with_corrections_pct": 0},
+          "outcomes": {"merged_prs_linked": 0}}
+    for bad in ("{not json", json.dumps({"totals": {"episodes": "many"}}), json.dumps([1, 2]),
+                json.dumps(dict(ok, steering=[{"name": "directed"}])),          # row without its pct
+                json.dumps(dict(ok, kinds=[{"name": "build", "pct": "57"}])),    # pct as a string
+                json.dumps(dict(ok, outcome_status=[{"name": "shipped"}]))):
         (tmp_path / "r.json").write_text(bad, encoding="utf-8")
         run = subprocess.run(cmd + ["--reflect", str(tmp_path / "r.json"), "--outdir", str(tmp_path / "out")],
                              capture_output=True, text=True)
@@ -259,12 +276,15 @@ def test_the_standard_shader_compiles_and_renders_purely(tmp_path):
     render = R.find_script("motion-lab", "scripts/render.mjs")
     pw = _playwright_dir()
     if render is None or pw is None or not shutil.which("node"):
+        if os.environ.get("YIA_TEST_PLAYWRIGHT_DIR"):  # CI sets it: a skip there would hide a broken shader
+            raise AssertionError(f"YIA_TEST_PLAYWRIGHT_DIR is set but the render cannot run: {render}, {pw}")
         pytest.skip("needs motion-lab, node and YIA_TEST_PLAYWRIGHT_DIR (a dir with Playwright installed)")
     p = W.build_payload(summary(), 2026, REFLECT, reflect_through="2026-11-15")
     p["plan"] = ["intro", "month", "busiest", "days", "outro"]  # every data-driven scene kind, kept short
+    p["seconds"] = W.card_seconds(p["plan"])
     W.write_page(p, tmp_path / "index.html", "standard")
     (tmp_path / "node_modules").symlink_to(pw / "node_modules")
-    run = subprocess.run(["node", str(render), "index.html", "--seconds", "20", "--fps", "3", "--width", "1080",
+    run = subprocess.run(["node", str(render), "index.html", "--seconds", str(W.duration(p)), "--fps", "3", "--width", "1080",
                           "--height", "1920", "--serve", "--webgl", "--verify", "--out", "out"],
                          cwd=tmp_path, capture_output=True, text=True, timeout=600)
     manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))

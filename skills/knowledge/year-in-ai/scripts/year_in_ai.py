@@ -295,7 +295,7 @@ def cmd_wrapped(args: argparse.Namespace) -> int:
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "data.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")
     seconds = Wr.duration(payload)
-    drop = payload["plan"].index("busiest") * Wr.SHOT_SECONDS
+    drop = Wr.drop_seconds(payload["plan"])
     page_src = Path(os.path.expanduser(args.page)) if args.page else None
     if page_src is not None and not page_src.is_file():
         print(f"wrapped: --page {page_src} does not exist", file=sys.stderr)
