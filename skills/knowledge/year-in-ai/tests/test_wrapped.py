@@ -263,7 +263,10 @@ def test_a_malformed_reflection_is_an_input_error_not_a_traceback(tmp_path):
     cmd.remove("--no-reflect")
     ok = {"totals": {"episodes": 1, "tool_calls": 1, "subagents": 1, "episodes_with_corrections_pct": 0},
           "outcomes": {"merged_prs_linked": 0}}
-    for bad in ("{not json", json.dumps({"totals": {"episodes": "many"}}), json.dumps([1, 2]),
+    nan = json.dumps(ok).replace('"subagents": 1', '"subagents": NaN')   # Python's json reads NaN
+    assert "NaN" in nan
+    for bad in ("{not json", json.dumps({"totals": {"episodes": "many"}}), json.dumps([1, 2]), nan,
+                json.dumps(dict(ok, steering=[{"name": "directed", "pct": True}])),  # a bool is not a number
                 json.dumps(dict(ok, steering=[{"name": "directed"}])),          # row without its pct
                 json.dumps(dict(ok, kinds=[{"name": "build", "pct": "57"}])),    # pct as a string
                 json.dumps(dict(ok, outcome_status=[{"name": "shipped"}]))):
@@ -300,3 +303,47 @@ def test_the_standard_shader_compiles_and_renders_purely(tmp_path):
     manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
     assert run.returncode == 0, (run.returncode, manifest.get("page_errors"), manifest.get("verify"))
     assert manifest["page_errors"] == [] and manifest["verify"]["pure"] is True
+
+
+def test_the_brief_lists_each_card_length_and_the_real_drop_card(tmp_path):
+    p = W.build_payload(summary(), 2026, REFLECT, reflect_through="2026-11-15")
+    brief = W.write_brief(p, tmp_path / "brief.md", W.duration(p), W.drop_seconds(p["plan"])).read_text(encoding="utf-8")
+    assert "{{" not in brief and "4 s per card" not in brief
+    assert f"on the `{W.drop_card(p['plan'])}` card" in brief and W.drop_card(p["plan"]) == "agents"
+    start = 0
+    for cid, sec in zip(p["plan"], p["seconds"]):
+        assert f"`{cid}`  {start}-{start + sec} s" in brief
+        start += sec
+
+
+def test_the_page_shows_the_planned_card_at_every_boundary(tmp_path):
+    """Variable card lengths: at each card's start time the page must show that card, the drop included."""
+    pw = _playwright_dir()
+    if pw is None or not shutil.which("node"):
+        if os.environ.get("YIA_TEST_PLAYWRIGHT_DIR"):
+            raise AssertionError("YIA_TEST_PLAYWRIGHT_DIR is set but Playwright cannot run")
+        pytest.skip("needs node and YIA_TEST_PLAYWRIGHT_DIR")
+    p = W.build_payload(summary(), 2026, REFLECT, reflect_through="2026-11-15")
+    page = W.write_page(p, tmp_path / "index.html", "standard")
+    starts, t = [], 0
+    for sec in p["seconds"]:
+        starts.append(t + 0.05)
+        t += sec
+    script = tmp_path / "probe.cjs"
+    script.write_text("""
+const { chromium } = require(process.argv[2] + '/node_modules/playwright');
+(async () => {
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--enable-webgl', '--ignore-gpu-blocklist'] });
+  const p = await b.newPage({ viewport: { width: 1080, height: 1920 } });
+  const out = [];
+  for (const t of JSON.parse(process.argv[4])) {
+    await p.goto('file://' + process.argv[3] + '?t=' + t); await p.waitForFunction(() => window.__ready);
+    out.push(await p.evaluate(() => document.body.dataset.card));
+  }
+  console.log(JSON.stringify(out)); await b.close();
+})();
+""", encoding="utf-8")
+    run = subprocess.run(["node", str(script), str(pw), str(page), json.dumps(starts)], capture_output=True, text=True,
+                         timeout=300)
+    assert run.returncode == 0, run.stderr[-800:]
+    assert json.loads(run.stdout.strip().splitlines()[-1]) == p["plan"]

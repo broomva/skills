@@ -59,8 +59,10 @@ python3 year_in_ai.py run --year 2026 --outdir ./year-in-ai-out
 
 ## The Wrapped reel
 
-A 9:16 story film of the year: one card per stat, 4 s each, cut to a
-synthesized 120 BPM score whose drop lands on the busiest day. It holds
+A 9:16 story film of the year: one card per stat, 4 s for a number or a
+chart and 2 s for the busiest-day punch, cut to a synthesized 120 BPM score
+that drops on the plot twist (agents answering agents; the busiest day when
+there were none). It holds
 aggregates only, never message text. Two styles:
 
 - **Your own (the default).** `wrapped` writes `data.json`, `score.wav` and
@@ -86,13 +88,15 @@ python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped --page ~/wrapped/in
 python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped --style standard --render --install-playwright
 ```
 
-- **Cards.** The ledger gives up to twelve: first day, prompts, words
-  written and read, loudest month, peak hour, calendar, busiest day,
-  harnesses, agents answering agents, a summary. A card the data cannot
-  carry is left out (no agent-to-agent replies, one harness, no hours). If
-  `reflect` has run, its `data.json` adds kinds of work, tool calls and
-  subagents, merged PRs, and an agent type named after the top steering
-  style (a label, not a measurement). `--no-reflect` leaves them out.
+- **Cards.** The ledger gives up to ten: a cold open (words in, words
+  back), prompts, words read for words written, loudest month, peak hour,
+  the calendar with the longest streak, busiest day, agents answering
+  agents, AI tools, and an end card with the call to action. A card the data
+  cannot carry is left out (no agent-to-agent replies, one tool, no hours).
+  If `reflect` has run, its `data.json` adds tool calls and subagents,
+  merged PRs, and an agent type named after the top steering style (a label,
+  not a measurement). `--no-reflect` leaves them out. `data.json` carries the
+  plan and each card's `seconds`; `brief.md` lists both.
 - **What can reach the reel.** Counts, dates, harness names and the reflect
   step's fixed vocabularies (kinds, steering). Topic names are free text a
   model wrote, so they stay off unless you pass `--show-topics`;

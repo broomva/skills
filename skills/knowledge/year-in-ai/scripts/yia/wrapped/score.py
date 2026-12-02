@@ -1,6 +1,7 @@
 """A synthesized 120 BPM score cut to the card plan. Every sound is synthesized; no samples.
 
-One card is 4 s, two bars. The map, with ``drop`` the busiest-day card's start:
+Cards are whole bars (one bar is 2 s). The map, with ``drop`` the start of the drop
+card (``drop_card``: agents answering agents, else the busiest day):
 
   0-4              intro: pad and hats, a riser into the first cut
   4 .. drop-4      groove: four-on-the-floor, claps, offbeat bass, chord stabs

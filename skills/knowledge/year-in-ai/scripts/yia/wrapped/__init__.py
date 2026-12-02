@@ -5,11 +5,13 @@ Three steps, each its own function so they can be tested apart:
 1. ``build_payload``: the attention fold (and, if present, the reflect step's
    ``data.json``) become an aggregates-only payload plus a card plan. No message
    text, quote, file path or repository name is ever read into it.
-2. ``write_page``: the payload is inlined into ``assets/template.html`` with the
+2. ``write_page``: the payload is inlined into ``assets/standard.html`` (or a page
+   the person's agent built from ``assets/brief.md``) with the
    fonts, giving one self-contained page that obeys the motion-lab render
    contract (``window.renderAt(t)``, pure in ``t``).
 3. ``score.write_score``: a synthesized 120 BPM soundtrack cut to the plan, so
-   the drop lands on the busiest-day card.
+   the drop lands on ``drop_card(plan)``: agents answering agents, or the
+   busiest day when there were none.
 
 ``render`` then runs the motion-lab renderer, mastering, muxing and
 ``filmcraft verify``, the delivery gate.
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import calendar
+import math
 import datetime as dt
 import json
 from pathlib import Path
@@ -69,6 +72,11 @@ def _day(iso: str) -> str:
     return f"{MON[d.month]} {d.day}"
 
 
+def _number(v: object) -> bool:
+    """A finite JSON number. Python's json reads NaN and Infinity, which the page's JSON.parse rejects."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
 def check_reflect(reflect: object) -> None:
     """Raise ValueError unless this is the reflect step's data.json shape (the fields the reel reads)."""
     if not isinstance(reflect, dict):
@@ -79,15 +87,14 @@ def check_reflect(reflect: object) -> None:
     for name, (obj, keys) in need.items():
         if not isinstance(obj, dict):
             raise ValueError(f"missing `{name}`")
-        missing = [k for k in keys if not isinstance(obj.get(k), (int, float))]
+        missing = [k for k in keys if not _number(obj.get(k))]
         if missing:
             raise ValueError(f"`{name}` lacks numeric {', '.join(missing)}")
     # every row the payload reads, with the numeric field it reads from that row
     for name, field in (("steering", "pct"), ("kinds", "pct"), ("topics", "count"), ("outcome_status", "count")):
         rows = reflect.get(name, [])
         if not isinstance(rows, list) or not all(
-                isinstance(r, dict) and isinstance(r.get("name"), str) and isinstance(r.get(field), (int, float))
-                and not isinstance(r.get(field), bool) for r in rows):
+                isinstance(r, dict) and isinstance(r.get("name"), str) and _number(r.get(field)) for r in rows):
             raise ValueError(f"`{name}` must be a list of rows with a `name` and a numeric `{field}`")
 
 
@@ -251,6 +258,7 @@ def write_brief(payload: dict, out: Path, seconds: int, drop: float) -> Path:
     text = (ASSETS / "brief.md").read_text(encoding="utf-8")
     starts = [sum(payload["seconds"][:k]) for k in range(len(payload["plan"]) + 1)]
     plan = "\n".join(f"{k + 1:>2}. `{cid}`  {starts[k]}-{starts[k + 1]} s" for k, cid in enumerate(payload["plan"]))
-    text = text.replace("{{PLAN}}", plan).replace("{{SECONDS}}", str(seconds)).replace("{{DROP}}", f"{drop:g}")
+    text = (text.replace("{{PLAN}}", plan).replace("{{SECONDS}}", str(seconds)).replace("{{DROP}}", f"{drop:g}")
+            .replace("{{DROP_CARD}}", drop_card(payload["plan"])))
     out.write_text(text, encoding="utf-8")
     return out

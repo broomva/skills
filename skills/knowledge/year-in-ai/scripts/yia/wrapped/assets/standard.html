@@ -512,6 +512,7 @@ window.renderAt = function (t) {
   t = clamp(t, 0, TOTAL - 1e-6);
   let i = 0; while (i < N - 1 && t >= START[i + 1]) i++;
   const lt = t - START[i], c = CARDS[i], prev = CARDS[Math.max(0, i - 1)];
+  document.body.dataset.card = c.id;   // which card is on screen, for tests and tools
   const wipe = i === 0 ? 1 : clamp(lt / WIPE, 0, 1);
   // Text cuts on the beat while the field dissolves. Keeping the old card's text
   // on screen across the cut made the compositor paint it differently by call
