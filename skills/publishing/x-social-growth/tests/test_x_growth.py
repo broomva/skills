@@ -932,7 +932,8 @@ class OriginalPiece(unittest.TestCase):
               "Repo: https://github.com/broomva/www.broomva.tech",
               "Guide: https://broomva.tech/docs/www.conf",
               "Guide: https://sub.www.broomva.tech/guide",
-              "Guide (https://broomva.tech/guide).")
+              "Guide (https://broomva.tech/guide).",
+              "Guide: https://broomva.tech/#section")
         for text in ok:
             with self.subTest(text=text):
                 self.assertEqual(xg.self_reply_link_problems(text), [])
@@ -959,7 +960,10 @@ class OriginalPiece(unittest.TestCase):
                "Guide: https://broomva.tech/a,mailto:a@evil.com",
                "Checkhttps://www.broomva.tech/a",
                "Guide: https://broomva.tech/a and WWW.evil.com",
-               "Guide: https://broomva.tech/a and ://www.evil.com")
+               "Guide: https://broomva.tech/a and ://www.evil.com",
+               "Guide: https://broomva.tech#/evil.com",
+               "Guide: https://broomva.tech:\u0664\u0664\u0663/evil.com",
+               "Guide: https://broomva.tech:443443/a")
         for text in bad:
             with self.subTest(text=text):
                 self.assertTrue(xg.self_reply_link_problems(text))

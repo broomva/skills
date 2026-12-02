@@ -203,7 +203,6 @@ MEDIA_LIMITS = {  # bytes; the desktop composer's limits for images and GIFs, 51
     "gif": 15 * 2**20, "mp4": 512 * 2**20, "mov": 512 * 2**20,
 }
 VIDEO_EXT = {"mp4", "mov", "gif"}
-URL_IN_TEXT = re.compile(r"https?://\S+|\bwww\.\S+", re.I)
 
 
 def _release_rule(own_projects: tuple[str, ...]) -> re.Pattern | None:
@@ -333,15 +332,20 @@ def _inside(root: pathlib.Path, name: object) -> pathlib.Path | None:
     return path if base in path.parents else None
 
 
-# The self-reply rule is a closed alphabet, not a parser: counting schemes in
-# free text kept missing glued hosts across three review rounds (BRO-4301).
-# Split on whitespace. A token is the link only when, without surrounding quotes
-# or brackets and trailing punctuation, it is a whole https:// URL whose path
-# uses only letters, digits and . _ ~ % / ? # = & + -. Any other token holding
-# "://" or "www.", and any bare host or email address in the rest, is refused,
-# so nothing can be glued onto the link.
+# The self-reply check is an authoring lint, not a security boundary. It catches
+# the ordinary mistakes (no link, two links, http://, a bare host, text glued to
+# the link). It does not try to agree with X's own link parser, and a crafted
+# text can still get past it. What stops a smuggled link is that Carlos approves
+# the exact text and a cross-provider review reads every piece first (P20
+# continuation verdict on workspace PR 1548, BRO-4301). Gaps in HOST_RE are
+# tracked on BRO-4312.
+# Split on whitespace. A token is the link when, without surrounding quotes or
+# brackets and trailing punctuation, it is a whole https:// URL: ASCII host, an
+# optional ASCII port, then "/" or "?" before any path, which uses only letters,
+# digits and . _ ~ % / ? # = & + -. Any other token holding "://" or "www.",
+# and any bare host or email address in the rest, is refused.
 _HTTPS_LINK_RE = re.compile(
-    r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#][A-Za-z0-9._~%/?#=&+-]*)?",
+    r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::[0-9]{1,5})?(?:[/?][A-Za-z0-9._~%/?#=&+-]*)?",
     re.I)
 _LINK_LEAD = "\"'([{<"
 _LINK_TRAIL = ".,;:!?)]}>\"'"
