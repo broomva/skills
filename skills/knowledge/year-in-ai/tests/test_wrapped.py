@@ -1,0 +1,122 @@
+"""The Wrapped reel: card plan, aggregates-only payload, page contract, score timing."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import wave
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+from yia import wrapped as W  # noqa: E402
+from yia.wrapped import render as R  # noqa: E402
+
+SECRET = "zebra-quartz-secret-phrase"
+
+
+def summary(prompts=40):
+    days = {"2026-03-02": 25, "2026-03-03": 15} if prompts else {}
+    return {
+        "written": {"prompts": prompts, "words": 900, "authored_words": 800, "median_words": 9},
+        "read": {"words_low": 4000, "words_central": 4500, "words_high": 5000},
+        "ratio_read_to_written": 5.62,
+        "agents_own": {"replies": 12, "words": 3000},
+        "activity": {"active_days": len(days), "first_day": min(days) if days else None,
+                     "last_day": max(days) if days else None, "longest_streak": 2,
+                     "busiest_days": [{"day": d, "prompts": n} for d, n in days.items()],
+                     "by_hour": [1] * 11 + [10] + [1] * 12, "by_day": days},
+        "by_harness": {"claude-cli": 30, "codex": 10} if prompts else {},
+        "by_month": {"2026-03": {"prompts": prompts}} if prompts else {},
+        "ledger_rows": 99,
+    }
+
+
+REFLECT = {
+    "totals": {"episodes": 7, "tool_calls": 300, "subagents": 4, "episodes_with_corrections_pct": 14},
+    "outcomes": {"merged_prs_linked": 3},
+    "outcome_status": [{"name": "shipped", "count": 2, "pct": 28}],
+    "steering": [{"name": "delegated", "count": 4, "pct": 57}, {"name": "directed", "count": 3, "pct": 43}],
+    "topics": [{"name": "Acme Corp", "count": 9}, {"name": "testing", "count": 5}],
+}
+
+
+@pytest.mark.parametrize("has_reflect,cards", [(True, 16), (False, 12)])
+def test_plan_puts_the_busiest_day_in_the_middle(has_reflect, cards):
+    plan = W.plan_cards(has_reflect)
+    assert len(plan) == cards and plan[0] == "intro" and plan[-1] == "outro"
+    assert plan.index("busiest") == cards // 2
+    assert ("topics" in plan) is has_reflect and ("type" in plan) is has_reflect
+
+
+def test_every_planned_card_exists_in_the_template():
+    page = (W.ASSETS / "template.html").read_text(encoding="utf-8")
+    defined = set(re.findall(r'\ncard\("([a-z]+)"', page))
+    assert set(W.plan_cards(True)) == defined
+
+
+def test_payload_without_reflect_has_no_reflect_cards():
+    p = W.build_payload(summary(), 2026)
+    assert p["reflect_through"] is None and p["topics"] == [] and "sessions" not in p
+    assert p["busiest_day"] == "Mar 2" and p["peak_hour"] == 11 and p["families"][0] == ["Claude Code", 30]
+    assert W.duration(p) == 48
+
+
+def test_payload_with_reflect_hides_topics_and_names_the_type():
+    p = W.build_payload(summary(), 2026, REFLECT, hide_topics=["acme corp"], reflect_through="2026-11-15")
+    assert [t[0] for t in p["topics"]] == ["testing"]
+    assert p["agent_type"]["name"] == "The Dispatcher" and p["reflect_through"] == "Nov 15"
+    assert W.duration(p) == 64
+
+
+def test_empty_year_is_an_error_not_an_empty_film():
+    with pytest.raises(W.NoDataError):
+        W.build_payload(summary(prompts=0), 2026)
+
+
+def test_page_inlines_data_and_fonts_and_keeps_the_render_contract(tmp_path):
+    p = W.build_payload(summary(), 2026, REFLECT, reflect_through="2026-11-15")
+    page = W.write_page(p, tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "/*DATA*/" not in page and "/*FONT:" not in page
+    assert "window.renderAt = function" in page and "window.__ready = true" in page
+    assert SECRET not in page
+
+
+def test_page_passes_motion_lint_when_motion_lab_is_installed(tmp_path):
+    lint = R.find_script("motion-lab", "scripts/motion_lint.py")
+    if lint is None:
+        pytest.skip("motion-lab not installed")
+    page = W.write_page(W.build_payload(summary(), 2026), tmp_path / "index.html")
+    assert subprocess.run([sys.executable, str(lint), str(page)], capture_output=True).returncode == 0
+
+
+def test_score_matches_the_plan(tmp_path):
+    pytest.importorskip("numpy")
+    from yia.wrapped import score as S
+
+    out = S.write_score(tmp_path / "s.wav", seconds=48, drop=24)
+    with wave.open(str(out)) as w:
+        assert w.getnframes() == 48 * S.SR and w.getnchannels() == 2
+        frames = w.readframes(w.getnframes())
+    import numpy as np
+
+    pcm = np.frombuffer(frames, dtype="<i2").reshape(-1, 2).astype(float)
+    sec = [float(np.sqrt((pcm[i * S.SR:(i + 1) * S.SR] ** 2).mean())) for i in range(48)]
+    loudest = int(np.argmax(sec))
+    assert 0.3 * 48 <= loudest <= 0.65 * 48, loudest  # soundcraft: the strongest second at 30-60%
+    rms = lambda a, b: float(np.sqrt((pcm[int(a * S.SR):int(b * S.SR)] ** 2).mean()))
+    assert rms(23.75, 24.0) < 0.1 * rms(22.8, 23.4)  # a beat of air before the drop, not just a quiet break
+
+
+def test_cli_refuses_an_empty_ledger(tmp_path):
+    cfg = tmp_path / "c.json"
+    cfg.write_text(json.dumps({}), encoding="utf-8")
+    run = subprocess.run([sys.executable, str(SCRIPTS / "year_in_ai.py"), "wrapped", "--year", "2026",
+                          "--ledger", str(tmp_path / "ledger"), "--config", str(cfg), "--no-reflect",
+                          "--outdir", str(tmp_path / "out")], capture_output=True, text=True)
+    assert run.returncode == 3 and "no human-written prompts" in run.stderr

@@ -248,6 +248,67 @@ def cmd_attention(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_wrapped(args: argparse.Namespace) -> int:
+    """The Wrapped reel: payload, page and score; with --render, the film and its gates."""
+    from datetime import datetime, timedelta, timezone
+
+    from yia import wrapped as Wr
+    from yia.ledger import attention as T
+    from yia.ledger import store as L
+
+    try:
+        config = L.load_config(args.config)
+    except L.ConfigError as exc:
+        print(f"wrapped: {exc}", file=sys.stderr)
+        return 2
+    ledger = L.Ledger(args.ledger or config.get("ledger"))
+    offset = float(config.get("utc_offset_hours", -5))
+    zone = timezone(timedelta(hours=offset))
+    window = (datetime(args.year, 1, 1, tzinfo=zone).timestamp(), datetime(args.year + 1, 1, 1, tzinfo=zone).timestamp())
+    cut = config.get("text_only_until")
+    rows = list(ledger.rows())
+    summary = T.fold(rows, window=window, utc_offset_hours=offset,
+                     text_only_until=datetime.fromisoformat(cut).replace(tzinfo=timezone.utc).timestamp() if cut else None)
+    summary["ledger_rows"] = len(rows)
+    reflect, through = None, None
+    if not args.no_reflect:
+        path = Path(os.path.expanduser(args.reflect or f"~/.local/share/year-in-ai/reflect/{args.year}/data.json"))
+        if path.is_file():
+            reflect = json.loads(path.read_text(encoding="utf-8"))
+            through = datetime.fromtimestamp(path.stat().st_mtime, zone).date().isoformat()
+        elif args.reflect:
+            print(f"wrapped: --reflect {path} does not exist", file=sys.stderr)
+            return 2
+    hide = list(config.get("wrapped_hide_topics", [])) + list(args.hide_topic or [])
+    try:
+        payload = Wr.build_payload(summary, args.year, reflect, hide, through)
+    except Wr.NoDataError as exc:
+        print(f"wrapped: {exc}", file=sys.stderr)
+        return 3
+    outdir = Path(os.path.expanduser(args.outdir))
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "data.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")
+    Wr.write_page(payload, outdir / "index.html")
+    seconds = Wr.duration(payload)
+    drop = payload["plan"].index("busiest") * Wr.SHOT_SECONDS
+    print(f"wrapped: {len(payload['plan'])} cards, {seconds}s, "
+          f"{'with' if reflect else 'without'} the reflection → {outdir / 'index.html'}")
+    try:
+        from yia.wrapped import score as S
+
+        S.write_score(outdir / "score.wav", seconds, drop)
+    except RuntimeError as exc:
+        print(f"wrapped: {exc}", file=sys.stderr)
+        return 2
+    if not args.render:
+        print("wrapped: page and score written; add --render to make the film and run filmcraft verify")
+        return 0
+    from yia.wrapped import render as R
+
+    return R.render(outdir, seconds, drop, Path(args.skills_root) if args.skills_root else None,
+                    workers=args.workers, install=args.install_playwright)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="year-in-ai", description=__doc__.splitlines()[0])
     parser.add_argument("--version", action="version", version=f"year-in-ai {__version__}")
@@ -294,6 +355,20 @@ def main(argv: list[str] | None = None) -> int:
     p_attention.add_argument("--read-high", type=float, default=0.70)
     p_attention.add_argument("--out")
     p_attention.set_defaults(func=cmd_attention)
+
+    p_wrapped = sub.add_parser("wrapped", help="the Wrapped reel: a 9:16 story film of the year")
+    p_wrapped.add_argument("--year", type=int, required=True)
+    p_wrapped.add_argument("--ledger")
+    p_wrapped.add_argument("--config")
+    p_wrapped.add_argument("--reflect", help="reflect data.json (default: the reflect step's own, if it ran)")
+    p_wrapped.add_argument("--no-reflect", action="store_true", help="ledger cards only")
+    p_wrapped.add_argument("--hide-topic", action="append", help="topic never shown (repeatable)")
+    p_wrapped.add_argument("--outdir", default="./year-in-ai-wrapped")
+    p_wrapped.add_argument("--render", action="store_true", help="render, master, mux and run filmcraft verify")
+    p_wrapped.add_argument("--install-playwright", action="store_true", help="install Playwright in --outdir if absent")
+    p_wrapped.add_argument("--skills-root", help="where filmcraft, motion-lab and soundcraft are installed")
+    p_wrapped.add_argument("--workers", type=int, default=4)
+    p_wrapped.set_defaults(func=cmd_wrapped)
 
     from yia.reflect import cli as reflect_cli
 

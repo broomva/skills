@@ -2,8 +2,8 @@
 name: year-in-ai
 tier: D
 category: knowledge
-description: "A Spotify-Wrapped-style retrospective of your year with AI agents, computed from local history across harnesses (Claude Code, Codex, T3, Conductor, Gemini CLI, bridged transcripts, exports). Two layers. (1) A year-round HARVEST folds every turn into a text-free ledger (counts, hashes, who wrote it) and optionally ARCHIVES the transcripts that their own tools prune (Claude Code deletes sessions after ~30 days), because a December extract alone cannot cover a year. (2) The recap: ATTENTION folds the ledger into words you wrote vs words you read (final reply per human turn × a stated read share, 60-70% by default), separating human prompts from agent-dispatched ones per each store's own author flags; EXTRACT/RENDER build the story deck. (3) REFLECT reasons about how the year went, not just how much: it rebuilds each session the person drove as an episode (their prompts verbatim, trimmed final replies, invoked skills, corrections), fans out digest subagents per batch, joins episodes to merged PRs, tickets and KG entities, and has the invoking agent write a cited reflection.md (monthly arcs plus four chapters) that a lint holds to the data. USE WHEN year in ai, your year in ai, ai wrapped, wrapped for my agents, year in review of my ai usage, how much have I written to agents, how much have I read, words written and read, harvest agent history, archive agent transcripts, set up the year-in-ai harvest, reflect on my year with agents, what patterns did I have with agents, themes of my year in ai, how did I work with agents this year. NOT FOR billing or token cost (use the provider's usage tools), single-session search (use session-search), or health/sleep recaps."
-argument-hint: "[harvest|attention|run|reflect] [--year YYYY]"
+description: "A Spotify-Wrapped-style retrospective of your year with AI agents, computed from local history across harnesses (Claude Code, Codex, T3, Conductor, Gemini CLI, bridged transcripts, exports). Two layers. (1) A year-round HARVEST folds every turn into a text-free ledger (counts, hashes, who wrote it) and optionally ARCHIVES the transcripts that their own tools prune (Claude Code deletes sessions after ~30 days), because a December extract alone cannot cover a year. (2) The recap: ATTENTION folds the ledger into words you wrote vs words you read (final reply per human turn × a stated read share, 60-70% by default), separating human prompts from agent-dispatched ones per each store's own author flags; EXTRACT/RENDER build the story deck; WRAPPED renders a 9:16 Wrapped-genre film with a synthesized score through filmcraft (motion-lab + soundcraft) and its delivery gates. (3) REFLECT reasons about how the year went, not just how much: it rebuilds each session the person drove as an episode (their prompts verbatim, trimmed final replies, invoked skills, corrections), fans out digest subagents per batch, joins episodes to merged PRs, tickets and KG entities, and has the invoking agent write a cited reflection.md (monthly arcs plus four chapters) that a lint holds to the data. USE WHEN year in ai, your year in ai, ai wrapped, wrapped for my agents, year in review of my ai usage, how much have I written to agents, how much have I read, words written and read, harvest agent history, archive agent transcripts, set up the year-in-ai harvest, reflect on my year with agents, wrapped video of my year with agents, year in ai reel, what patterns did I have with agents, themes of my year in ai, how did I work with agents this year. NOT FOR billing or token cost (use the provider's usage tools), single-session search (use session-search), or health/sleep recaps."
+argument-hint: "[harvest|attention|run|reflect|wrapped] [--year YYYY]"
 effort: medium
 ---
 
@@ -56,6 +56,37 @@ python3 year_in_ai.py attention --year 2026 --out attention.json
 # The story deck.
 python3 year_in_ai.py run --year 2026 --outdir ./year-in-ai-out
 ```
+
+## The Wrapped reel
+
+A 9:16 story film of the year (one card per stat, 4 s each, cut on a 120 BPM
+synthesized score). It is an original design in the Wrapped genre: no
+Spotify marks, colours or fonts. It holds aggregates only, never message text.
+
+```bash
+npx skills add broomva/skills --skill year-in-ai --skill filmcraft --skill motion-lab --skill soundcraft
+cd <skills>/year-in-ai/scripts
+python3 year_in_ai.py harvest --backfill
+python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped --render --install-playwright
+```
+
+- **Cards.** The ledger gives twelve cards (48 s): first day, prompts, words
+  written and read, loudest month, peak hour, calendar, busiest day,
+  harnesses, agents answering agents, a summary. If `reflect` has run, its
+  `data.json` adds four (64 s): topics, tool calls and subagents, merged PRs,
+  and an agent type named after the top steering style (a label, not a
+  measurement). `--no-reflect` leaves them out. The busiest day always sits
+  in the middle, where the score drops.
+- **Hiding topics.** `--hide-topic NAME` (repeatable) or config
+  `wrapped_hide_topics` keeps a client, person or codename off the reel.
+  Read every card before you share the film.
+- **Output.** `index.html` (self-contained, the motion-lab render contract),
+  `score.wav`, `data.json`; with `--render` also `wrapped.mp4` and
+  `verify.json`, the `filmcraft verify` receipt. Exit 0 means every gate ran
+  and passed; 2 a missing tool (the message names it); 3 an empty year.
+- **Needs.** numpy for the score; node, ffmpeg and the three sibling skills
+  for `--render`. `--install-playwright` installs Playwright and its headless
+  Chromium into `--outdir` (bun, else npm).
 
 ## Stores and how each says who wrote a turn
 

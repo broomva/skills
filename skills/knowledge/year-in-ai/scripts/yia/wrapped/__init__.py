@@ -1,0 +1,157 @@
+"""The Wrapped reel: a 9:16 story film of the year, rendered through filmcraft.
+
+Three steps, each its own function so they can be tested apart:
+
+1. ``build_payload``: the attention fold (and, if present, the reflect step's
+   ``data.json``) become an aggregates-only payload plus a card plan. No message
+   text, quote, file path or repository name is ever read into it.
+2. ``write_page``: the payload is inlined into ``assets/template.html`` with the
+   fonts, giving one self-contained page that obeys the motion-lab render
+   contract (``window.renderAt(t)``, pure in ``t``).
+3. ``score.write_score``: a synthesized 120 BPM soundtrack cut to the plan, so
+   the drop lands on the busiest-day card.
+
+``render`` then runs the motion-lab renderer, mastering, muxing and
+``filmcraft verify``, the delivery gate.
+"""
+
+from __future__ import annotations
+
+import base64
+import calendar
+import datetime as dt
+import json
+from pathlib import Path
+from typing import Iterable, List, Optional
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+SHOT_SECONDS = 4
+FONTS = ("Bricolage", "SpaceMono-700")
+MONTH = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September",
+         "October", "November", "December"]
+MON = [m[:3] for m in MONTH]
+FAMILY = {"claude-cli": "Claude Code", "claude-code": "Claude Code", "claude": "Claude Code", "bridged": "Claude Code",
+          "t3": "T3", "conductor": "Conductor", "codex": "Codex", "gemini-cli": "Gemini", "gemini": "Gemini",
+          "paseo": "Paseo", "export": "Exports"}
+# The top steering style names the agent type. A label, not a measurement: the
+# reel says which style it came from.
+AGENT_TYPE = {
+    "directed": ("The Director", "You set the goal and let agents run."),
+    "delegated": ("The Dispatcher", "You handed off whole jobs, then checked them."),
+    "iterative": ("The Sculptor", "You shaped the work turn by turn."),
+    "conversational": ("The Sparring Partner", "You talked problems through."),
+    "exploratory": ("The Explorer", "You went looking before you built."),
+    "corrective": ("The Editor", "You steered closely and corrected often."),
+}
+CORE = ["intro", "first", "prompts", "words", "read", "month", "hour", "days", "harnesses"]
+REFLECT_CORE = ["topics", "scale"]
+REFLECT_TAIL = ["shipped", "type"]
+
+
+class NoDataError(ValueError):
+    """The window holds no prompts a person wrote: there is no year to wrap."""
+
+
+def _day(iso: str) -> str:
+    d = dt.date.fromisoformat(iso)
+    return f"{MON[d.month]} {d.day}"
+
+
+def plan_cards(has_reflect: bool) -> List[str]:
+    """Card ids in order. The busiest day sits in the middle, where the score drops."""
+    body = CORE + (REFLECT_CORE if has_reflect else []) + ["agents"] + (REFLECT_TAIL if has_reflect else [])
+    total = len(body) + 2  # busiest + outro
+    body.insert(total // 2, "busiest")
+    return body + ["outro"]
+
+
+def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
+                  hide_topics: Iterable[str] = (), reflect_through: Optional[str] = None) -> dict:
+    """Aggregates for the reel. ``summary`` is ``attention.fold`` output for the year."""
+    act, written, read = summary["activity"], summary["written"], summary["read"]
+    if not written["prompts"] or not act.get("first_day"):
+        raise NoDataError(f"no human-written prompts in {year}: run `harvest --backfill` first, "
+                          "or check that your stores hold prompts you typed")
+    by_day = act.get("by_day", {})
+    months = {m: v.get("prompts", 0) for m, v in summary["by_month"].items() if m.startswith(str(year))}
+    peak_m = max(months.items(), key=lambda kv: kv[1])
+    hours = act["by_hour"]
+    families: dict = {}
+    for harness, n in summary["by_harness"].items():
+        name = FAMILY.get(harness, harness.replace("-", " ").title())
+        families[name] = families.get(name, 0) + n
+    first = dt.date(year, 1, 1)
+    last = dt.date.fromisoformat(act["last_day"])
+    cal, d = [], first - dt.timedelta(days=first.weekday())
+    while d <= last:
+        cal.append(-1 if d < first else by_day.get(d.isoformat(), 0))
+        d += dt.timedelta(days=1)
+    busy = act["busiest_days"][0]
+    out = {
+        "year": year,
+        "plan": plan_cards(reflect is not None),
+        "first_day": _day(act["first_day"]),
+        "last_day": _day(act["last_day"]),
+        "prompts": written["prompts"],
+        "authored_words": written["authored_words"],
+        "novels": round(written["authored_words"] / 90000, 1),
+        "read_central": read["words_central"],
+        "read_low": read["words_low"],
+        "read_high": read["words_high"],
+        "ratio": summary["ratio_read_to_written"] or 0,
+        "agents_replies": summary["agents_own"]["replies"],
+        "agents_words": summary["agents_own"]["words"],
+        "active_days": act["active_days"],
+        "streak": act["longest_streak"],
+        "per_day": round(written["prompts"] / max(act["active_days"], 1)),
+        "busiest_day": _day(busy["day"]),
+        "busiest_n": busy["prompts"],
+        "peak_hour": max(range(24), key=lambda h: hours[h]),
+        "by_hour": hours,
+        "night_share_pct": round(100 * sum(hours[0:4]) / max(sum(hours), 1)),
+        "months": [[MON[int(m[5:])], n] for m, n in sorted(months.items())],
+        "peak_month": MONTH[int(peak_m[0][5:])],
+        "peak_month_n": peak_m[1],
+        "peak_month_days": calendar.monthrange(year, int(peak_m[0][5:]))[1],
+        "families": sorted(([k, v] for k, v in families.items()), key=lambda kv: -kv[1])[:5],
+        "calendar": cal,
+        "ledger_rows": summary.get("ledger_rows", 0),
+        "reflect_through": None,
+        "topics": [], "steering": [],
+        "agent_type": {"name": "", "line": ""},
+    }
+    if reflect is not None:
+        hide = {t.lower() for t in hide_topics}
+        status = {s["name"]: s for s in reflect.get("outcome_status", [])}
+        steering = reflect.get("steering", [])
+        top = steering[0]["name"] if steering else "directed"
+        name, line = AGENT_TYPE.get(top, (f"The {top.title()}", "That was your most common way to steer."))
+        totals, outcomes = reflect["totals"], reflect["outcomes"]
+        out.update({
+            "reflect_through": _day(reflect_through) if reflect_through else out["last_day"],
+            "sessions": totals["episodes"],
+            "tool_calls": totals["tool_calls"],
+            "subagents": totals["subagents"],
+            "corrected_pct": totals["episodes_with_corrections_pct"],
+            "steering": [[s["name"], s["pct"]] for s in steering[:3]],
+            "topics": [[t["name"], t["count"]] for t in reflect.get("topics", [])
+                       if t["name"].lower() not in hide][:5],
+            "merged_prs": outcomes["merged_prs_linked"],
+            "shipped": status.get("shipped", {}).get("count", 0),
+            "agent_type": {"name": name, "line": line},
+        })
+    return out
+
+
+def duration(payload: dict) -> int:
+    return len(payload["plan"]) * SHOT_SECONDS
+
+
+def write_page(payload: dict, out: Path) -> Path:
+    page = (ASSETS / "template.html").read_text(encoding="utf-8")
+    page = page.replace("/*DATA*/", json.dumps(payload, separators=(",", ":")).replace("</", "<\\/"))
+    for face in FONTS:
+        b64 = base64.b64encode((ASSETS / f"{face}.woff2").read_bytes()).decode()
+        page = page.replace(f"/*FONT:{face}*/", f"data:font/woff2;base64,{b64}")
+    out.write_text(page, encoding="utf-8")
+    return out
