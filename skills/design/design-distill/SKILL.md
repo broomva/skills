@@ -31,13 +31,11 @@ visual interpretations, and proposed project tokens identifiable in the handoff.
 
 ## The one rule
 
-> **Measured, not inferred.** Never describe a reference's palette or type from
-> what a screenshot *looks like*. Extract the **computed styles** with a headless
-> browser and report the hex/font you measured. The moodboard method's
-> *"describe only what you see"* constraint is enforced by measurement, not by
-> the model's eye. A palette value with no `getComputedStyle` provenance is a
-> gap to disclose. A rendered image can support observations about composition,
-contrast, or atmosphere. Keep those observations separate from CSS measurements.
+> **Measure what the reference exposes.** For a live reference, use
+> `getComputedStyle` to record the returned palette and typography values.
+> For an image-only reference, describe visible composition and atmosphere
+> and label missing CSS or font data. Identify newly proposed project values
+> as design decisions.
 
 Corollary (no-ask-back, inherited from checkit): when the user shares references
 with a terse directive ("use these", "a mix of those two"), infer the design

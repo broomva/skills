@@ -4,7 +4,8 @@ description: >
   Design and implement interfaces with a clear visual direction, accessible
   interactions, and a portable DESIGN.md. Use when creating or reviewing
   product UI, translating between Pencil, Figma, Stitch, and code, or checking
-  whether agent-generated work follows an existing design system. Start with
+  whether agent-generated work follows an existing design system. Common tasks
+  include design tokens, visual design review, and improving UI quality. Start with
   the user's task and the project's identity, then verify decisions in the
   rendered interface.
 version: 1.0.1
@@ -95,3 +96,5 @@ could be checked. Tool-specific instructions are in
 Use the [design principles](references/premium-design-principles.md),
 [accessibility checks](references/accessibility-enforcement.md), and
 [visual validation workflow](references/visual-validation.md) for details.
+For a codebase-wide audit of repeated UI defaults and missing product states,
+use [Unslop](https://github.com/broomva/skills/tree/main/skills/design/unslop).

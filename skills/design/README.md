@@ -8,7 +8,7 @@ Design starts with what someone is trying to do and how the experience should fe
 | --- | --- |
 | ![Daylight specimen with a translucent composer over pale tidal glyphs](../../docs/design-specimens/liquid-dawn.jpg) | ![Midnight specimen with blue typography and a glass plasma orb on a dark ground](../../docs/design-specimens/liquid-midnight.jpg) |
 
-Both images are frames rendered from the bundled specimens at six seconds.
+Both images show the bundled specimens at six seconds. [Reproduce the captures](../../docs/design-specimens/README.md).
 
 | System | Design direction | What to inspect |
 | --- | --- | --- |
