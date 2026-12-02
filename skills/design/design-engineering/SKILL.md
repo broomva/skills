@@ -35,7 +35,7 @@ someone actually interacts with it.
   failure states that affect it. State uncertain assumptions.
 - For a reference, identify which qualities the user wants to carry over.
   Separate observed facts such as a measured type scale from interpretations
-  such as a calm atmosphere. Use [design-distill](../design-distill/SKILL.md)
+  such as a calm atmosphere. Use [design-distill](https://github.com/broomva/skills/tree/main/skills/design/design-distill)
   for a fuller reference-to-system workflow.
 - Choose a direction that fits the product. Start with hierarchy, readable
   typography, useful spacing, and clear affordances. Add materials or motion

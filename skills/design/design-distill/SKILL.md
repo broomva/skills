@@ -124,7 +124,7 @@ Use the [capture recipe](references/capture-recipe.md) and
 |---|---|
 | "I can read the palette off the screenshot." | No. The model approximates colour; CSS is exact. Measure with `getComputedStyle` or it's invented. |
 | "`set media light` didn't change it — guess the light mode." | The site pins its theme or uses a manual toggle. Click the toggle, or record it as a single-mode anchor. Never fabricate the missing mode. |
-| "A markdown spec is enough." | The specimen must RENDER. Dogfood both modes (P11) or it isn't validated. |
+| "A markdown spec is enough." | The specimen must RENDER. Render and inspect each supported mode (P11). |
 | "Just give them the in-stack system, skip Claude Design." | If the user asked to run Claude Design, produce the manifest + diff-ready prompt. Don't substitute your output for the tool they chose. |
 | "Ask which accent / hero they want." | Recommend a default, proceed on it (token-level = reversible), surface alternatives as ranked next steps. |
 | "Should I file a KG entry?" | Never ask (P6). File the insight, report after. |
@@ -134,7 +134,7 @@ Use the [capture recipe](references/capture-recipe.md) and
 - **In scope**: any "I like the look of X → give me a design system" request;
   reference-driven moodboards; dual-mode token systems; Claude Design briefs.
 - **Out of scope**: building the actual app from the system (hand off to
-  [design-engineering](../design-engineering/SKILL.md)); brand-facing arcan-glass work;
+  [design-engineering](https://github.com/broomva/skills/tree/main/skills/design/design-engineering)); brand-facing arcan-glass work;
   neutral research (checkit).
 
 ## Validation (skill self-test)
