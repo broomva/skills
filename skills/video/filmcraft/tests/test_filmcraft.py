@@ -16,6 +16,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -724,3 +725,22 @@ def test_p20_r7_compound_number_words_and_section_for_duration() -> None:
     assert "soundcraft" in r_mute_for["skills"]
     assert r_mute_for["extracted_duration_sec"] is None
     assert all("--seconds 3" not in c and "--expected-dur 3" not in c for c in r_mute_for["next_commands"])
+
+
+def test_installed_layout_finds_siblings_beside_itself(tmp_path, monkeypatch):
+    """A Claude Code install puts every skill in ~/.claude/skills: verify must find its siblings there."""
+    import shutil
+    import subprocess
+
+    root = tmp_path / "home" / ".claude" / "skills"
+    (root / "filmcraft" / "scripts").mkdir(parents=True)
+    shutil.copy(SCRIPT_PATH, root / "filmcraft" / "scripts" / "filmcraft.py")
+    for skill, rel in (("motion-lab", "scripts/video_qa.py"), ("soundcraft", "scripts/audio_qa.py")):
+        (root / skill / rel).parent.mkdir(parents=True)
+        (root / skill / "SKILL.md").write_text("---\nname: x\n---\n")
+        (root / skill / rel).write_text("")
+    env = {"HOME": str(tmp_path / "elsewhere"), "PATH": os.environ.get("PATH", "")}
+    out = subprocess.run([sys.executable, str(root / "filmcraft" / "scripts" / "filmcraft.py"), "doctor", "--json"],
+                         capture_output=True, text=True, env=env)
+    report = json.loads(out.stdout)
+    assert report["skills"]["motion-lab"]["found"] and report["skills"]["soundcraft"]["found"]
