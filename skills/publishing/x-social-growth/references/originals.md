@@ -32,7 +32,7 @@ media/            the images, GIF or video the post carries
 - `value` is `guide`, `demo` or `idea`. A piece that is none of the three is not ready.
 - `reader_gets` is the test the piece is built against. Write it first.
 - Media: up to 4 images, or one GIF or video. Images need alt text. Files must be real PNG, JPEG, WebP, GIF, MP4 or MOV files under the X upload limits.
-- `review`: who reviewed the whole piece, when, the verdict, a link to the record, and `digest` (the value `check-original` printed for the reviewed files). `--ready` requires the digest to match.
+- `review`: who reviewed the whole piece, when, `verdict` (`PASS` to be ready), a link to the record, and `digest` (the value `check-original` printed for the reviewed piece). `--ready` requires both.
 - `status`: `draft`, `ready`, or `published` with its `url`. The tick reads it; the gate does not.
 
 ## The three kinds
@@ -51,12 +51,13 @@ It prints `{"ok", "problems", "digest"}` and exits 1, naming each fix, when:
 
 - `piece.json`, the post or the media is missing, or cannot be read (invalid JSON or UTF-8 is reported, not raised);
 - the post, the self-reply or a media file resolves outside the piece folder (symlinks are followed);
-- a media file is not png, jpg, webp, gif, mp4 or mov, is empty or over the limit (5 MB images, 15 MB GIF, 512 MB video), or does not start with its format's signature (PNG, JPEG, GIF, `RIFF....WEBP`, or an MP4/MOV box). This reads the header only: it proves the container type, not that every frame decodes;
-- an image has no alt text (a non-blank string), there are more than 4 images, or a GIF or video is mixed with anything else (the desktop composer's rule; mobile allows mixing);
+- a media file is not png, jpg, webp, gif, mp4 or mov, is empty, unreadable or over the limit (5 MB images, 15 MB GIF, 512 MB video), or does not start with its format's signature (PNG, JPEG, GIF, `RIFF....WEBP`, or an `ftyp` box for MP4/MOV). This is a header heuristic: it reads 16 bytes and proves neither that the file decodes nor that an MP4/MOV holds a video stream. A video piece is measured by the content verification loop (layout and timing metrics, then a retention review by a different provider) before it reaches the owner;
+- the same file is attached twice, an image has no alt text (a non-blank string), there are more than 4 images, or a GIF or video is mixed with anything else (the desktop composer's rule; mobile allows mixing);
+- the self-reply carries more than one link;
 - `value` is not guide, demo or idea, or `reader_gets` is not a string of 40 characters or more. That is a shape check only; it cannot tell whether the sentence is true;
 - the post fails `check-draft --kind original` (the voice rules, a link in the main text, and the pull request rule);
-- the post, the self-reply or `reader_gets` references a pull request (a pull URL, `owner/repo#N`, `PR#12`, "pull request", "PR", or `#N` within a few words of merged, shipped, fixes or closes), announces a merge or a release ("we merged", "merged into main", "v1.2 is out", "acabo de publicar", "lo fusioné"), or attaches a version to one of the account's `own_projects` ("in bstack 0.56.1"). A version of someone else's tool ("In Python 3.12.1, ...") passes;
-- with `--ready`: `review.digest` is missing or differs from the digest of the current post, self-reply and media.
+- the post, the self-reply or `reader_gets` references a pull request (a pull URL, `owner/repo#N`, `PR#12` or `pr #42`, "pull request", the word "PR", or `#N` right after "in", "see", "PR", "issue", "merged", "landed" and similar, or right before "adds", "fixes", "lands"), announces a merge or a release ("we merged", "merged into main", "v1.2 is out", "acabo de publicar", "lo fusioné"), or attaches a version to one of the account's `own_projects` as a whole name ("in bstack 0.56.1"; `my-bstack 0.56.1` is not bstack). A version of someone else's tool ("In Python 3.12.1, ...") passes, and so do ordinary uses of merge ("the CSVs were merged by customer ID") and `#N` that is not a reference ("#12 lesson", "Color #123456"). The word "PR" is flagged wherever it stands, also in unrelated uses ("PR 2"); rephrase;
+- with `--ready`: `review.verdict` is not `PASS`, or `review.digest` is missing or differs from the current digest. The digest covers `value`, `reader_gets`, the media list (paths, order and alt text) and the bytes of the post, the self-reply and every media file, so a change to any of them needs a new review.
 
 A pattern only catches the obvious cases, and the shape checks cannot judge value. Whether the piece gives value on its own is judged by a cross-provider review of the whole piece (post, media and self-reply together) against `reader_gets`, and then by the owner. The review records the printed digest in `review.digest`.
 

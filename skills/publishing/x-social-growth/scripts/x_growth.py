@@ -175,17 +175,18 @@ def check_draft(text: str, kind: str, pronouns: str | None = None, own_projects:
 # providing value end to end, a whole idea, with multimedia, a whole demo, a
 # whole guide". An original (and its self-reply) never references a pull
 # request or announces a merge or a release.
-_MERGE_WORDS = r"(?:merged|merge|landed|shipped|released|fixed|closes|fixes|fusionad[oa]|mergead[oa])"
+_REF_WORDS = r"(?:PR|pull request|issue|see|ver|in|en|via|closes|fixes|fixed by|merged|landed|shipped|released)"
 PR_RULES = [
     (re.compile(r"github\.com/[\w.-]+/[\w.-]+/pull/\d+", re.I), "links a pull request"),
     (re.compile(r"\b[\w.-]+/[\w.-]+#\d+\b"), "cites a pull request or issue as owner/repo#N"),
-    (re.compile(r"\bPR\s*[#-]?\s*\d+\b|\bPRs?\b"), "names a pull request"),
+    (re.compile(r"\bPR\s*#\s*\d+\b|\bPR-?\d+\b", re.I), "names a numbered pull request"),
+    (re.compile(r"\bPRs?\b"), "names a pull request"),
     (re.compile(r"\bpull[- ]requests?\b", re.I), "names a pull request"),
-    (re.compile(rf"\b{_MERGE_WORDS}\b[^.\n]{{0,25}}(?<![\w&])#\d+\b|(?<![\w&])#\d+\b[^.\n]{{0,25}}\b{_MERGE_WORDS}\b", re.I),
-     "cites a pull request or issue as #N next to a merge"),
+    (re.compile(rf"\b{_REF_WORDS}\s+#\d+\b|(?<![\w&])#\d+\s+(?:adds|fixes|lands|landed|merged|closes|makes)\b", re.I),
+     "cites a pull request or issue as #N"),
     (re.compile(r"\b(?:I|we|just|I've|we've|I have|we have)\s+(?:just\s+)?(?:merged|shipped|released|landed)\b", re.I),
      "announces a merge or a release"),
-    (re.compile(r"\b(?:was|were|got|been|is|are|has been|have been)\s+(?:just\s+)?merged\b|\bmerged\s+(?:in)?to\s+(?:the\s+)?(?:main|master|trunk)\b", re.I),
+    (re.compile(r"\bmerged\s+(?:in)?to\s+(?:the\s+)?(?:main|master|trunk|the default branch)\b", re.I),
      "announces a merge"),
     (re.compile(r"\bv?\d+\.\d+(?:\.\d+)?\s+(?:is|are)\s+(?:out|live|released|shipping)\b|\b(?:released|out now|now available)\s*:?\s+v?\d+\.\d+", re.I),
      "announces a release"),
@@ -201,14 +202,14 @@ MEDIA_LIMITS = {  # bytes; the desktop composer's limits for images and GIFs, 51
     "gif": 15 * 2**20, "mp4": 512 * 2**20, "mov": 512 * 2**20,
 }
 VIDEO_EXT = {"mp4", "mov", "gif"}
-_MP4_BOXES = (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip")
+URL_IN_TEXT = re.compile(r"https?://\S+|\bwww\.\S+", re.I)
 
 
 def _release_rule(own_projects: tuple[str, ...]) -> re.Pattern | None:
     names = [re.escape(p) for p in own_projects if p]
     if not names:
         return None
-    return re.compile(rf"\b(?:{'|'.join(names)})\s+v?\d+\.\d+(?:\.\d+)?\b", re.I)
+    return re.compile(rf"(?<![\w.-])(?:{'|'.join(names)})(?![\w-])\s+v?\d+\.\d+(?:\.\d+)?\b", re.I)
 
 
 def pr_problems(text: str, own_projects: tuple[str, ...] = ()) -> list[str]:
@@ -233,8 +234,9 @@ def pr_problems(text: str, own_projects: tuple[str, ...] = ()) -> list[str]:
 def _media_kind(path: pathlib.Path, ext: str) -> bool:
     """True when the file starts with the signature its extension promises.
 
-    This reads the header only. It proves the container type, not that every
-    frame decodes.
+    A header heuristic: it reads 16 bytes and proves neither that the file
+    decodes nor, for MP4/MOV, that it holds a video stream. Video pieces are
+    measured by the content verification loop before they reach the owner.
     """
     with path.open("rb") as f:
         head = f.read(16)
@@ -247,7 +249,7 @@ def _media_kind(path: pathlib.Path, ext: str) -> bool:
     if ext == "webp":
         return head[:4] == b"RIFF" and head[8:12] == b"WEBP"
     if ext in ("mp4", "mov"):
-        return head[4:8] in _MP4_BOXES
+        return head[4:8] == b"ftyp"
     return False
 
 
@@ -269,7 +271,7 @@ def _read_piece_text(root: pathlib.Path, name: object, field: str, problems: lis
         return None
     try:
         text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as e:
+    except (OSError, UnicodeDecodeError) as e:  # PermissionError is an OSError
         problems.append(f"{field}: {name} cannot be read as UTF-8 ({e.__class__.__name__})")
         return None
     if not text.strip():
@@ -283,6 +285,7 @@ def _media_problems(root: pathlib.Path, media: object) -> list[str]:
         return ["no media: an original carries at least one image, GIF or video that shows the idea, the demo or the guide"]
     problems: list[str] = []
     kinds = []
+    seen: set[pathlib.Path] = set()
     for i, m in enumerate(media):
         where = f"media[{i}]"
         if not isinstance(m, dict):
@@ -292,6 +295,10 @@ def _media_problems(root: pathlib.Path, media: object) -> list[str]:
         if path is None:
             problems.append(f"{where}: name a file inside the piece folder")
             continue
+        if path in seen:
+            problems.append(f"{where}: {m['path']} is attached twice")
+            continue
+        seen.add(path)
         ext = path.suffix.lower().lstrip(".")
         if ext not in MEDIA_LIMITS:
             problems.append(f"{where}: {path.name} is not png, jpg, webp, gif, mp4 or mov")
@@ -301,8 +308,12 @@ def _media_problems(root: pathlib.Path, media: object) -> list[str]:
             continue
         if path.stat().st_size > MEDIA_LIMITS[ext]:
             problems.append(f"{where}: {path.name} is over the limit for .{ext}")
-        if not _media_kind(path, ext):
-            problems.append(f"{where}: {path.name} does not start with a .{ext} signature")
+        try:
+            if not _media_kind(path, ext):
+                problems.append(f"{where}: {path.name} does not start with a .{ext} signature")
+        except OSError as e:
+            problems.append(f"{where}: {m['path']} cannot be read ({e.__class__.__name__})")
+            continue
         alt = m.get("alt")
         if ext not in VIDEO_EXT and not (isinstance(alt, str) and alt.strip()):
             problems.append(f"{where}: an image needs alt text")
@@ -314,22 +325,37 @@ def _media_problems(root: pathlib.Path, media: object) -> list[str]:
     return problems
 
 
-def piece_digest(piece_dir: pathlib.Path, spec: dict) -> str:
-    """sha256 over the post, the self-reply and every media file, in manifest order.
+REVIEW_PASS = "PASS"
 
-    A review records this digest; any later edit to the text or the media
-    changes it, so the review no longer covers what would be published.
+
+def piece_digest(piece_dir: pathlib.Path, spec: dict) -> str:
+    """sha256 over what would be published: value, reader_gets, the media list
+    (paths, order, alt text) and the bytes of the post, the self-reply and
+    every media file.
+
+    A review records this digest; any later edit to any of them changes it, so
+    the review no longer covers what would be published. Call it only on a
+    manifest whose shape passed (check_original does); unreadable files hash
+    as missing.
     """
     h = hashlib.sha256()
-    names = [spec.get("post"), spec.get("self_reply")]
-    names += [m.get("path") for m in spec.get("media") or [] if isinstance(m, dict)]
-    for name in names:
+    media = [m for m in spec.get("media") or [] if isinstance(m, dict)] if isinstance(spec.get("media"), list) else []
+    meta = {
+        "value": spec.get("value"),
+        "reader_gets": spec.get("reader_gets"),
+        "media": [{"path": m.get("path"), "alt": m.get("alt")} for m in media],
+    }
+    h.update(json.dumps(meta, sort_keys=True, ensure_ascii=False).encode() + b"\0")
+    for name in [spec.get("post"), spec.get("self_reply")] + [m.get("path") for m in media]:
         path = _inside(piece_dir, name)
         h.update(str(name).encode() + b"\0")
-        if path is not None and path.is_file():
-            with path.open("rb") as f:
-                for chunk in iter(lambda: f.read(1 << 20), b""):
-                    h.update(chunk)
+        try:
+            if path is not None and path.is_file():
+                with path.open("rb") as f:
+                    for chunk in iter(lambda: f.read(1 << 20), b""):
+                        h.update(chunk)
+        except OSError:
+            h.update(b"<unreadable>")
         h.update(b"\0")
     return h.hexdigest()
 
@@ -344,16 +370,9 @@ def check_original(piece_dir: pathlib.Path, own_projects: tuple[str, ...] = (), 
     is worth reading on its own is the cross-provider review's call, then the
     owner's. ready=True also requires the review to cover these exact files.
     """
-    manifest = piece_dir / "piece.json"
-    if not manifest.is_file():
-        return [f"no piece.json in {piece_dir}: build the piece first (references/originals.md)"]
-    try:
-        spec = json.loads(manifest.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as e:
-        return [f"piece.json cannot be read as JSON: {e.__class__.__name__}"]
-    if not isinstance(spec, dict):
-        return ["piece.json must be an object"]
-    problems: list[str] = []
+    spec, problems = load_piece(piece_dir)
+    if spec is None:
+        return problems
     if spec.get("value") not in ORIGINAL_VALUES:
         problems.append("value: say which kind of piece this is: guide, demo or idea")
     reader_gets = spec.get("reader_gets")
@@ -369,14 +388,53 @@ def check_original(piece_dir: pathlib.Path, own_projects: tuple[str, ...] = (), 
         if reply is not None:
             problems += [f"self_reply: {p}" for p in check_draft(reply, "self-reply")]
             problems += [f"self_reply: {p}" for p in pr_problems(reply, own_projects)]
+            if len(URL_IN_TEXT.findall(reply)) > 1:
+                problems.append("self_reply: one link only (the full guide, the demo page or the repo)")
     problems += _media_problems(piece_dir, spec.get("media"))
     if ready:
         review = spec.get("review")
-        digest = review.get("digest") if isinstance(review, dict) else None
-        if not digest:
-            problems.append("review: no review digest; run the cross-provider review of the whole piece and record piece_digest in review.digest")
-        elif digest != piece_digest(piece_dir, spec):
-            problems.append("review: the text or the media changed after the review; review this version again")
+        review = review if isinstance(review, dict) else {}
+        if review.get("verdict") != REVIEW_PASS:
+            problems.append(f"review: the cross-provider review of the whole piece has not passed (verdict must be {REVIEW_PASS})")
+        if not review.get("digest"):
+            problems.append("review: no review digest; record the digest check-original prints for the reviewed piece in review.digest")
+        elif review.get("digest") != piece_digest(piece_dir, spec):
+            problems.append("review: the piece changed after the review (text, media, alt text, value or reader_gets); review this version again")
+    return problems
+
+
+def load_piece(piece_dir: pathlib.Path) -> tuple[dict | None, list[str]]:
+    """The manifest as a dict, or None and the reason. Never raises on bad input."""
+    manifest = piece_dir / "piece.json"
+    if not manifest.is_file():
+        return None, [f"no piece.json in {piece_dir}: build the piece first (references/originals.md)"]
+    try:
+        spec = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        return None, [f"piece.json cannot be read as JSON: {e.__class__.__name__}"]
+    if not isinstance(spec, dict):
+        return None, ["piece.json must be an object"]
+    return spec, []
+
+
+def original_publish_problems(piece_dir: pathlib.Path, box_text: str, attachments: int,
+                              own_projects: tuple[str, ...] = ()) -> list[str]:
+    """Authorize publishing an original: the piece is ready, the composer holds
+    exactly its post, and the composer shows one attachment per media file."""
+    problems = check_original(piece_dir, own_projects=own_projects, ready=True)
+    spec, _ = load_piece(piece_dir)
+    if spec is None:
+        return problems
+    post = _inside(piece_dir, spec.get("post"))
+    try:
+        text = post.read_text(encoding="utf-8") if post is not None and post.is_file() else None
+    except (OSError, UnicodeDecodeError):
+        text = None
+    if text is None or box_text.strip() != text.strip():
+        problems.append("composer text differs from the piece's post")
+    media = spec.get("media") if isinstance(spec.get("media"), list) else []
+    if attachments != len(media):
+        problems.append(f"composer shows {attachments} attachments, the piece has {len(media)}")
     return problems
 
 
@@ -1180,11 +1238,8 @@ def _cmd_check_draft(args: argparse.Namespace) -> None:
 def _cmd_check_original(args: argparse.Namespace) -> None:
     piece = pathlib.Path(args.piece)
     problems = check_original(piece, own_projects=_own_projects(args.config), ready=args.ready)
-    try:
-        spec = json.loads((piece / "piece.json").read_text(encoding="utf-8"))
-        digest = piece_digest(piece, spec) if isinstance(spec, dict) else ""
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        digest = ""
+    spec, _ = load_piece(piece)
+    digest = piece_digest(piece, spec) if spec is not None else ""
     _print({"ok": not problems, "problems": problems, "digest": digest})
     sys.exit(1 if problems else 0)
 
@@ -1295,6 +1350,19 @@ def _cmd_verify(args: argparse.Namespace) -> None:
         draft_ids=draft_ids,
         account_verified=expected.get("account_verified") is True,
     )
+    if not expected.get("parent_id"):
+        # An original. The reply gate above cannot see a piece, so it cannot
+        # authorize one: the piece must be ready, and the composer must hold
+        # its post and one attachment per media file.
+        piece = expected.get("piece")
+        attachments = expected.get("attachments")
+        if not isinstance(piece, str) or not piece:
+            problems.append("an original needs piece: the piece folder it publishes")
+        elif not isinstance(attachments, int) or isinstance(attachments, bool):
+            problems.append("an original needs attachments: the number of files the composer shows")
+        else:
+            own = tuple(expected.get("own_projects") or ())
+            problems.extend(original_publish_problems(pathlib.Path(piece), expected.get("box_text", expected["text"]), attachments, own))
     if live is not None:
         problems.extend(verify_live(expected["handle"], expected["text"], expected.get("parent_id", ""), live))
     _print({"ok": not problems, "problems": problems})

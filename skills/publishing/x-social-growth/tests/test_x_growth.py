@@ -524,7 +524,9 @@ class Publish(unittest.TestCase):
                 "draft_id": "D1",
                 "draft_ids": ["D1"],
                 "text": "Exact",
+                "parent_id": "9",
             }))
+            live.write_text(json.dumps({"author": "owner", "text": "Exact", "parent_id": "9"}))
             ok = subprocess.run(
                 [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
                 capture_output=True, text=True,
@@ -652,6 +654,8 @@ class Originals(unittest.TestCase):
         "es acabo de": "Acabo de publicar el nuevo instalador.",
         "es mergeamos": "Ayer mergeamos el cambio del doctor.",
         "es fusioné": "Ayer lo fusioné.",
+        "lowercase pr #N": "See pr #42 for the patch.",
+        "wrapped #N": "Landed\n#1545 adds lockfile checks.",
     }
     # Real prose with no PR: approved replies from 2026-12-02, and guide text
     # that an over-wide rule refused in review.
@@ -666,6 +670,9 @@ class Originals(unittest.TestCase):
         "In Python 3.12.1, create a virtual environment before you install anything.",
         "Set the accent to Color #123456 and keep the contrast above 4.5.",
         "OpenPR and a product requirements doc (PRD) are different tools.",
+        "The two CSVs were merged by customer ID.",
+        "Before you merge! Color #123456 is the accent we use.",
+        "my-bstack 0.56.1 is a fork with its own changelog.",
     )
 
     def test_declined_originals_fail_in_both_languages(self):
@@ -682,6 +689,10 @@ class Originals(unittest.TestCase):
         for text in self.CONTROLS:
             with self.subTest(text[:30]):
                 self.assertEqual(xg.check_draft(text, "original", own_projects=OWN), [])
+
+    def test_project_names_match_whole_names_only(self):
+        self.assertTrue(xg.pr_problems("We moved to .NET 9.0 last week.", (".NET",)))
+        self.assertEqual(xg.pr_problems("We moved to ASP.NET 9.0 last week.", (".NET",)), [])
 
     def test_a_version_of_someone_elses_tool_is_not_release_news(self):
         self.assertEqual(xg.pr_problems("In bstack 0.56.1, open the doctor.", ()), [])
@@ -803,10 +814,67 @@ class OriginalPiece(unittest.TestCase):
             d = self._piece(pathlib.Path(t))
             self.assertTrue(any(p.startswith("review:") for p in xg.check_original(d, ready=True)))
             spec = json.loads((d / "piece.json").read_text())
-            self._set(d, review={"by": "codex", "digest": xg.piece_digest(d, spec)})
+            digest = xg.piece_digest(d, spec)
+            self._set(d, review={"by": "codex", "verdict": "REVISE", "digest": digest})
+            self.assertTrue(any("has not passed" in p for p in xg.check_original(d, ready=True)))
+            self._set(d, review={"by": "codex", "verdict": "PASS", "digest": digest})
+            self.assertEqual(xg.check_original(d, ready=True), [])
+            for change in ({"reader_gets": "A different promise to the reader, long enough to pass."},
+                           {"value": "idea"},
+                           {"media": [{"path": "media/1.png", "alt": "Other alt text"}]}):
+                with self.subTest(change):
+                    self._set(d, **{**spec, **change, "review": {"verdict": "PASS", "digest": digest}})
+                    self.assertTrue(any("changed after the review" in p for p in xg.check_original(d, ready=True)))
+            self._set(d, **{**spec, "review": {"verdict": "PASS", "digest": digest}})
             self.assertEqual(xg.check_original(d, ready=True), [])
             (d / "post.txt").write_text((d / "post.txt").read_text() + " Edited after review.")
             self.assertTrue(any("changed after the review" in p for p in xg.check_original(d, ready=True)))
+
+    def test_malformed_and_unreadable_inputs_are_problems(self):
+        for media in (True, 1, "media/1.png", [None]):
+            with self.subTest(media=media), tempfile.TemporaryDirectory() as t:
+                d = self._piece(pathlib.Path(t), media=media)
+                self.assertTrue(xg.check_original(d))
+                out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True, text=True)
+                self.assertEqual(out.returncode, 1, out.stderr)
+                self.assertFalse(json.loads(out.stdout)["ok"])
+
+    def test_text_named_mp4_with_a_free_box_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            (d / "media" / "1.mp4").write_bytes(b"the free text in this file")
+            self._set(d, media=[{"path": "media/1.mp4"}])
+            self.assertTrue(any("signature" in p for p in xg.check_original(d)))
+
+    def test_duplicate_attachment_and_two_links_fail(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t), media=[{"path": "media/1.png", "alt": "x"}, {"path": "media/1.png", "alt": "x"}])
+            self.assertTrue(any("attached twice" in p for p in xg.check_original(d)))
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and repo: https://github.com/broomva/b")
+            self.assertTrue(any("one link only" in p for p in xg.check_original(d)))
+
+    def test_verify_publish_gates_an_original_on_its_piece(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            spec = json.loads((d / "piece.json").read_text())
+            self._set(d, review={"verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+            post = (d / "post.txt").read_text()
+            expected = pathlib.Path(t) / "expected.json"
+            base = {"handle": "owner", "signed_in": "owner", "account_verified": True,
+                    "owner_answer": "publish D1", "draft_id": "D1", "draft_ids": ["D1"], "text": post}
+
+            def run(extra):
+                expected.write_text(json.dumps({**base, **extra}))
+                return subprocess.run([sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected)],
+                                      capture_output=True, text=True)
+
+            self.assertEqual(run({}).returncode, 1)  # no piece: an original cannot be authorized
+            self.assertEqual(run({"piece": str(d), "attachments": 1}).returncode, 0)
+            self.assertEqual(run({"piece": str(d), "attachments": 0}).returncode, 1)
+            self.assertEqual(run({"piece": str(d), "attachments": 1, "text": "PR#42 adds a check.",
+                                  "box_text": "PR#42 adds a check."}).returncode, 1)
 
     def test_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as t:
