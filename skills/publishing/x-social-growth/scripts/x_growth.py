@@ -257,6 +257,43 @@ def _media_kind(path: pathlib.Path, ext: str) -> bool:
     return False
 
 
+# --- Input boundary (P20 round 4 on skills#361: STRUCTURAL) ------------------
+# Every file the CLI reads, and every field the original gates use, passes one
+# reader and one schema here before anything hashes, compares or gates on it.
+# Callers never parse input themselves: a bad file or field is a reported
+# problem, never a traceback and never a pass.
+
+
+class BoundaryError(ValueError):
+    """Input that cannot be read or does not have the documented shape."""
+
+
+def read_text_input(path: str) -> str:
+    """UTF-8 text from a file, or from stdin when path is "-"."""
+    try:
+        raw = sys.stdin.buffer.read() if path == "-" else pathlib.Path(path).read_bytes()
+        return raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError, RuntimeError) as e:
+        raise BoundaryError(f"{'stdin' if path == '-' else path} cannot be read as UTF-8 text ({e.__class__.__name__})") from None
+
+
+def read_json_object(path: str | pathlib.Path, label: str) -> dict:
+    """A JSON object from a file; any read, decode, parse or shape failure is a BoundaryError."""
+    try:
+        data = json.loads(pathlib.Path(path).read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError, RuntimeError) as e:
+        raise BoundaryError(f"{label} cannot be read as JSON ({e.__class__.__name__})") from None
+    if not isinstance(data, dict):
+        raise BoundaryError(f"{label} must be a JSON object")
+    return data
+
+
+def _ascii_id(value: str) -> str | None:
+    """A post id: ASCII digits after trimming, or None."""
+    v = value.strip()
+    return v if re.fullmatch(r"[0-9]+", v) else None
+
+
 def _clean_str(value: object) -> bool:
     """A non-empty string with no NUL that encodes as UTF-8 (no lone surrogate)."""
     if not isinstance(value, str) or not value or "\x00" in value:
@@ -274,7 +311,7 @@ def _inside(root: pathlib.Path, name: object) -> pathlib.Path | None:
         return None
     try:
         path = (root / name).resolve()
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
         return None
     return path if root.resolve() in path.parents else None
 
@@ -288,8 +325,9 @@ def _link_key(link: str) -> str:
     scheme, sep, rest = link.partition("://")
     if not sep:
         scheme, rest = "", link
-    host, slash, tail = rest.partition("/")
-    return f"{scheme.lower()}{sep}{host.lower()}{slash}{tail}"
+    cut = min((i for i in (rest.find(c) for c in "/?#") if i >= 0), default=len(rest))
+    host, tail = rest[:cut], rest[cut:]
+    return f"{scheme.lower()}{sep}{host.lower()}{tail}"
 
 
 def count_links(text: str) -> int:
@@ -315,16 +353,19 @@ def _read_piece_text(root: pathlib.Path, name: object, field: str, problems: lis
     if path is None:
         problems.append(f"{field}: name a file inside the piece folder")
         return None
-    if not path.is_file():
-        problems.append(f"{field}: {name} is missing")
-        return None
     try:
+        if not path.is_file():
+            problems.append(f"{field}: {name} is missing")
+            return None
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:  # PermissionError is an OSError
         problems.append(f"{field}: {name} cannot be read as UTF-8 ({e.__class__.__name__})")
         return None
     if not text.strip():
         problems.append(f"{field}: {name} is empty")
+        return None
+    if "\x00" in text:
+        problems.append(f"{field}: {name} contains a NUL byte")
         return None
     return text
 
@@ -352,10 +393,14 @@ def _media_problems(root: pathlib.Path, media: object, own_projects: tuple[str, 
         if ext not in MEDIA_LIMITS:
             problems.append(f"{where}: {path.name} is not png, jpg, webp, gif, mp4 or mov")
             continue
-        if not path.is_file() or path.stat().st_size == 0:
-            problems.append(f"{where}: {m['path']} is missing or empty")
+        try:
+            size = path.stat().st_size if path.is_file() else 0
+        except OSError:
+            size = 0
+        if size == 0:
+            problems.append(f"{where}: {m['path']} is missing, unreadable or empty")
             continue
-        if path.stat().st_size > MEDIA_LIMITS[ext]:
+        if size > MEDIA_LIMITS[ext]:
             problems.append(f"{where}: {path.name} is over the limit for .{ext}")
         try:
             if not _media_kind(path, ext):
@@ -381,7 +426,12 @@ def _media_problems(root: pathlib.Path, media: object, own_projects: tuple[str, 
 REVIEW_PASS = "PASS"
 # A receipt is a real location: an https URL with a dotted host, or a T3 thread
 # link. "https://...", "https:///review" and plain http are not receipts.
-_REVIEW_RECORD_RE = re.compile(r"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?::\d+)?(?:/\S*)?|t3-thread://[A-Za-z0-9][\w%:/.-]*")
+_HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+_REVIEW_RECORD_RE = re.compile(
+    rf"(?i:https)://{_HOST_LABEL}(?:\.{_HOST_LABEL})*\.[A-Za-z]{{2,}}(?::\d+)?"
+    r"(?:/[^\s/]\S*|/\S*[^\s/]|[?#]\S+)"  # a resource: a path, a query or a fragment, not a bare site
+    r"|(?i:t3-thread)://[A-Za-z0-9][\w%:/.-]*"
+)
 
 
 def piece_digest(piece_dir: pathlib.Path, spec: dict) -> str:
@@ -464,20 +514,58 @@ def check_original(piece_dir: pathlib.Path, own_projects: tuple[str, ...] = (), 
     return problems
 
 
+def piece_schema_problems(spec: dict) -> list[str]:
+    """Types and text validity of every manifest field the gates read."""
+    problems: list[str] = []
+
+    def text(key: str, required: bool) -> None:
+        if key not in spec or (not required and spec[key] is None):
+            if required:
+                problems.append(f"{key}: required")
+            return
+        if not _clean_str(spec[key]):
+            problems.append(f"{key}: must be non-empty valid text (no NUL, no lone surrogate)")
+
+    text("value", True)
+    text("reader_gets", True)
+    text("post", True)
+    text("self_reply", False)
+    media = spec.get("media")
+    if not isinstance(media, list):
+        problems.append("media: must be a list")
+    else:
+        for i, m in enumerate(media):
+            if not isinstance(m, dict) or not _clean_str(m.get("path")):
+                problems.append(f"media[{i}]: needs a path (valid text)")
+            elif "alt" in m and m["alt"] is not None and not _clean_str(m["alt"]):
+                problems.append(f"media[{i}]: alt text must be valid text")
+    review = spec.get("review")
+    if review is not None:
+        if not isinstance(review, dict):
+            problems.append("review: must be an object")
+        else:
+            for k in ("by", "record", "verdict", "digest"):
+                if k in review and review[k] is not None and not _clean_str(review[k]):
+                    problems.append(f"review.{k}: must be valid text")
+    return problems
+
+
 def load_piece(piece_dir: pathlib.Path) -> tuple[dict | None, list[str]]:
-    """The manifest as a dict, or None and the reason. Never raises on bad input."""
+    """The manifest as a dict whose schema passed, or None and the reasons. Never raises."""
     manifest = piece_dir / "piece.json"
-    if manifest.is_symlink() or (manifest.exists() and _inside(piece_dir, "piece.json") is None):
-        return None, ["piece.json must be a file inside the piece folder, not a link"]
-    if not manifest.is_file():
-        return None, [f"no piece.json in {piece_dir}: build the piece first (references/originals.md)"]
     try:
-        spec = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
-        return None, [f"piece.json cannot be read as JSON: {e.__class__.__name__}"]
-    if not isinstance(spec, dict):
-        return None, ["piece.json must be an object"]
-    return spec, []
+        if manifest.is_symlink() or (manifest.exists() and _inside(piece_dir, "piece.json") is None):
+            return None, ["piece.json must be a file inside the piece folder, not a link"]
+        if not manifest.is_file():
+            return None, [f"no piece.json in {piece_dir}: build the piece first (references/originals.md)"]
+    except OSError as e:
+        return None, [f"piece.json cannot be read ({e.__class__.__name__})"]
+    try:
+        spec = read_json_object(manifest, "piece.json")
+    except BoundaryError as e:
+        return None, [str(e)]
+    schema = piece_schema_problems(spec)
+    return (None, schema) if schema else (spec, [])
 
 
 def original_publish_problems(piece_dir: pathlib.Path, box_text: str, attachments: int,
@@ -1295,11 +1383,9 @@ def _own_projects(config: str | None) -> tuple[str, ...]:
     if not config:
         return ()
     try:
-        data = json.loads(pathlib.Path(config).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
-        sys.exit(f"parameter file {config} cannot be read as JSON: {e.__class__.__name__}")
-    if not isinstance(data, dict):
-        sys.exit(f"parameter file {config} must be a JSON object")
+        data = read_json_object(config, f"parameter file {config}")
+    except BoundaryError as e:
+        sys.exit(str(e))
     try:
         return own_projects_value(data.get("own_projects"))
     except ValueError as e:
@@ -1307,7 +1393,11 @@ def _own_projects(config: str | None) -> tuple[str, ...]:
 
 
 def _cmd_check_draft(args: argparse.Namespace) -> None:
-    text = sys.stdin.read() if args.file == "-" else pathlib.Path(args.file).read_text()
+    try:
+        text = read_text_input(args.file)
+    except BoundaryError as e:
+        _print({"ok": False, "problems": [str(e)]})
+        sys.exit(1)
     problems = check_draft(text, args.kind, pronouns=args.pronouns, own_projects=_own_projects(args.config))
     _print({"ok": not problems, "problems": problems})
     sys.exit(1 if problems else 0)
@@ -1391,63 +1481,133 @@ def _cmd_parse(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
-def _load_object(path: str, label: str) -> dict:
+def validate_expected(e: dict) -> tuple[dict, list[str]]:
+    """The expected file's fields, typed and normalized, or the problems.
+
+    One normalized parent id serves both the duplicate check and the choice
+    between the reply gate and the original gate.
+    """
+    problems: list[str] = []
+    out: dict = {}
+
+    def text(key: str, required: bool, default: str | None = "") -> None:
+        v = e.get(key)
+        if v is None:
+            if required:
+                problems.append(f"expected file {key}: required")
+            out[key] = default
+        elif not isinstance(v, str) or (v and not _clean_str(v)):
+            problems.append(f"expected file {key}: must be valid text")
+            out[key] = default
+        else:
+            out[key] = v
+
+    text("handle", True)
+    if out["handle"] is not None and not str(out["handle"]).strip():
+        problems.append("expected file handle: required")
+    text("text", True)
+    text("signed_in", False)
+    text("owner_answer", False)
+    text("draft_id", False)
+    text("box_text", False, None)
+    text("piece", False, None)
+    parent = e.get("parent_id")
+    if parent is None or parent == "":
+        out["parent_id"] = ""
+    elif isinstance(parent, str) and _ascii_id(parent) is not None:
+        out["parent_id"] = _ascii_id(parent)
+    else:
+        problems.append("expected file parent_id: a post id (ASCII digits) for a reply, or empty for an original")
+        out["parent_id"] = ""
+    prior = e.get("prior_parent_ids")
+    out["prior_parent_ids"] = set()
+    if prior is not None:
+        if not isinstance(prior, list) or not all(isinstance(x, str) and _ascii_id(x) is not None for x in prior):
+            problems.append("expected file prior_parent_ids: a list of post ids (ASCII digits)")
+        else:
+            out["prior_parent_ids"] = {_ascii_id(x) for x in prior}
+    ids = e.get("draft_ids")
+    if ids is None:
+        out["draft_ids"] = []
+    elif not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
+        problems.append("expected file draft_ids: a list of strings")
+        out["draft_ids"] = []
+    else:
+        out["draft_ids"] = ids
+    out["account_verified"] = e.get("account_verified") is True
+    out["attachments"] = e.get("attachments")
     try:
-        data = json.loads(pathlib.Path(path).read_text())
-    except (OSError, json.JSONDecodeError) as exc:
-        sys.exit(f"{label} is not readable JSON ({exc})")
-    if not isinstance(data, dict):
-        sys.exit(f"{label} must be a JSON object")
-    return data
+        out["own_projects"] = own_projects_value(e.get("own_projects"))
+    except ValueError as err:
+        problems.append(f"expected file {err}")
+        out["own_projects"] = ()
+    return out, problems
+
+
+def validate_live(live: dict) -> tuple[dict, list[str]]:
+    """The live observation's fields, typed and normalized, or the problems."""
+    problems: list[str] = []
+    out: dict = {}
+    for key in ("author", "text"):
+        v = live.get(key)
+        if not isinstance(v, str) or (v and not _clean_str(v)):
+            problems.append(f"live file {key}: must be text (a missing field is a failed check)")
+            out[key] = None
+        else:
+            out[key] = v
+    parent = live.get("parent_id")
+    if parent is None or parent == "":
+        out["parent_id"] = ""
+    elif isinstance(parent, str) and _ascii_id(parent) is not None:
+        out["parent_id"] = _ascii_id(parent)
+    else:
+        problems.append("live file parent_id: a post id (ASCII digits) or empty")
+        out["parent_id"] = None
+    return out, problems
 
 
 def _cmd_verify(args: argparse.Namespace) -> None:
-    expected = _load_object(args.expected, "expected file")
-    # A supplied live file is checked even when the object is empty. An empty
-    # object used to be skipped (`if live:`), so `{}` passed with no author,
-    # parent, or text check. Omit the live argument only for the pre-click gate.
-    live = _load_object(args.live, "live file") if args.live else None
-    owner_answer = expected.get("owner_answer", "")
-    draft_id = expected.get("draft_id", "")
-    draft_ids = expected.get("draft_ids") or []
-    if not isinstance(owner_answer, str):
-        sys.exit("expected file owner_answer must be a string")
-    if not isinstance(draft_id, str):
-        sys.exit("expected file draft_id must be a string")
-    if isinstance(draft_ids, str) or not isinstance(draft_ids, list) or any(not isinstance(i, str) for i in draft_ids):
-        sys.exit("expected file draft_ids must be a list of strings")
+    def fail(problems: list[str]) -> None:
+        _print({"ok": False, "problems": problems})
+        sys.exit(1)
+
+    try:
+        raw = read_json_object(args.expected, "expected file")
+        # A supplied live file is checked even when the object is empty: `{}`
+        # is a miss. Omit the live argument only for the pre-click gate.
+        raw_live = read_json_object(args.live, "live file") if args.live else None
+    except BoundaryError as e:
+        fail([str(e)])
+    expected, problems = validate_expected(raw)
+    live = None
+    if raw_live is not None:
+        live, live_problems = validate_live(raw_live)
+        problems += live_problems
+    if problems:
+        fail(problems)
     problems = preclick_gate(
-        expected.get("signed_in", ""),
+        expected["signed_in"],
         expected["handle"],
-        expected.get("parent_id", ""),
-        set(expected.get("prior_parent_ids") or []),
+        expected["parent_id"],
+        expected["prior_parent_ids"],
         expected["text"],
-        expected.get("box_text", expected["text"]),
-        owner_answer=owner_answer,
-        draft_id=draft_id,
-        draft_ids=draft_ids,
-        account_verified=expected.get("account_verified") is True,
+        expected["box_text"] if expected["box_text"] is not None else expected["text"],
+        owner_answer=expected["owner_answer"],
+        draft_id=expected["draft_id"],
+        draft_ids=expected["draft_ids"],
+        account_verified=expected["account_verified"],
     )
-    parent = expected.get("parent_id", "")
-    if not (isinstance(parent, str) and re.fullmatch(r"[0-9]+", parent.strip())):
-        # An original: no reply parent (an id is digits; anything else is not a
-        # parent). The reply gate above cannot see a piece, so it cannot
+    if not expected["parent_id"]:
+        # An original. The reply gate above cannot see a piece, so it cannot
         # authorize one: the piece must be ready, and the composer, read back
         # explicitly, must hold its post and one attachment per media file.
-        if parent not in ("", None):
-            problems.append("parent_id is not a post id: give digits for a reply, or leave it empty for an original")
-        piece = expected.get("piece")
-        if not isinstance(piece, str) or not piece:
+        if not expected["piece"]:
             problems.append("an original needs piece: the piece folder it publishes")
         else:
-            try:
-                own = own_projects_value(expected.get("own_projects"))
-            except ValueError as e:
-                own = ()
-                problems.append(str(e))
-            problems.extend(original_publish_problems(pathlib.Path(piece), expected.get("box_text"), expected.get("attachments"), own))
+            problems.extend(original_publish_problems(pathlib.Path(expected["piece"]), expected["box_text"],
+                                                      expected["attachments"], expected["own_projects"]))
     if live is not None:
-        problems.extend(verify_live(expected["handle"], expected["text"], expected.get("parent_id", ""), live))
+        problems.extend(verify_live(expected["handle"], expected["text"], expected["parent_id"], live))
     _print({"ok": not problems, "problems": problems})
     sys.exit(1 if problems else 0)
 
