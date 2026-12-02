@@ -557,8 +557,8 @@ reflexes:
     m3: "sealed v2 (be7726d): recall 0.9 (9/10), false fire 0.6 (3/5), fails 0.60 / 0.20; v1 (a272659, 3/2): recall 0.67, false fire 0.5"
     priority: 38
     when:
-      - phrases: [handoff, fresh-session, fresh session, for the next session, for the next agent,
-                  resume tomorrow, leave off]
+      - phrases: [handoff, fresh session, for the next session, for the next agent,
+                  resume tomorrow]
     line: "A handoff is the `handoff` skill's `docs/handoffs/YYYY-MM-DD-<arc>.md`: TL;DR, state snapshot, PR table, first action."
     signature: [{tool: Skill, name: handoff}]
     source: "skills/orchestration/handoff/SKILL.md"
@@ -701,3 +701,18 @@ reflexes:
     line: "Directed, reproducible code-first motion with a render contract is the `motion-lab` skill."
     signature: [{tool: Skill, name: motion-lab}]
     source: "skills/video/motion-lab/SKILL.md"
+
+  - id: skill.checkable
+    kind: skill
+    skill: checkable
+    skill_source: skills/governance/checkable/SKILL.md
+    routing: skills/governance/checkable/evals/prompts.json
+    status: listed
+    m3: "no sealed held-out set yet; on the skill's own 7 author-written eval prompts: recall 0.75 (3/4), false fire 0.00 (0/3)"
+    priority: 39
+    when:
+      - phrases: [make this checkable, "/checkable", how would we trust agents with this,
+                  state this problem for the fleet, each claim]
+    line: "Stating a problem as claims a checker can refuse is the `checkable` skill."
+    signature: [{tool: Skill, name: checkable}]
+    source: "skills/governance/checkable/SKILL.md"
