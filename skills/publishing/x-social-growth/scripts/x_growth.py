@@ -341,15 +341,22 @@ _HTTPS_LINK_RE = re.compile(
 _LINK_TRAIL = ".,;:!?)]}>\"'"
 
 
+_SCHEME_RE = re.compile(r"(?i)[a-z][a-z0-9+.-]*://|\bwww\.")
+
+
 def self_reply_link_problems(text: str) -> list[str]:
-    """Exactly one full https:// link with a real host; no other URL or bare host."""
+    """Exactly one full https:// link with a real host; no other URL or bare host.
+
+    Links are counted by scheme, so two URLs glued together without a space
+    ("https://a/x,https://b/y") count as two."""
     links = [m.group(0).rstrip(_LINK_TRAIL) for m in URL_IN_TEXT.finditer(text)]
+    schemes = len(_SCHEME_RE.findall(text))
     problems = [f"{_show(u)} is not a full https:// link with a real host"
                 for u in links if not _HTTPS_LINK_RE.fullmatch(u)]
     rest = URL_IN_TEXT.sub(" ", text)
     if any(m.group(1).lower() not in FILE_EXTENSIONS for m in HOST_RE.finditer(rest)):
         problems.append("write the link as a full https:// URL; a bare host (or an email address) is not allowed here")
-    if len(links) != 1:
+    if len(links) != 1 or schemes != 1:
         problems.append("exactly one link: the full guide, the demo page or the repo")
     return problems
 
@@ -1424,6 +1431,9 @@ def _cmd_check_draft(args: argparse.Namespace) -> None:
 
 
 def _cmd_check_original(args: argparse.Namespace) -> None:
+    if not args.piece.strip():
+        _print({"ok": False, "problems": ["give the piece folder: an empty path is not a piece"], "digest": ""})
+        sys.exit(1)
     piece = pathlib.Path(args.piece)
     problems = check_original(piece, own_projects=_own_projects(args.config), ready=args.ready)
     spec, _ = load_piece(piece)
@@ -1527,11 +1537,11 @@ def validate_expected(e: dict) -> tuple[dict, list[str]]:
     for key in ("handle", "text"):
         if isinstance(out.get(key), str) and not out[key].strip():
             problems.append(f"expected file {key}: required (not blank)")
-    if isinstance(out.get("draft_id"), str) and out["draft_id"] and not out["draft_id"].strip():
-        problems.append("expected file draft_id: not blank")
     text("signed_in", False)
     text("owner_answer", False)
     text("draft_id", False)
+    if isinstance(out.get("draft_id"), str) and out["draft_id"] and not out["draft_id"].strip():
+        problems.append("expected file draft_id: not blank")
     text("box_text", False, None)
     text("piece", False, None)
     if "piece" in e and e["piece"] is not None and not (isinstance(out.get("piece"), str) and out["piece"].strip()):

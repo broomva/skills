@@ -934,7 +934,9 @@ class OriginalPiece(unittest.TestCase):
                "Write to user@broomva.tech for the guide.",
                "Guide: https://broomva.tech/a and demo: https://broomva.tech/b",
                "Guide: https://broomva.tech/a and the demo at example.com/demo",
-               "The full guide is on the site.")
+               "The full guide is on the site.",
+               "Guide: https://broomva.tech/a,https://evil.com/b",
+               "Guide: https://broomva.tech/ahttps://evil.com/b")
         for text in bad:
             with self.subTest(text=text):
                 self.assertTrue(xg.self_reply_link_problems(text))
@@ -1136,6 +1138,18 @@ class Boundary(unittest.TestCase):
                 self.assertTrue(any("duplicate" in p for p in json.loads(out.stdout)["problems"]))
             expected.write_text(json.dumps({**base, "parent_id": "123", "prior_parent_ids": "123"}))
             self._no_crash(self._run("verify-publish", str(expected)), "scalar prior")
+
+    def test_blank_draft_id_alone_is_refused_by_the_schema(self):
+        _, problems = xg.validate_expected({"handle": "owner", "text": "Exact", "parent_id": "9",
+                                            "owner_answer": "all", "draft_id": "   ", "draft_ids": ["D1"]})
+        self.assertTrue(any("draft_id: not blank" in p for p in problems))
+
+    def test_empty_piece_path_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", ""], capture_output=True,
+                                 text=True, cwd=d)
+            self._no_crash(out, "empty piece path from inside a piece")
 
     def test_print_never_emits_invalid_utf8(self):
         script = ("import sys; sys.path.insert(0, sys.argv[1]); import x_growth as xg; "
