@@ -1,0 +1,64 @@
+name: test-x-social-growth
+
+# Python test gate for the x-social-growth skill.
+
+on:
+  pull_request:
+    paths:
+      - 'skills/publishing/x-social-growth/**'
+      - '.github/workflows/test-x-social-growth.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/publishing/x-social-growth/**'
+      - '.github/workflows/test-x-social-growth.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: test-x-social-growth-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: skills/publishing/x-social-growth
+
+jobs:
+  test:
+    name: pytest (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install deps
+        run: pip install pytest
+      - name: Tests
+        run: python -m pytest -q tests
+
+  dogfood:
+    name: linter accepts a clean draft and rejects an em dash
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Clean reply exits 0
+        working-directory: skills/publishing/x-social-growth
+        run: |
+          printf '%s\n' 'I want strict gates on irreversible actions, and at the same time I do not want the server deciding my risk tolerance.' > /tmp/clean.txt
+          python3 scripts/x_growth.py check-draft --kind reply /tmp/clean.txt
+      - name: Em dash exits 1
+        working-directory: skills/publishing/x-social-growth
+        run: |
+          printf '%s\n' 'Gates matter — a lot.' > /tmp/bad.txt
+          if python3 scripts/x_growth.py check-draft --kind reply /tmp/bad.txt; then
+            echo "::error::em dash passed the linter"
+            exit 1
+          fi
