@@ -281,7 +281,7 @@ def cmd_wrapped(args: argparse.Namespace) -> int:
             return 2
     hide = list(config.get("wrapped_hide_topics", [])) + list(args.hide_topic or [])
     try:
-        payload = Wr.build_payload(summary, args.year, reflect, hide, through)
+        payload = Wr.build_payload(summary, args.year, reflect, hide, through, show_topics=args.show_topics)
     except Wr.NoDataError as exc:
         print(f"wrapped: {exc}", file=sys.stderr)
         return 3
@@ -363,6 +363,8 @@ def main(argv: list[str] | None = None) -> int:
     p_wrapped.add_argument("--reflect", help="reflect data.json (default: the reflect step's own, if it ran)")
     p_wrapped.add_argument("--no-reflect", action="store_true", help="ledger cards only")
     p_wrapped.add_argument("--hide-topic", action="append", help="topic never shown (repeatable)")
+    p_wrapped.add_argument("--show-topics", action="store_true",
+                           help="show reflect topic names (free text a model wrote; off by default, read before sharing)")
     p_wrapped.add_argument("--outdir", default="./year-in-ai-wrapped")
     p_wrapped.add_argument("--render", action="store_true", help="render, master, mux and run filmcraft verify")
     p_wrapped.add_argument("--install-playwright", action="store_true", help="install Playwright in --outdir if absent")

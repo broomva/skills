@@ -44,8 +44,11 @@ AGENT_TYPE = {
     "corrective": ("The Editor", "You steered closely and corrected often."),
 }
 CORE = ["intro", "first", "prompts", "words", "read", "month", "hour", "days", "harnesses"]
-REFLECT_CORE = ["topics", "scale"]
-REFLECT_TAIL = ["shipped", "type"]
+# Fixed vocabularies from the digest schema (reflect/digest.py). Only these
+# labels reach the reel by default: a topic name is free text a model wrote,
+# so it can carry a client or a phrase from a prompt, and is opt-in.
+KINDS = ("build", "fix", "research", "review", "operations", "planning", "writing", "design", "data",
+         "learning", "meta", "personal")
 
 
 class NoDataError(ValueError):
@@ -57,22 +60,26 @@ def _day(iso: str) -> str:
     return f"{MON[d.month]} {d.day}"
 
 
-def plan_cards(has_reflect: bool, has_agents: bool = True, harnesses: int = 2) -> List[str]:
+def plan_cards(has_reflect: bool, has_agents: bool = True, harnesses: int = 2, has_hours: bool = True,
+               show_topics: bool = False, has_steering: bool = True) -> List[str]:
     """Card ids in order. The busiest day sits in the middle, where the score drops.
 
     A card the data cannot carry is left out rather than shown empty: no
     agent-to-agent replies drops "agents"; a single harness drops the ranking.
     """
-    core = [c for c in CORE if c != "harnesses" or harnesses >= 2]
-    body = core + (REFLECT_CORE if has_reflect else []) + (["agents"] if has_agents else []) \
-        + (REFLECT_TAIL if has_reflect else [])
+    core = [c for c in CORE if (c != "harnesses" or harnesses >= 2) and (c != "hour" or has_hours)]
+    reflect_core = ["topics" if show_topics else "kinds", "scale"]
+    tail = ["shipped"] + (["type"] if has_steering else [])
+    body = core + (reflect_core if has_reflect else []) + (["agents"] if has_agents else []) \
+        + (tail if has_reflect else [])
     total = len(body) + 2  # busiest + outro
     body.insert(total // 2, "busiest")
     return body + ["outro"]
 
 
 def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
-                  hide_topics: Iterable[str] = (), reflect_through: Optional[str] = None) -> dict:
+                  hide_topics: Iterable[str] = (), reflect_through: Optional[str] = None,
+                  show_topics: bool = False) -> dict:
     """Aggregates for the reel. ``summary`` is ``attention.fold`` output for the year."""
     act, written, read = summary["activity"], summary["written"], summary["read"]
     if not written["prompts"] or not act.get("first_day"):
@@ -95,7 +102,9 @@ def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
     busy = act["busiest_days"][0]
     out = {
         "year": year,
-        "plan": plan_cards(reflect is not None, summary["agents_own"]["replies"] > 0, len(families)),
+        "plan": plan_cards(reflect is not None, summary["agents_own"]["replies"] > 0, len(families),
+                           sum(hours) > 0, show_topics,
+                           any(s["name"] in AGENT_TYPE for s in (reflect or {}).get("steering", []))),
         "first_day": _day(act["first_day"]),
         "last_day": _day(act["last_day"]),
         "prompts": written["prompts"],
@@ -123,15 +132,14 @@ def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
         "calendar": cal,
         "ledger_rows": summary.get("ledger_rows", 0),
         "reflect_through": None,
-        "topics": [], "steering": [],
+        "topics": [], "steering": [], "kinds": [],
         "agent_type": {"name": "", "line": ""},
     }
     if reflect is not None:
         hide = {t.lower() for t in hide_topics}
         status = {s["name"]: s for s in reflect.get("outcome_status", [])}
-        steering = reflect.get("steering", [])
-        top = steering[0]["name"] if steering else "directed"
-        name, line = AGENT_TYPE.get(top, (f"The {top.title()}", "That was your most common way to steer."))
+        steering = [s for s in reflect.get("steering", []) if s["name"] in AGENT_TYPE]
+        name, line = AGENT_TYPE[steering[0]["name"]] if steering else ("", "")
         totals, outcomes = reflect["totals"], reflect["outcomes"]
         out.update({
             "reflect_through": _day(reflect_through) if reflect_through else out["last_day"],
@@ -140,8 +148,9 @@ def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
             "subagents": totals["subagents"],
             "corrected_pct": totals["episodes_with_corrections_pct"],
             "steering": [[s["name"], s["pct"]] for s in steering[:3]],
+            "kinds": [[k["name"], k["pct"]] for k in reflect.get("kinds", []) if k["name"] in KINDS][:5],
             "topics": [[t["name"], t["count"]] for t in reflect.get("topics", [])
-                       if t["name"].lower() not in hide][:5],
+                       if t["name"].lower() not in hide][:5] if show_topics else [],
             "merged_prs": outcomes["merged_prs_linked"],
             "shipped": status.get("shipped", {}).get("count", 0),
             "agent_type": {"name": name, "line": line},

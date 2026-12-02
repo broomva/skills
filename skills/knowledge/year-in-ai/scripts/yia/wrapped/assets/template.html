@@ -11,26 +11,26 @@ html, body { margin: 0; background: #160C2E; }
 .card { position: absolute; inset: 0; background: var(--bg); color: var(--fg); display: none; }
 .card canvas { position: absolute; inset: 0; width: 1080px; height: 1920px; }
 .content { position: absolute; inset: 0; }
-.blk { position: absolute; left: 84px; right: 84px; font-family: "Bric"; font-weight: 800; letter-spacing: -0.035em; line-height: 0.9; }
+.blk { position: absolute; left: 143px; right: 142px; font-family: "Bric"; font-weight: 800; letter-spacing: -0.035em; line-height: 0.9; }
 .m { display: block; overflow: hidden; padding: 0.06em 0 0.1em; margin: -0.06em 0 -0.1em; }
 .u { display: inline-block; }
 .k { font-family: "Mono"; font-weight: 700; font-size: 34px; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; }
-.xl { font-size: 250px; font-stretch: 78%; }
-.l { font-size: 150px; font-stretch: 82%; }
-.ml { font-size: 104px; font-stretch: 88%; }
-.md { font-size: 76px; font-stretch: 92%; letter-spacing: -0.025em; line-height: 0.98; }
-.sm { font-size: 50px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.12; font-stretch: 100%; }
+.xl { font-size: 196px; font-stretch: 78%; }
+.l { font-size: 128px; font-stretch: 82%; }
+.ml { font-size: 90px; font-stretch: 88%; }
+.md { font-size: 66px; font-stretch: 92%; letter-spacing: -0.025em; line-height: 0.98; }
+.sm { font-size: 44px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.12; font-stretch: 100%; }
 .ac { color: var(--ac); }
 .pill { display: inline-block; background: var(--ac); color: var(--bg); border-radius: 999px; padding: 0.04em 0.34em 0.1em; }
-.row { position: absolute; left: 84px; right: 84px; height: 150px; display: flex; align-items: center; gap: 34px; font-family: "Bric"; font-weight: 800; }
-.row .n { font-family: "Mono"; font-size: 54px; width: 70px; color: var(--ac); }
-.row .t { font-size: 70px; letter-spacing: -0.03em; font-stretch: 86%; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .v { font-family: "Mono"; font-size: 34px; opacity: 0.8; }
+.row { position: absolute; left: 143px; right: 208px; height: 140px; display: flex; align-items: center; gap: 34px; font-family: "Bric"; font-weight: 800; }
+.row .n { font-family: "Mono"; font-size: 46px; width: 56px; color: var(--ac); }
+.row .t { font-size: 60px; letter-spacing: -0.03em; font-stretch: 86%; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .v { font-family: "Mono"; font-size: 30px; opacity: 0.8; }
 .bar { position: absolute; left: 0; bottom: 0; height: 10px; background: var(--ac); border-radius: 6px; transform-origin: left center; }
-.tile { position: absolute; width: 440px; height: 270px; border-radius: 34px; background: var(--ac); color: var(--bg); padding: 30px 36px; box-sizing: border-box; font-family: "Bric"; font-weight: 800; }
-.tile .tk { font-family: "Mono"; font-size: 24px; letter-spacing: 0.08em; text-transform: uppercase; }
-.tile .tv { font-size: 104px; letter-spacing: -0.04em; font-stretch: 80%; line-height: 1; margin-top: 26px; }
-.foot { position: absolute; left: 84px; right: 84px; bottom: 96px; font-family: "Mono"; font-weight: 700; font-size: 24px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; line-height: 1.5; }
+.tile { position: absolute; width: 345px; height: 250px; border-radius: 34px; background: var(--ac); color: var(--bg); padding: 30px 36px; box-sizing: border-box; font-family: "Bric"; font-weight: 800; }
+.tile .tk { font-family: "Mono"; font-size: 30px; letter-spacing: 0.08em; text-transform: uppercase; }
+.tile .tv { font-size: 88px; letter-spacing: -0.04em; font-stretch: 80%; line-height: 1; margin-top: 26px; }
+.foot { position: absolute; left: 143px; right: 208px; bottom: 300px; font-family: "Mono"; font-weight: 700; font-size: 30px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; line-height: 1.5; }
 </style>
 </head>
 <body>
@@ -114,7 +114,7 @@ const pill = (g, x, y, w, h, col) => { g.beginPath(); g.roundRect(x, y, w, h, Ma
 card("intro", pal(PINK, INK, LIME, VIOLET),
   `<div class="blk k" style="top:150px">${up("", "Your " + D.year, -1)}</div>
    <div class="blk xl" style="top:1240px">${up("", "Wrapped", 0.35)}</div>
-   <div class="blk sm" style="top:1520px">${up("", "A year with agents,", 0.7)}${up("", "told in numbers.", 0.8)}</div>`,
+   <div class="blk sm" style="top:1450px">${up("", "A year with agents,", 0.7)}${up("", "told in numbers.", 0.8)}</div>`,
   (g, lt, t, P) => {
     const s = lerp(0.55, 1, outBack(pr(lt, 0, 1.1))), b = pulse(t);
     blob(g, 610, 760, 400 * s, t, 0.12, P.alt, 1);
@@ -127,9 +127,9 @@ card("first", pal(LIME, INK, VIOLET, PINK),
   `<div class="blk k" style="top:150px">${up("", "It started on", 0.15)}</div>
    <div class="blk xl ac" style="top:640px">${up("", D.first_day, 0.3)}</div>
    <div class="blk md" style="top:1000px">${up("", "Your first prompt", 0.6)}${up("", "of the year.", 0.7)}</div>
-   <div class="blk sm" style="top:1520px">${up("", "You did not really stop.", 1.1)}</div>`,
+   <div class="blk sm" style="top:1440px">${up("", "You did not really stop.", 1.1)}</div>`,
   (g, lt, t, P) => {
-    for (let k = 0; k < 5; k++) squiggle(g, -40, 1300 + k * 44, 1160, 22, 0.018, t * 3 + k * 0.8, k % 2 ? P.alt : P.ac, 12, out4(pr(lt, 0.4 + k * 0.08, 1.2)));
+    for (let k = 0; k < 5; k++) squiggle(g, -40, 1190 + k * 40, 1160, 22, 0.018, t * 3 + k * 0.8, k % 2 ? P.alt : P.ac, 12, out4(pr(lt, 0.4 + k * 0.08, 1.2)));
     blob(g, 930, 330, 170 * outBack(pr(lt, 0.2, 0.9)), t, 0.18, P.alt, 3);
   });
 
@@ -138,7 +138,7 @@ card("prompts", pal(VIOLET, CREAM, ORANGE, LIME),
   `<div class="blk k" style="top:150px">${up("", "You wrote", 0.1)}</div>
    <div class="blk xl ac" style="top:620px">${up("", cnt(D.prompts, "n", 0.25), 0.2)}</div>
    <div class="blk ml" style="top:900px">${up("", "prompts", 0.45)}</div>
-   <div class="blk sm" style="top:1480px">${up("", "About " + D.per_day + " on every day", 0.9)}${up("", "you showed up.", 1.0)}</div>`,
+   <div class="blk sm" style="top:1420px">${up("", "About " + D.per_day + " on every day", 0.9)}${up("", "you showed up.", 1.0)}</div>`,
   (g, lt, t, P) => {
     rings(g, 1160, 2040, 300, 70, 7, P.ac, 22, pr(lt, 0.1, 1.6), t);
     const n = Math.floor(out4(pr(lt, 0.25, 1.6)) * 60);
@@ -152,7 +152,7 @@ card("words", pal(ORANGE, INK, CYAN, CREAM),
   `<div class="blk k" style="top:150px">${up("", "In your own words", 0.1)}</div>
    <div class="blk l" style="top:320px">${up("", cnt(D.authored_words, "n", 0.25), 0.2)}</div>
    <div class="blk md" style="top:490px">${up("", "words written", 0.45)}</div>
-   <div class="blk ml ac" style="top:1500px">${up("", "≈ " + D.novels + " novels", 1.2)}</div>`,
+   <div class="blk ml ac" style="top:1420px">${up("", "≈ " + D.novels + " novels", 1.2)}</div>`,
   (g, lt, t, P) => {
     const books = Math.ceil(D.novels), b = pulse(t);
     for (let k = 0; k < books; k++) {
@@ -170,8 +170,8 @@ card("read", pal(INK, CREAM, PINK, CYAN),
   `<div class="blk k" style="top:150px">${up("", "And you read", 0.1)}</div>
    <div class="blk xl ac" style="top:620px">${up("", cnt(D.read_central, "m", 0.25), 0.2)}</div>
    <div class="blk ml" style="top:900px">${up("", "words back", 0.45)}</div>
-   <div class="blk l" style="top:1300px">${up("", `<span class="pill">${D.ratio.toFixed(1)} : 1</span>`, 1.0)}</div>
-   <div class="blk sm" style="top:1520px">${up("", "words read for every word you wrote.", 1.25)}</div>
+   <div class="blk l" style="top:1180px">${up("", `<span class="pill">${D.ratio.toFixed(1)} : 1</span>`, 1.0)}</div>
+   <div class="blk sm" style="top:1350px">${up("", "words read for every word you wrote.", 1.25)}</div>
    <div class="foot">${up("", "range " + mill(D.read_low) + " – " + mill(D.read_high) + " · 60–70% of each final reply", 1.6)}</div>`,
   (g, lt, t, P) => {
     g.save();
@@ -189,26 +189,26 @@ card("month", pal(CYAN, INK, PINK, VIOLET),
    <div class="blk l" style="top:320px">${up("", D.peak_month, 0.25)}</div>
    <div class="blk sm" style="top:520px">${up("", fmt(D.peak_month_n) + " prompts in " + D.peak_month_days + " days.", 0.6)}</div>`,
   (g, lt, t, P) => {
-    const M = D.months, max = Math.max(...M.map((m) => m[1])), bw = 912 / M.length;
+    const M = D.months, max = Math.max(...M.map((m) => m[1])), bw = 729 / M.length;
     M.forEach(([name, n], k) => {
-      const q = outBack(pr(lt, 0.5 + k * 0.08, 0.7)), h = (n / max) * 760 * q, x = 84 + k * bw, top = M[k][1] === max;
+      const q = outBack(pr(lt, 0.5 + k * 0.08, 0.7)), h = (n / max) * 640 * q, x = 143 + k * bw, top = M[k][1] === max;
       g.fillStyle = top ? P.ac : P.fg; g.globalAlpha = top ? 1 : 0.88;
-      g.beginPath(); g.roundRect(x + 6, 1620 - h, bw - 12, Math.max(h, 1), [22, 22, 6, 6]); g.fill();
-      g.globalAlpha = 1; g.fillStyle = P.fg; g.font = "700 26px Mono"; g.textAlign = "center"; g.fillText(name.toUpperCase(), x + bw / 2, 1680);
+      g.beginPath(); g.roundRect(x + 5, 1520 - h, bw - 10, Math.max(h, 1), [18, 18, 5, 5]); g.fill();
+      g.globalAlpha = 1; g.fillStyle = P.fg; g.font = "700 30px Mono"; g.textAlign = "center"; g.fillText(name.toUpperCase().slice(0, bw < 70 ? 1 : 3), x + bw / 2, 1585);
     });
-    if (lt > 1.6) burst(g, 84 + M.findIndex((m) => m[1] === max) * bw + bw / 2, 1620 - 790, 60 * outBack(pr(lt, 1.6, 0.5)) * (1 + 0.1 * pulse(t)), 36, 9, t, P.alt);
+    if (lt > 1.6) burst(g, 143 + M.findIndex((m) => m[1] === max) * bw + bw / 2, 1520 - 670, 60 * outBack(pr(lt, 1.6, 0.5)) * (1 + 0.1 * pulse(t)), 36, 9, t, P.alt);
   });
 
 /* 06 · peak hour */
 card("hour", pal(PINK, INK, LIME, CREAM),
   `<div class="blk k" style="top:150px">${up("", "Peak hour", 0.1)}</div>
    <div class="blk xl" style="top:300px">${up("", hr(D.peak_hour), 0.25)}</div>
-   <div class="blk sm" style="top:1560px">${up("", "<b>" + D.night_share_pct + "%</b> of your prompts", 0.9)}${up("", "came after midnight.", 1.0)}</div>`,
+   <div class="blk sm" style="top:1450px">${up("", "<b>" + D.night_share_pct + "%</b> of your prompts", 0.9)}${up("", "came after midnight.", 1.0)}</div>`,
   (g, lt, t, P) => {
-    const cx = 540, cy = 1060, R0 = 150, max = Math.max(...D.by_hour);
+    const cx = 520, cy = 1010, R0 = 120, max = Math.max(...D.by_hour);
     g.save(); g.lineCap = "round";
     D.by_hour.forEach((v, h) => {
-      const q = out4(pr(lt, 0.3 + h * 0.035, 0.6)), a = (h / 24) * TAU - Math.PI / 2, L = (v / max) * 300 * q;
+      const q = out4(pr(lt, 0.3 + h * 0.035, 0.6)), a = (h / 24) * TAU - Math.PI / 2, L = (v / max) * 250 * q;
       g.strokeStyle = h === D.peak_hour ? P.ac : h < 4 ? P.alt : P.fg; g.lineWidth = 28;
       g.beginPath(); g.moveTo(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0); g.lineTo(cx + Math.cos(a) * (R0 + 4 + L), cy + Math.sin(a) * (R0 + 4 + L)); g.stroke();
     });
@@ -222,7 +222,7 @@ card("days", pal(LIME, INK, VIOLET, PINK),
    <div class="blk xl" style="top:300px">${up("", D.active_days + " days", 0.25)}</div>
    <div class="blk ml ac" style="top:560px">${up("", D.streak + " in a row.", 0.6)}</div>`,
   (g, lt, t, P) => {
-    const cal = D.calendar, weeks = Math.ceil(cal.length / 7), cell = Math.min(19, 912 / weeks), x0 = 84 + (912 - weeks * cell) / 2, y0 = 900;
+    const cal = D.calendar, weeks = Math.ceil(cal.length / 7), cell = Math.min(19, 729 / weeks), x0 = 143 + (729 - weeks * cell) / 2, y0 = 900;
     const max = Math.max(...cal), sweep = out4(pr(lt, 0.4, 2.0)) * weeks;
     cal.forEach((v, j) => {
       const c = Math.floor(j / 7), r = j % 7; if (c > sweep || v < 0) return;
@@ -237,7 +237,7 @@ card("days", pal(LIME, INK, VIOLET, PINK),
 card("busiest", pal(VIOLET, CREAM, LIME, PINK),
   `<div class="blk k" style="top:150px">${up("", "Your busiest day", 0.05)}</div>
    <div class="blk xl ac" style="top:1180px">${up("", D.busiest_day, 0.15)}</div>
-   <div class="blk md" style="top:1450px">${up("", cnt(D.busiest_n, "n", 0.3) + " prompts.", 0.3)}${up("", "In one day.", 0.55)}</div>`,
+   <div class="blk md" style="top:1400px">${up("", cnt(D.busiest_n, "n", 0.3) + " prompts.", 0.3)}${up("", "In one day.", 0.55)}</div>`,
   (g, lt, t, P) => {
     const b = pulse(t), s = outBack(pr(lt, 0, 0.6));
     for (let k = 0; k < 3; k++) burst(g, 540, 640, (420 - k * 120) * s * (1 + 0.07 * b), (300 - k * 90) * s, 16 - k * 3, t * (0.5 + k * 0.4) * (k % 2 ? -1 : 1), [P.alt, P.ac, P.fg][k]);
@@ -263,6 +263,14 @@ card("topics", pal(INK, CREAM, LIME, PINK),
    <div class="foot">${up("", "reflection through " + D.reflect_through, 1.8)}</div>`,
   (g, lt, t, P) => { dots(g, P.alt, t, pr(lt, 0, 2.4)); });
 
+/* 10b · kinds of work (fixed schema labels, the default) */
+card("kinds", pal(INK, CREAM, LIME, PINK),
+  `<div class="blk k" style="top:150px">${up("", "What you worked on", 0.1)}</div>
+   <div class="blk ml" style="top:280px">${up("", "Your year,", 0.2)}${up("", "by kind of work.", 0.3)}</div>
+   <div class="rows" data-list="kinds"></div>
+   <div class="foot">${up("", "share of sessions · reflection through " + D.reflect_through, 1.8)}</div>`,
+  (g, lt, t, P) => { dots(g, P.alt, t, pr(lt, 0, 2.4)); });
+
 /* 11 · behind the scenes */
 card("scale", pal(CYAN, INK, VIOLET, PINK),
   `<div class="blk k" style="top:150px">${up("", "Behind the scenes", 0.1)}</div>
@@ -270,7 +278,7 @@ card("scale", pal(CYAN, INK, VIOLET, PINK),
    <div class="blk md" style="top:580px">${up("", "tool calls", 0.4)}</div>
    <div class="blk l ac" style="top:860px">${up("", cnt(D.subagents, "n", 0.7), 0.65)}</div>
    <div class="blk md" style="top:1020px">${up("", "subagents sent out", 0.85)}</div>
-   <div class="blk sm" style="top:1500px">${up("", "Across " + fmt(D.sessions) + " sessions you steered.", 1.3)}</div>
+   <div class="blk sm" style="top:1350px">${up("", "Across " + fmt(D.sessions) + " sessions you steered.", 1.3)}</div>
    <div class="foot">${up("", "reflection through " + D.reflect_through, 1.8)}</div>`,
   (g, lt, t, P) => {
     rings(g, 860, 1700, 120, 48, 6, P.ac, 14, pr(lt, 0.2, 1.6), t);
@@ -287,13 +295,13 @@ card("agents", pal(PINK, INK, CREAM, VIOLET),
    <div class="blk ml" style="top:300px">${up("", "Agents answered", 0.2)}${up("", "other agents", 0.3)}</div>
    <div class="blk xl ac" style="top:640px">${up("", cnt(D.agents_replies, "n", 0.5), 0.45)}</div>
    <div class="blk ml" style="top:900px">${up("", "times.", 0.7)}</div>
-   <div class="blk sm" style="top:1500px">${up("", mill(D.agents_words) + " words", 1.1)}${up("", "you never had to read.", 1.2)}</div>`,
+   <div class="blk sm" style="top:1420px">${up("", mill(D.agents_words) + " words", 1.1)}${up("", "you never had to read.", 1.2)}</div>`,
   (g, lt, t, P) => {
     const p = out4(pr(lt, 0.3, 1.2)), b = pulse(t);
     for (let k = 0; k < 7; k++) {
-      const y = 1180 + k * 40, left = k % 2 === 0, w = 260 + hash(k) * 300;
+      const y = 1060 + k * 36, left = k % 2 === 0, w = 240 + hash(k) * 280;
       const q = clamp(p * 7 - k, 0, 1); if (!q) continue;
-      pill(g, left ? 84 : 996 - w * q, y, w * q, 30, left ? P.alt : P.fg);
+      pill(g, left ? 143 : 872 - w * q, y, w * q, 26, left ? P.alt : P.fg);
     }
     burst(g, 930, 220, 90 * (1 + 0.08 * b) * p, 56 * p, 8, t * 0.7, P.alt);
   });
@@ -303,7 +311,7 @@ card("shipped", pal(LIME, INK, VIOLET, ORANGE),
   `<div class="blk k" style="top:150px">${up("", "What came of it", 0.1)}</div>
    <div class="blk xl ac" style="top:620px">${up("", cnt(D.merged_prs, "n", 0.25), 0.2)}</div>
    <div class="blk ml" style="top:900px">${up("", "merged PRs", 0.45)}</div>
-   <div class="blk sm" style="top:1480px">${up("", fmt(D.shipped) + " sessions ended", 0.9)}${up("", "with something shipped.", 1.0)}</div>
+   <div class="blk sm" style="top:1420px">${up("", fmt(D.shipped) + " sessions ended", 0.9)}${up("", "with something shipped.", 1.0)}</div>
    <div class="foot">${up("", "reflection through " + D.reflect_through, 1.8)}</div>`,
   (g, lt, t, P) => {
     const cx = 820, cy = 1240, R = 150, p = out4(pr(lt, 0.4, 1.0)), q = out4(pr(lt, 1.0, 0.7));
@@ -327,7 +335,7 @@ card("type", pal(VIOLET, CREAM, LIME, PINK),
 card("outro", pal(INK, CREAM, LIME, PINK),
   `<div class="blk k" style="top:130px">${up("", "Your " + D.year + " Wrapped", 0.05)}</div>
    <div class="tiles"></div>
-   <div class="blk l" style="top:1330px">${up("", "See you", 1.5)}${up("", "<span class='ac'>in " + (D.year + 1) + ".</span>", 1.6)}</div>
+   <div class="blk l" style="top:1180px">${up("", "See you", 1.5)}${up("", "<span class='ac'>in " + (D.year + 1) + ".</span>", 1.6)}</div>
    <div class="foot">${up("", "Ledger through " + D.last_day + (D.reflect_through ? " · reflection through " + D.reflect_through : ""), 2.0)}${up("", fmt(D.ledger_rows) + " ledger rows · computed on this machine", 2.1)}</div>`,
   (g, lt, t, P) => { blob(g, 960, 1480, 220 * outBack(pr(lt, 1.4, 1)), t, 0.14, P.alt, 6); });
 
@@ -346,6 +354,7 @@ const CARDS = C.map((c, i) => {
 const lists = {
   families: D.families.map(([n, v]) => [n, fmt(v) + " prompts", v]),
   topics: D.topics.map(([n, v]) => [n, fmt(v) + " sessions", v]),
+  kinds: D.kinds.map(([n, v]) => [n[0].toUpperCase() + n.slice(1), v + "%", v]),
   steering: D.steering.map(([n, v]) => [n[0].toUpperCase() + n.slice(1), v + "%", v]),
 };
 CARDS.forEach((c) => c.el.querySelectorAll(".rows").forEach((host) => {
@@ -353,24 +362,30 @@ CARDS.forEach((c) => c.el.querySelectorAll(".rows").forEach((host) => {
   L.forEach(([name, val, v], j) => {
     const r = document.createElement("div");
     r.className = "row"; r.style.top = (steer ? 1000 : 640) + j * (steer ? 170 : 190) + "px";
-    r.innerHTML = `<span class="n">${j + 1}</span><span class="t">${name}</span><span class="v">${val}</span><span class="bar" style="width:${(v / max) * 100}%"></span>`;
+    // Labels go in as text, never markup: a topic is free text a model wrote.
+    for (const [cls, text] of [["n", String(j + 1)], ["t", name], ["v", val]]) {
+      const sp = document.createElement("span"); sp.className = cls; sp.textContent = text; r.appendChild(sp);
+    }
+    const bar = document.createElement("span"); bar.className = "bar"; bar.style.width = (v / max) * 100 + "%"; r.appendChild(bar);
     r.dataset.d = (steer ? 1.1 : 0.6) + j * 0.22;
     host.appendChild(r);
   });
 }));
 const tiles = [["Prompts", fmt(D.prompts)], ["Words read", mill(D.read_central)], ["Days", String(D.active_days)],
                ["Streak", D.streak + "d"]].concat(D.reflect_through
-                 ? [["Merged PRs", fmt(D.merged_prs)], ["Agent type", D.agent_type.name]]
+                 ? [["Merged PRs", fmt(D.merged_prs)], D.agent_type.name ? ["Agent type", D.agent_type.name] : ["Sessions", fmt(D.sessions)]]
                  : [["Words written", fmt(D.authored_words)], ["Peak hour", hr(D.peak_hour)]]);
 const th = CARDS[N - 1].el.querySelector(".tiles");
 const tileCol = [LIME, PINK, CYAN, ORANGE, VIOLET, CREAM];
 tiles.forEach(([k, v], j) => {
   const d = document.createElement("div");
-  d.className = "tile"; d.style.left = 84 + (j % 2) * 472 + "px"; d.style.top = 300 + Math.floor(j / 2) * 300 + "px";
+  d.className = "tile"; d.style.left = 143 + (j % 2) * 365 + "px"; d.style.top = 300 + Math.floor(j / 2) * 270 + "px";
   d.style.background = tileCol[j]; d.style.color = j === 4 ? CREAM : INK;
-  d.innerHTML = `<div class="tk">${k}</div><div class="tv">${v}</div>`; d.dataset.d = 0.25 + j * 0.12;
+  for (const [cls, text] of [["tk", k], ["tv", v]]) { const e = document.createElement("div"); e.className = cls; e.textContent = text; d.appendChild(e); }
+  d.dataset.d = 0.25 + j * 0.12;
   th.appendChild(d);
 });
+CARDS.forEach((c) => c.el.querySelectorAll(".blk").forEach((b) => { if (parseFloat(b.style.top) >= 880) b.style.right = "208px"; }));
 CARDS.forEach((c) => {
   c.ups = [...c.el.querySelectorAll(".u")].map((e) => [e, +e.dataset.d]);
   c.cnts = [...c.el.querySelectorAll(".cnt")].map((e) => [e, +e.dataset.n, e.dataset.f, +e.dataset.d]);

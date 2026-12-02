@@ -83,6 +83,15 @@ def master(raw: Path, out: Path, log: Path) -> int:
                 out.parent, log)
 
 
+def verify_cmd(filmcraft: Path, final: Path, seconds: int, beats: str, skills_root: Optional[Path]) -> List[str]:
+    """The delivery gate. An explicit root goes to filmcraft too, so it finds the siblings wrapped found."""
+    cmd = [sys.executable, str(filmcraft), "verify", str(final), "--expected-dur", str(seconds), "--beats", beats,
+           "--json"]
+    if skills_root is not None:
+        cmd += ["--skills-root", str(skills_root)]
+    return cmd
+
+
 def render(outdir: Path, seconds: int, drop: float, skills_root: Optional[Path] = None,
            workers: int = 4, install: bool = False) -> int:
     """Exit 0 when the reel rendered and every filmcraft gate passed; 2 when a tool is missing."""
@@ -134,8 +143,8 @@ def render(outdir: Path, seconds: int, drop: float, skills_root: Optional[Path] 
     beats = f"0,{int(drop * FPS)},{int((seconds - 4) * FPS + 60)}"
     receipt = outdir / "verify.json"
     with open(receipt, "w", encoding="utf-8") as fh:
-        rc = subprocess.run([sys.executable, str(need["filmcraft"]), "verify", str(final), "--expected-dur",
-                             str(seconds), "--beats", beats, "--json"], cwd=outdir, stdout=fh).returncode
+        rc = subprocess.run(verify_cmd(need["filmcraft"], final, seconds, beats, skills_root),
+                            cwd=outdir, stdout=fh).returncode
     print(f"wrapped: {'PASS' if rc == 0 else 'FAIL'} filmcraft verify (exit {rc}) → {receipt}")
     if rc == 0:
         print(f"wrapped: {final}")

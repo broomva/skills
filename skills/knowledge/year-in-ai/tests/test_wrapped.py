@@ -38,6 +38,7 @@ def summary(prompts=40):
 
 
 REFLECT = {
+    "kinds": [{"name": "build", "count": 4, "pct": 57}, {"name": SECRET, "count": 1, "pct": 14}],
     "totals": {"episodes": 7, "tool_calls": 300, "subagents": 4, "episodes_with_corrections_pct": 14},
     "outcomes": {"merged_prs_linked": 3},
     "outcome_status": [{"name": "shipped", "count": 2, "pct": 28}],
@@ -51,13 +52,13 @@ def test_plan_puts_the_busiest_day_in_the_middle(has_reflect, cards):
     plan = W.plan_cards(has_reflect)
     assert len(plan) == cards and plan[0] == "intro" and plan[-1] == "outro"
     assert plan.index("busiest") == cards // 2
-    assert ("topics" in plan) is has_reflect and ("type" in plan) is has_reflect
+    assert ("kinds" in plan) is has_reflect and ("type" in plan) is has_reflect and "topics" not in plan
 
 
 def test_every_planned_card_exists_in_the_template():
     page = (W.ASSETS / "template.html").read_text(encoding="utf-8")
     defined = set(re.findall(r'\ncard\("([a-z]+)"', page))
-    assert set(W.plan_cards(True)) == defined
+    assert set(W.plan_cards(True)) | set(W.plan_cards(True, show_topics=True)) == defined
 
 
 def test_payload_without_reflect_has_no_reflect_cards():
@@ -68,8 +69,9 @@ def test_payload_without_reflect_has_no_reflect_cards():
 
 
 def test_payload_with_reflect_hides_topics_and_names_the_type():
-    p = W.build_payload(summary(), 2026, REFLECT, hide_topics=["acme corp"], reflect_through="2026-11-15")
-    assert [t[0] for t in p["topics"]] == ["testing"]
+    p = W.build_payload(summary(), 2026, REFLECT, hide_topics=["acme corp"], reflect_through="2026-11-15",
+                        show_topics=True)
+    assert [t[0] for t in p["topics"]] == ["testing"] and "topics" in p["plan"]
     assert p["agent_type"]["name"] == "The Dispatcher" and p["reflect_through"] == "Nov 15"
     assert W.duration(p) == 64
 
@@ -131,3 +133,36 @@ def test_cards_the_data_cannot_carry_are_dropped():
     s["by_harness"] = {"claude-cli": 40}
     p = W.build_payload(s, 2026)
     assert "agents" not in p["plan"] and "harnesses" not in p["plan"] and W.duration(p) == 40
+
+
+def test_free_text_topics_stay_off_the_reel_by_default(tmp_path):
+    r = dict(REFLECT, topics=[{"name": SECRET, "count": 9}, {"name": "<img src=x onerror=alert(1)>", "count": 3}])
+    p = W.build_payload(summary(), 2026, r)
+    assert "topics" not in p["plan"] and "kinds" in p["plan"] and p["topics"] == []
+    assert p["kinds"] == [["build", 57]]  # only the digest schema's own labels
+    page = W.write_page(p, tmp_path / "index.html").read_text(encoding="utf-8")
+    assert SECRET not in page and "onerror" not in page
+
+
+def test_labels_are_set_as_text_never_markup():
+    page = (W.ASSETS / "template.html").read_text(encoding="utf-8")
+    assert "textContent = text" in page
+    assert not re.search(r"innerHTML = `[^`]*\$\{(name|val|k|v)\}", page)
+
+
+def test_no_hours_drops_the_hour_card():
+    s = summary()
+    s["activity"]["by_hour"] = [0] * 24  # an export-only fold keeps no hours
+    assert "hour" not in W.build_payload(s, 2026)["plan"]
+
+
+def test_unknown_steering_never_names_a_type():
+    r = dict(REFLECT, steering=[{"name": SECRET, "count": 9, "pct": 90}])
+    p = W.build_payload(summary(), 2026, r)
+    assert "type" not in p["plan"] and SECRET not in json.dumps(p)
+
+
+def test_an_explicit_skills_root_reaches_filmcraft_verify(tmp_path):
+    cmd = R.verify_cmd(Path("/x/filmcraft.py"), tmp_path / "f.mp4", 48, "0,1,2", Path("/opt/acme"))
+    assert cmd[-2:] == ["--skills-root", "/opt/acme"]
+    assert "--skills-root" not in R.verify_cmd(Path("/x/filmcraft.py"), tmp_path / "f.mp4", 48, "0,1,2", None)
