@@ -38,3 +38,5 @@ jobs:
         run: pip install pytest
       - name: Run warm-scout gate and known-bad tests
         run: python -m pytest tests/ -v
+      - name: Run warm-scout mutation proofs
+        run: python tests/mutation_check.py

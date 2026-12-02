@@ -507,3 +507,255 @@ def test_policy_platforms_normalized_and_probe_items_validated(state_dir: pathli
         "--items-file", str(items_file), "--items-json", '[{"title": "demo"}]',
     )
     assert rc == 2 and out["code"] == "AMBIGUOUS_ITEMS"
+
+
+def test_policy_approval_platform_allowlist_and_duplicate_follow(state_dir: pathlib.Path) -> None:
+    seed_verified_session(state_dir, "youtube", watches=2)
+
+    # Disallowed platform fails closed with PLATFORM_NOT_ALLOWED.
+    pol_path = state_dir / "policy.json"
+    pol = json.loads(pol_path.read_text(encoding="utf-8"))
+    pol["platforms"] = ["youtube"]
+    pol_path.write_text(json.dumps(pol, indent=2), encoding="utf-8")
+    rc, out = run_cli(
+        state_dir, "check-action", "--platform", "tiktok", "--action", "like",
+        "--url", "https://www.tiktok.com/@creator/video/1234567890", "--creator", "@creator",
+    )
+    assert rc == 1 and any(f["code"] == "PLATFORM_NOT_ALLOWED" for f in out["failures"])
+
+    # Missing owner_approved_at fails closed with POLICY_UNAPPROVED.
+    pol["owner_approved_at"] = ""
+    pol_path.write_text(json.dumps(pol, indent=2), encoding="utf-8")
+    rc, out = run_cli(
+        state_dir, "check-action", "--platform", "youtube", "--action", "like",
+        "--url", "https://www.youtube.com/watch?v=UnappVid001", "--creator", "@aviontra",
+    )
+    assert rc == 1 and any(f["code"] == "POLICY_UNAPPROVED" for f in out["failures"])
+
+    # Restore owner approval and prove duplicate follow is blocked.
+    pol["owner_approved_at"] = dt.date.today().isoformat()
+    pol["platforms"] = ["youtube", "instagram", "tiktok"]
+    pol_path.write_text(json.dumps(pol, indent=2), encoding="utf-8")
+    rc, _ = run_cli(
+        state_dir, "approve-action", "--platform", "youtube", "--action", "follow",
+        "--creator", "@aviontra", "--approved-by", "owner",
+    )
+    assert rc == 0
+    rc, first = run_cli(
+        state_dir, "check-action", "--platform", "youtube", "--action", "follow",
+        "--creator", "@aviontra",
+    )
+    assert rc == 0 and first["reservation_id"]
+    rc, _ = run_cli(
+        state_dir, "record", "--platform", "youtube", "--action", "follow",
+        "--creator", "@aviontra", "--reservation-id", first["reservation_id"],
+    )
+    assert rc == 0
+
+    # Even with a fresh approval, following the same creator again is refused as DUPLICATE_TARGET.
+    rc, _ = run_cli(
+        state_dir, "approve-action", "--platform", "youtube", "--action", "follow",
+        "--creator", "@aviontra", "--approved-by", "owner",
+    )
+    assert rc == 0
+    rc, dup = run_cli(
+        state_dir, "check-action", "--platform", "youtube", "--action", "follow",
+        "--creator", "@aviontra",
+    )
+    assert rc == 1 and any(f["code"] == "DUPLICATE_TARGET" for f in dup["failures"])
+
+
+def test_phase_graduation_reservation_ttl_and_canary_dedupe(state_dir: pathlib.Path) -> None:
+    # Setting phase_started_date 10 days ago graduates account to week_2_plus with higher caps.
+    st_path = state_dir / "state.json"
+    st = json.loads(st_path.read_text(encoding="utf-8"))
+    st["phase_started_date"] = (dt.date.today() - dt.timedelta(days=10)).isoformat()
+    st_path.write_text(json.dumps(st, indent=2), encoding="utf-8")
+    rc, plan = run_cli(state_dir, "plan-session", "--no-jitter")
+    assert rc == 0 and plan["phase"] == "week_2_plus"
+    assert plan["caps"]["like"] == 15 and plan["caps"]["comment"] >= 3
+
+    # Expired reservation must NOT block a duplicate target or consume a cap slot.
+    seed_verified_session(state_dir, "youtube", watches=2)
+    target_url = "https://www.youtube.com/watch?v=ExpiredRes01"
+    past_ts = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=30)).isoformat()
+    (state_dir / "reservations.jsonl").write_text(
+        json.dumps(
+            {
+                "id": "res-expired",
+                "ts": past_ts,
+                "expires_at": past_ts,
+                "consumed": False,
+                "platform": "youtube",
+                "action": "like",
+                "url": target_url,
+                "creator": "@aviontra",
+                "action_sha256": "sha256:" + "0" * 64,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    rc, _ = run_cli(
+        state_dir, "approve-action", "--platform", "youtube", "--action", "like",
+        "--url", target_url, "--creator", "@aviontra", "--approved-by", "owner",
+    )
+    assert rc == 0
+    rc, res = run_cli(
+        state_dir, "check-action", "--platform", "youtube", "--action", "like",
+        "--url", target_url, "--creator", "@aviontra", "--dry-run",
+    )
+    assert rc == 0, res
+
+    # Canary dedupe: once canary_check is logged for a comment URL, it drops from due_canaries.
+    old_ts = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=30)).isoformat()
+    canary_url = "https://www.youtube.com/watch?v=CanaryDone01"
+    with (state_dir / "ledger.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "ts": old_ts,
+                    "session": 1,
+                    "platform": "youtube",
+                    "account": "@broomva.science",
+                    "action": "comment",
+                    "url": canary_url,
+                    "creator": "@aviontra",
+                    "text": "Holding on the stator vanes shows how flow straightens before the nozzle.",
+                }
+            )
+            + "\n"
+        )
+    rc, before = run_cli(state_dir, "plan-session", "--no-jitter")
+    assert rc == 0 and any(c["url"] == canary_url for c in before["due_canaries"])
+    rc, _ = run_cli(
+        state_dir, "record", "--platform", "youtube", "--action", "canary_check",
+        "--url", canary_url, "--status", "visible",
+    )
+    assert rc == 0
+    rc, after = run_cli(state_dir, "plan-session", "--no-jitter")
+    assert rc == 0 and not any(c["url"] == canary_url for c in after["due_canaries"])
+
+
+def test_self_interaction_url_segment_matching_and_comment_lint_suite(state_dir: pathlib.Path) -> None:
+    seed_verified_session(state_dir, "tiktok", watches=2)
+    seed_verified_session(state_dir, "instagram", watches=2)
+    seed_verified_session(state_dir, "youtube", watches=2)
+
+    # TikTok /@own_handle/video/... is blocked as SELF_INTERACTION even if --creator names someone else.
+    rc, out = run_cli(
+        state_dir, "check-action", "--platform", "tiktok", "--action", "like",
+        "--url", "https://www.tiktok.com/@broomva.science/video/1234567890",
+        "--creator", "@someoneelse", "--dry-run",
+    )
+    assert rc == 1 and any(f["code"] == "SELF_INTERACTION" for f in out["failures"])
+
+    # Substring handle (/broomva.sciencefan/) must NOT false-positive as SELF_INTERACTION.
+    fan_url = "https://www.instagram.com/broomva.sciencefan/reel/FanClip123"
+    rc, _ = run_cli(
+        state_dir, "approve-action", "--platform", "instagram", "--action", "like",
+        "--url", fan_url, "--creator", "@broomva.sciencefan", "--approved-by", "owner",
+    )
+    assert rc == 0
+    rc, fan_ok = run_cli(
+        state_dir, "check-action", "--platform", "instagram", "--action", "like",
+        "--url", fan_url, "--creator", "@broomva.sciencefan", "--dry-run",
+    )
+    assert rc == 0, fan_ok
+
+    # Dedicated known-bad checks for every comment linter rule.
+    evidence = "At 0:15 the beveled stator vanes redirect exhaust flow cleanly."
+    # Unverified session (without account_verified receipt on a fresh state) fails specifically with ACCOUNT_NOT_VERIFIED.
+    cases = [
+        ("COMMENT_LENGTH", "Too short vanes."),
+        ("COMMENT_TOO_MANY_SENTENCES", "First sentence on stator vanes. Second sentence on bevel angles. Third sentence on exhaust flow."),
+        ("COMMENT_GENERIC_PRAISE", "Great video showing the beveled stator vanes redirecting exhaust flow cleanly at 0:15."),
+        ("COMMENT_SELF_PROMO", "Check out my channel for more stator vanes and beveled exhaust flow breakdowns."),
+        ("COMMENT_OWN_HANDLE", "Over on broomva.science we also modeled these stator vanes and exhaust bevels."),
+        ("COMMENT_AI_SLOP", "The beveled stator vanes redirecting exhaust flow — a true testament to clean CAD work."),
+        ("COMMENT_TOO_MANY_EMOJIS", "The beveled stator vanes redirecting exhaust flow at 0:15 are crystal clear 🔥🚀"),
+    ]
+    for code, text in cases:
+        rc, out = run_cli(
+            state_dir, "check-action", "--platform", "youtube", "--action", "comment",
+            "--url", "https://www.youtube.com/watch?v=LintCase001", "--creator", "@aviontra",
+            "--evidence", evidence, "--text", text, "--dry-run",
+        )
+        assert rc == 1 and any(f["code"] == code for f in out["failures"]), (code, out)
+
+
+def test_git_ancestor_guard_instagram_reels_possessive_and_probe_validation(state_dir: pathlib.Path) -> None:
+    # A path inside a .git directory inside state_dir is still refused by has_git_ancestor.
+    git_sub = state_dir / "nested_repo"
+    (git_sub / ".git").mkdir(parents=True)
+    rc, out = run_cli(
+        state_dir, "emit-demand", "--platform", "instagram",
+        "--source-url", "https://www.instagram.com/reels/ReelGuard01/", "--kind", "question",
+        "--theme", "why the pilot’s cyclic stick tilts the rotor swashplate",
+        "--angle", "compare collective vs cyclic blade pitch around the azimuth",
+        "--evidence-count", "4", "--redaction-reviewed",
+        "--out", str(git_sub / "demand_signals.jsonl"),
+    )
+    assert rc == 1 and out["code"] == "OUT_OF_STATE_DIR"
+
+    # Valid external path accepts Instagram /reels/<id> (canonicalized to /reel/<id>) and possessive curly apostrophe.
+    good_out = state_dir / "demand_signals.jsonl"
+    rc, ok = run_cli(
+        state_dir, "emit-demand", "--platform", "instagram",
+        "--source-url", "https://www.instagram.com/reels/ReelGuard01/", "--kind", "question",
+        "--theme", "why the pilot’s cyclic stick tilts the rotor swashplate",
+        "--angle", "compare collective vs cyclic blade pitch around the azimuth",
+        "--evidence-count", "4", "--redaction-reviewed",
+        "--out", str(good_out),
+    )
+    assert rc == 0, ok
+    assert ok["signal"]["source_url"] == "https://www.instagram.com/reel/ReelGuard01"
+
+    # Quoted curly speech still fails PII_DETECTED.
+    rc, bad_quote = run_cli(
+        state_dir, "emit-demand", "--platform", "instagram",
+        "--source-url", "https://www.instagram.com/reels/ReelGuard02/", "--kind", "question",
+        "--theme", "viewer wrote ‘make a turbine video next’ in thread",
+        "--angle", "compare collective vs cyclic blade pitch around the azimuth",
+        "--evidence-count", "4", "--redaction-reviewed",
+        "--out", str(good_out),
+    )
+    assert rc == 1 and bad_quote["code"] == "PII_DETECTED"
+
+    # Non-dict probe items and non-list policy.niche_topics exit 2 with named codes (no traceback).
+    rc, bad_items = run_cli(
+        state_dir, "record-probe", "--platform", "youtube", "--surface", "home",
+        "--items-json", '["not-an-object"]',
+    )
+    assert rc == 2 and bad_items["code"] == "INVALID_PROBE_ITEMS"
+
+    pol_path = state_dir / "policy.json"
+    pol = json.loads(pol_path.read_text(encoding="utf-8"))
+    pol["niche_topics"] = "engineering"
+    pol_path.write_text(json.dumps(pol, indent=2), encoding="utf-8")
+    rc, bad_topics = run_cli(
+        state_dir, "record-probe", "--platform", "youtube", "--surface", "home",
+        "--items-json", '[{"title": "How a jet engine works"}]',
+    )
+    assert rc == 2 and bad_topics["code"] == "INVALID_POLICY_TOPICS"
+
+
+def test_unverified_session_isolated_refusal(state_dir: pathlib.Path) -> None:
+    # Even with passive watches and exact-item owner approval, missing account_verified fails ACCOUNT_NOT_VERIFIED.
+    url = "https://www.youtube.com/watch?v=UnverVid001"
+    for i in range(2):
+        rc, _ = run_cli(
+            state_dir, "record", "--platform", "youtube", "--action", "watch_passive",
+            "--url", f"https://www.youtube.com/watch?v=UnverWatch{i}", "--creator", f"@creator{i}", "--dwell-s", "24", "--status", "ok",
+        )
+        assert rc == 0
+    rc, _ = run_cli(
+        state_dir, "approve-action", "--platform", "youtube", "--action", "like",
+        "--url", url, "--creator", "@aviontra", "--approved-by", "owner",
+    )
+    assert rc == 0
+    rc, out = run_cli(
+        state_dir, "check-action", "--platform", "youtube", "--action", "like",
+        "--url", url, "--creator", "@aviontra", "--dry-run",
+    )
+    assert rc == 1 and [f["code"] for f in out["failures"]] == ["ACCOUNT_NOT_VERIFIED"], out

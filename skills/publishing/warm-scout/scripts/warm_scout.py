@@ -124,7 +124,7 @@ PII_TEXT_PATTERNS = (
     r"\bwww\.",
     r"[\"\u201c\u201d\u00ab\u00bb\u300c\u300d]",  # any ASCII/curly/guillemet/CJK double quote
     r"(?:^|[\s(])[\u2018\u2019'][^'\u2018\u2019]{2,}[\u2018\u2019'](?:$|[\s.,!?;:)])",  # single-quoted speech
-    r"[\u2018\u2019]",  # curly single quotes
+    r"(?:(?<!\w)[\u2018\u2019]|[\u2018\u2019](?!\w))",  # non-possessive curly single quotes
 )
 
 EVIDENCE_FILLER_WORDS = frozenset(
@@ -202,6 +202,7 @@ def normalize_url(url: str, platform: str | None = None) -> str:
         return f"https://www.youtube.com{clean_path}" if clean_path else "https://www.youtube.com"
 
     if host in PLATFORM_HOSTS["instagram"]:
+        clean_path = re.sub(r"^((?:/[^/]+)?)/reels/([A-Za-z0-9_-]+)$", r"\1/reel/\2", clean_path)
         return f"https://www.instagram.com{clean_path}" if clean_path else "https://www.instagram.com"
 
     if host in PLATFORM_HOSTS["tiktok"]:
@@ -223,9 +224,10 @@ def strip_url_handle(canonical_url: str, platform: str) -> str:
             return f"https://www.tiktok.com/video/{m2.group(1)}"
         return ""
     if platform == "instagram":
-        m = re.match(r"^(?:/[^/]+)?/(reel|p)/([A-Za-z0-9_-]+)$", path)
+        m = re.match(r"^(?:/[^/]+)?/(reel|reels|p)/([A-Za-z0-9_-]+)$", path)
         if m:
-            return f"https://www.instagram.com/{m.group(1)}/{m.group(2)}"
+            kind = "reel" if m.group(1) == "reels" else m.group(1)
+            return f"https://www.instagram.com/{kind}/{m.group(2)}"
         return ""
     if platform == "youtube":
         if path == "/watch" and parsed.query.startswith("v="):
@@ -241,6 +243,13 @@ def normalize_handle(handle: str) -> str:
     if not h:
         return ""
     return h if h.startswith("@") else f"@{h}"
+
+
+def url_targets_own_handle(canonical_url: str, own_bare: str) -> bool:
+    if not canonical_url or not own_bare:
+        return False
+    segs = [s.lower() for s in urllib.parse.urlsplit(canonical_url).path.split("/") if s]
+    return own_bare in segs or f"@{own_bare}" in segs
 
 
 def sha256_text(text: str) -> str:
@@ -889,7 +898,7 @@ def cmd_check_action(args: argparse.Namespace) -> int:
 
         # Self-interaction block
         own_bare = own_handle.lstrip("@")
-        if own_handle and (target_creator == own_handle or (own_bare and f"/{own_bare}" in target_url.lower())):
+        if own_handle and (target_creator == own_handle or url_targets_own_handle(target_url, own_bare)):
             failures.append(
                 {
                     "code": "SELF_INTERACTION",
@@ -1192,9 +1201,16 @@ def cmd_record_probe(args: argparse.Namespace) -> int:
     if not isinstance(raw_items, list) or not raw_items:
         print(json.dumps({"ok": False, "code": "EMPTY_PROBE", "message": "Provide a non-empty JSON list of feed items."}))
         return 2
+    if not all(isinstance(item, dict) for item in raw_items):
+        print(json.dumps({"ok": False, "code": "INVALID_PROBE_ITEMS", "message": "Every feed probe item must be a JSON object."}))
+        return 2
+    raw_topics = policy.get("niche_topics")
+    if raw_topics is not None and not isinstance(raw_topics, list):
+        print(json.dumps({"ok": False, "code": "INVALID_POLICY_TOPICS", "message": "policy.niche_topics must be a list of strings."}))
+        return 2
 
     terms: set[str] = set()
-    for t in (policy.get("niche_topics") or []) + [x.strip() for x in (args.niche_terms or "").split(",") if x.strip()]:
+    for t in (raw_topics or []) + [x.strip() for x in (args.niche_terms or "").split(",") if x.strip()]:
         for tok in re.findall(r"[a-z0-9]+", str(t).lower()):
             if len(tok) >= 4:
                 terms.add(tok)

@@ -35,10 +35,10 @@ comment quality, or privacy boundaries.
 Per-account runtime state lives **outside git** (default `~/.local/share/content-flow/warming/`):
 - `policy.json` — owner-approved policy (`owner_approved_at`, `account`, `platforms`, `niche_topics`, `daily_caps_per_platform`, `min_passive_before_react`, `dwell_seconds_per_clip`).
 - `state.json` — `session_count`, `rotation_index`, `phase_started_date`, `references_captured`, `checkit_filed`.
-- `approvals.jsonl` — owner-signed exact-item approval receipts (`warm-scout/action-approval@1`) binding `(account, platform, action, canonical_url, creator[, text_sha256])` before any active write (`like`, `follow`, `save`, `comment`).
+- `approvals.jsonl` — owner-attributed exact-item approval receipts (`warm-scout/action-approval@1`) binding `(account, platform, action, canonical_url, creator[, text_sha256])` before any active write (`like`, `follow`, `save`, `comment`).
 - `reservations.jsonl` — transactional short-lived cap/duplicate reservations acquired atomically by `check-action` under `.state.flock` and consumed by `record --reservation-id`.
 - `ledger.jsonl` — append-only structured receipts for every probe, watch, reaction, canary, and session close.
-- `interceptor.lock` + `.state.flock` — `flock`-serialized, PID- and owner-checked mutex preventing races with publishing or parallel ticks.
+- `interceptor.lock` + `.state.flock` — `flock`-serialized, PID- and owner-checked cooperative mutex preventing races across participating ticks and callers that acquire it.
 - `demand_signals.jsonl` — PII-stripped, redaction-reviewed comment-mined demand themes (strictly inside `state_dir`, never inside a git repo).
 
 ## Session Workflow (6 Deterministic Steps)
@@ -48,7 +48,7 @@ Per-account runtime state lives **outside git** (default `~/.local/share/content
 SCRIPT=~/.agents/skills/warm-scout/scripts/warm_scout.py
 python3 "$SCRIPT" plan-session          # omit --no-jitter on scheduled runs!
 ```
-Sleep `jitter_seconds` (`120-480 s`) on scheduled ticks so platform telemetry never sees a fixed clock signature. Note `recommended_platforms`, `today_remaining`, and any `due_canaries`.
+Sleep `jitter_seconds` (configured by `policy.json` `start_jitter_min`, default `120-480 s`) on scheduled ticks so platform telemetry never sees a fixed clock signature. Note `recommended_platforms`, `today_remaining`, and any `due_canaries`.
 
 ### 2. Acquire Mutex & Open Isolated Background Window
 ```bash
@@ -72,7 +72,7 @@ python3 "$SCRIPT" record-probe --platform youtube --surface home \
 3. Check any `due_canaries` listed by `plan-session` (your own comments aged 20-168 h) and log `canary_check --status visible|hidden_or_missing`.
 
 ### 4. Human-Paced Consumption & Exact-Item Approved Reactions
-- Spend 10-15 min total across 1-2 platforms: **>= 70% passive real watch** (`dwell_seconds_per_clip` 8-45 s, `status=ok`, valid canonical URL) + 1-2 genuine niche searches or `niche.tsv` creator visits. Log every `watch_passive`.
+- Spend 10-15 min total across 1-2 platforms: **>= 65-70% passive real watch** (`dwell_seconds_per_clip` 8-45 s, `status=ok`, valid canonical URL; `min_passive_before_react` count floor enforced deterministically by `check-action`) + 1-2 genuine niche searches or `niche.tsv` creator visits. Log every `watch_passive`.
 - Passive watching, feed purity probing, canary checking, craft teardowns, demand mining, and `/checkit` ingestion run autonomously.
 - **Active writes (`like`, `follow`, `save`, `comment`) require explicit exact-item owner approval:**
   - The owner records an exact-item approval receipt bound to `(account, platform, action, canonical_url, creator[, text_sha256])` via `approve-action --approved-by <owner>` (into `approvals.jsonl` or a dedicated `--approval-file`).
