@@ -363,7 +363,7 @@ def own_projects_value(value: object) -> tuple[str, ...]:
     """own_projects must be a list of non-empty strings; anything else is an error, not a silent ()."""
     if value is None:
         return ()
-    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+    if not isinstance(value, list) or not all(_clean_str(v) and v.strip() for v in value):
         raise ValueError("own_projects must be a list of non-empty strings")
     return tuple(v.strip() for v in value)
 
@@ -1528,14 +1528,18 @@ def validate_expected(e: dict) -> tuple[dict, list[str]]:
             out[key] = v
 
     text("handle", True)
-    if out["handle"] is not None and not str(out["handle"]).strip():
-        problems.append("expected file handle: required")
     text("text", True)
+    for key in ("handle", "text"):
+        if isinstance(out.get(key), str) and not out[key].strip():
+            problems.append(f"expected file {key}: required (not blank)")
     text("signed_in", False)
     text("owner_answer", False)
     text("draft_id", False)
     text("box_text", False, None)
     text("piece", False, None)
+    if "piece" in e and e["piece"] is not None and not (isinstance(out.get("piece"), str) and out["piece"].strip()):
+        if not any(p.startswith("expected file piece") for p in problems):
+            problems.append("expected file piece: a piece folder path (not blank)")
     parent = e.get("parent_id")
     if parent is None or parent == "":
         out["parent_id"] = ""
@@ -1544,6 +1548,8 @@ def validate_expected(e: dict) -> tuple[dict, list[str]]:
     else:
         problems.append("expected file parent_id: a post id (ASCII digits) for a reply, or empty for an original")
         out["parent_id"] = ""
+    if out["parent_id"] and e.get("piece") is not None:
+        problems.append("expected file piece: a reply carries no piece (only an original publishes a piece)")
     prior = e.get("prior_parent_ids")
     out["prior_parent_ids"] = set()
     if prior is not None:
@@ -1554,13 +1560,16 @@ def validate_expected(e: dict) -> tuple[dict, list[str]]:
     ids = e.get("draft_ids")
     if ids is None:
         out["draft_ids"] = []
-    elif not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
-        problems.append("expected file draft_ids: a list of strings")
+    elif not isinstance(ids, list) or not all(_clean_str(x) for x in ids):
+        problems.append("expected file draft_ids: a list of draft ids (valid text)")
         out["draft_ids"] = []
     else:
         out["draft_ids"] = ids
     out["account_verified"] = e.get("account_verified") is True
-    out["attachments"] = e.get("attachments")
+    att = e.get("attachments")
+    if att is not None and (isinstance(att, bool) or not isinstance(att, int) or att < 0):
+        problems.append("expected file attachments: a whole number of files")
+    out["attachments"] = att
     try:
         out["own_projects"] = own_projects_value(e.get("own_projects"))
     except ValueError as err:

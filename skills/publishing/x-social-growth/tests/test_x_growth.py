@@ -1086,21 +1086,38 @@ class Boundary(unittest.TestCase):
                         continue  # optional fields may be absent
                     if key == "parent_id" and bad == "":
                         continue  # empty parent means an original, refused below without a piece
-                    if key in ("prior_parent_ids", "draft_ids") and bad == []:
+                    if key in ("prior_parent_ids", "draft_ids", "own_projects") and bad == []:
                         continue  # an empty list is valid
                     if key in ("piece", "attachments") and bad in ("x" * 5, 0):
                         continue  # only read for an original
+                    if bad in ("", "x" * 5) and key in ("signed_in", "owner_answer", "draft_id", "box_text", "piece"):
+                        continue  # a plain string is a valid value for these; the gate judges its content
                     expected.write_text(json.dumps({**base, key: bad}))
-                    out = self._run("verify-publish", str(expected), str(live))
-                    self.assertNotIn("Traceback", out.stderr, f"{key}={bad!r}")
-                    if key not in ("piece", "attachments", "own_projects", "signed_in", "owner_answer",
-                                   "draft_id", "draft_ids", "box_text"):
-                        self._no_crash(out, f"{key}={bad!r}")
+                    # a wrong type fails the schema; a wrong value fails the reply gate itself
+                    self._no_crash(self._run("verify-publish", str(expected), str(live)), f"{key}={bad!r}")
             expected.write_text(json.dumps(base))
             for key in ("author", "text", "parent_id"):
                 for bad in self.BAD:
                     live.write_text(json.dumps({**good_live, key: bad}))
                     self._no_crash(self._run("verify-publish", str(expected), str(live)), f"live {key}={bad!r}")
+
+    def test_original_mode_refuses_every_bad_field(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            d = self._piece(root)
+            expected = root / "expected.json"
+            post = (d / "post.txt").read_text()
+            base = {"handle": "owner", "signed_in": "owner", "account_verified": True, "owner_answer": "publish D1",
+                    "draft_id": "D1", "draft_ids": ["D1"], "text": post, "box_text": post, "piece": str(d),
+                    "attachments": 1}
+            expected.write_text(json.dumps(base))
+            self.assertEqual(self._run("verify-publish", str(expected)).returncode, 0)
+            for key in ("box_text", "piece", "attachments", "own_projects", "text"):
+                for bad in self.BAD:
+                    if key == "own_projects" and bad in (None, []):
+                        continue  # absent or empty: no own projects
+                    expected.write_text(json.dumps({**base, key: bad}))
+                    self._no_crash(self._run("verify-publish", str(expected)), f"original {key}={bad!r}")
 
     def test_duplicate_and_classification_share_one_id(self):
         with tempfile.TemporaryDirectory() as t:
