@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wrapped · a year with agents</title>
+<style>
+@font-face { font-family: "Bric"; src: url(/*FONT:Bricolage*/) format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
+@font-face { font-family: "Mono"; src: url(/*FONT:SpaceMono-700*/) format("woff2"); font-weight: 700; }
+html, body { margin: 0; background: #000; }
+#stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+#gl { position: absolute; inset: 0; width: 1080px; height: 1920px; image-rendering: pixelated; }
+.card { position: absolute; inset: 0; color: var(--ink); display: none; }
+.blk { position: absolute; left: 164px; right: 160px; font-family: "Bric"; font-weight: 800; letter-spacing: -0.035em; line-height: 0.92; }
+.k { font-family: "Mono"; font-weight: 700; font-size: 34px; letter-spacing: 0.1em; text-transform: uppercase; line-height: 1.2; color: var(--ac); }
+.xl { font-size: 196px; font-stretch: 78%; }
+.l { font-size: 128px; font-stretch: 82%; }
+.ml { font-size: 90px; font-stretch: 88%; }
+.md { font-size: 66px; font-stretch: 92%; letter-spacing: -0.025em; line-height: 1; }
+.sm { font-size: 44px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.15; font-stretch: 100%; }
+.ac { color: var(--ac); }
+.ch { display: inline-block; white-space: pre; transform-origin: 50% 90%; }
+.w { display: inline-block; white-space: nowrap; }
+.ln { display: block; }
+.odo { display: inline-flex; overflow: hidden; height: 0.98em; vertical-align: top; line-height: 0.98; }
+.odo .col { display: inline-block; position: relative; text-align: center; }
+.odo .col span { display: block; height: 0.98em; }
+.odo .sep { display: inline-block; }
+.pill { display: inline-block; background: var(--ac); color: var(--bg); border-radius: 999px; padding: 0.04em 0.34em 0.1em; }
+.row { position: absolute; left: 164px; right: 236px; height: 120px; display: flex; align-items: center; gap: 30px; font-family: "Bric"; font-weight: 800; }
+.row .n { font-family: "Mono"; font-size: 44px; width: 52px; color: var(--ac); }
+.row .t { font-size: 60px; letter-spacing: -0.03em; font-stretch: 86%; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .v { font-family: "Mono"; font-size: 30px; }
+.tile { position: absolute; width: 330px; height: 250px; border-radius: 30px; padding: 28px 34px; box-sizing: border-box; font-family: "Bric"; font-weight: 800; background: var(--ink); color: var(--bg); }
+.tile .tk { font-family: "Mono"; font-size: 30px; letter-spacing: 0.06em; text-transform: uppercase; }
+.tile .tv { font-size: 88px; letter-spacing: -0.04em; font-stretch: 80%; line-height: 1; margin-top: 26px; }
+.foot { position: absolute; left: 164px; right: 236px; bottom: 300px; font-family: "Mono"; font-weight: 700; font-size: 30px; letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.5; color: var(--ink); opacity: 0.75; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="gl" width="360" height="640"></canvas></div>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+(async () => {
+const D = JSON.parse(document.getElementById("data").textContent);
+const Q = new URLSearchParams(location.search);
+const SHOT = 4, TAU = Math.PI * 2, GW = 360, GH = 640, WIPE = 0.55;
+
+/* ── pure helpers ── */
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const out4 = (x) => 1 - (1 - x) ** 4;
+const outBack = (x) => { const c = 1.9; return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; };
+const pr = (lt, d, dur) => clamp((lt - d) / dur, 0, 1);
+const fmt = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const mill = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : Math.round(n / 1e3) + "K");
+const hr = (h) => (h % 12 || 12) + (h < 12 ? " AM" : " PM");
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const beat = (t) => Math.exp(-((t * 2) % 1) * 7);   // 120 BPM kick envelope
+
+/* ── palettes: bg, mid (the dither partner of bg), accent, ink (text) ── */
+const P = {
+  violet: ["#12082c", "#3b1e96", "#ff4fa3", "#fff3e2"],
+  teal:   ["#06202a", "#0f5e73", "#d4ff3a", "#f2fff8"],
+  ember:  ["#2a0a12", "#8a1e3c", "#ff9f2e", "#fff1e6"],
+  ink:    ["#0a0a0c", "#34343c", "#33d4ff", "#f5f5f7"],
+  lime:   ["#d4ff3a", "#97bf18", "#5a2bff", "#160c2e"],
+  pink:   ["#ff4fa3", "#c4267a", "#160c2e", "#160c2e"],
+  sky:    ["#33d4ff", "#1690c4", "#160c2e", "#160c2e"],
+  forest: ["#04190f", "#0f6b3e", "#ff4fa3", "#effff5"],
+};
+
+/* ── cards: palette, shader scene, markup ──
+   kt  = kinetic text (letters move one by one); odo = rolling counter that
+   strikes the field when it lands. data-d is the entry delay in seconds. */
+const kt = (cls, txt, d) => `<span class="ln ${cls}" data-kt data-d="${d}">${txt}</span>`;
+const odo = (n, f, d) => `<span class="odo" data-odo="${n}" data-f="${f}" data-d="${d}"></span>`;
+const DEF = {};
+const card = (id, pal, scene, html) => { DEF[id] = { pal: P[pal], scene, html }; };
+
+card("intro", "violet", 0,
+  `<div class="blk k" style="top:150px">${kt("", "Your " + D.year, -1)}</div>
+   <div class="blk xl" style="top:1180px">${kt("", "Wrapped", 0.2)}</div>
+   <div class="blk sm" style="top:1420px">${kt("", "A year with agents,", 0.6)}${kt("", "told in numbers.", 0.75)}</div>`);
+card("first", "teal", 1,
+  `<div class="blk k" style="top:150px">${kt("", "It started on", 0.1)}</div>
+   <div class="blk xl ac" style="top:300px">${kt("", D.first_day, 0.25)}</div>
+   <div class="blk md" style="top:560px">${kt("", "Your first prompt", 0.55)}${kt("", "of the year.", 0.65)}</div>
+   <div class="blk sm" style="top:1440px">${kt("", "You did not really stop.", 1.1)}</div>`);
+card("prompts", "lime", 2,
+  `<div class="blk k" style="top:150px">${kt("", "You wrote", 0.1)}</div>
+   <div class="blk xl" style="top:300px">${odo(D.prompts, "n", 0.2)}</div>
+   <div class="blk ml" style="top:520px">${kt("", "prompts", 0.4)}</div>
+   <div class="blk sm" style="top:1440px">${kt("", "About " + D.per_day + " on every day", 1.0)}${kt("", "you showed up.", 1.1)}</div>`);
+card("words", "ember", 3,
+  `<div class="blk k" style="top:150px">${kt("", "In your own words", 0.1)}</div>
+   <div class="blk l" style="top:300px">${odo(D.authored_words, "n", 0.2)}</div>
+   <div class="blk md" style="top:450px">${kt("", "words written", 0.4)}</div>
+   <div class="blk ml ac" style="top:1420px">${kt("", "≈ " + D.novels + " novels", 1.3)}</div>`);
+card("read", "ink", 4,
+  `<div class="blk k" style="top:150px">${kt("", "And you read", 0.1)}</div>
+   <div class="blk xl ac" style="top:300px">${odo(D.read_central, "m", 0.2)}</div>
+   <div class="blk ml" style="top:520px">${kt("", "words back", 0.4)}</div>
+   <div class="blk l" style="top:1290px">${kt("", `<span class="pill">${D.ratio.toFixed(1)} : 1</span>`, 1.2)}</div>
+   <div class="blk sm" style="top:1450px">${kt("", "read for every word you wrote.", 1.4)}</div>
+   <div class="foot">${kt("", "range " + mill(D.read_low) + " – " + mill(D.read_high) + " · 60–70% of each final reply", 1.8)}</div>`);
+card("month", "sky", 5,
+  `<div class="blk k" style="top:150px">${kt("", "Your loudest month", 0.1)}</div>
+   <div class="blk l" style="top:300px">${kt("", D.peak_month, 0.2)}</div>
+   <div class="blk sm" style="top:450px">${kt("", fmt(D.peak_month_n) + " prompts in " + D.peak_month_days + " days.", 0.6)}</div>`);
+card("hour", "violet", 6,
+  `<div class="blk k" style="top:150px">${kt("", "Peak hour", 0.1)}</div>
+   <div class="blk xl" style="top:300px">${kt("", hr(D.peak_hour), 0.2)}</div>
+   <div class="blk sm" style="top:1450px">${kt("", D.night_share_pct + "% of your prompts", 1.0)}${kt("", "came after midnight.", 1.1)}</div>`);
+card("days", "forest", 7,
+  `<div class="blk k" style="top:150px">${kt("", "You showed up", 0.1)}</div>
+   <div class="blk xl" style="top:300px">${kt("", D.active_days + " days", 0.2)}</div>
+   <div class="blk ml ac" style="top:520px">${kt("", D.streak + " in a row.", 0.6)}</div>`);
+card("busiest", "pink", 8,
+  `<div class="blk k" style="top:150px">${kt("", "Your busiest day", 0.05)}</div>
+   <div class="blk xl" style="top:1100px">${kt("", D.busiest_day, 0.15)}</div>
+   <div class="blk md" style="top:1330px">${kt("", odo(D.busiest_n, "n", 0.3) + " prompts.", 0.3)}${kt("", "In one day.", 0.6)}</div>`);
+card("harnesses", "ember", 9,
+  `<div class="blk k" style="top:150px">${kt("", "Your top harnesses", 0.1)}</div>
+   <div class="blk ml" style="top:280px">${kt("", "Where you", 0.2)}${kt("", "did the work.", 0.3)}</div>
+   <div class="rows" data-list="families"></div>`);
+card("kinds", "teal", 9,
+  `<div class="blk k" style="top:150px">${kt("", "What you worked on", 0.1)}</div>
+   <div class="blk ml" style="top:280px">${kt("", "Your year,", 0.2)}${kt("", "by kind of work.", 0.3)}</div>
+   <div class="rows" data-list="kinds"></div>
+   <div class="foot">${kt("", "share of sessions · reflection through " + D.reflect_through, 1.8)}</div>`);
+card("topics", "teal", 9,
+  `<div class="blk k" style="top:150px">${kt("", "Your top topics", 0.1)}</div>
+   <div class="blk ml" style="top:280px">${kt("", "The threads", 0.2)}${kt("", "you kept pulling.", 0.3)}</div>
+   <div class="rows" data-list="topics"></div>
+   <div class="foot">${kt("", "reflection through " + D.reflect_through, 1.8)}</div>`);
+card("scale", "ink", 10,
+  `<div class="blk k" style="top:150px">${kt("", "Behind the scenes", 0.1)}</div>
+   <div class="blk l" style="top:300px">${odo(D.tool_calls || 0, "n", 0.2)}</div>
+   <div class="blk md" style="top:450px">${kt("", "tool calls", 0.4)}</div>
+   <div class="blk l ac" style="top:600px">${odo(D.subagents || 0, "n", 0.7)}</div>
+   <div class="blk md" style="top:750px">${kt("", "subagents sent out", 0.9)}</div>
+   <div class="blk sm" style="top:1350px">${kt("", "Across " + fmt(D.sessions || 0) + " sessions you steered.", 1.3)}</div>
+   <div class="foot">${kt("", "reflection through " + D.reflect_through, 1.8)}</div>`);
+card("agents", "forest", 11,
+  `<div class="blk k" style="top:150px">${kt("", "Plot twist", 0.1)}</div>
+   <div class="blk ml" style="top:280px">${kt("", "Agents answered", 0.2)}${kt("", "other agents", 0.3)}</div>
+   <div class="blk xl ac" style="top:480px">${odo(D.agents_replies, "n", 0.45)}</div>
+   <div class="blk ml" style="top:690px">${kt("", "times.", 0.7)}</div>
+   <div class="blk sm" style="top:1420px">${kt("", mill(D.agents_words) + " words", 1.1)}${kt("", "you never had to read.", 1.2)}</div>`);
+card("shipped", "lime", 12,
+  `<div class="blk k" style="top:150px">${kt("", "What came of it", 0.1)}</div>
+   <div class="blk xl" style="top:300px">${odo(D.merged_prs || 0, "n", 0.2)}</div>
+   <div class="blk ml" style="top:520px">${kt("", "merged PRs", 0.45)}</div>
+   <div class="blk sm" style="top:1420px">${kt("", fmt(D.shipped || 0) + " sessions ended", 0.9)}${kt("", "with something shipped.", 1.0)}</div>
+   <div class="foot">${kt("", "reflection through " + D.reflect_through, 1.8)}</div>`);
+card("type", "violet", 13,
+  `<div class="blk k" style="top:150px">${kt("", "Your agent type", 0.1)}</div>
+   <div class="blk l" style="top:300px">${kt("", "The", 0.25)}${kt("ac", D.agent_type.name.replace(/^The /, ""), 0.35)}</div>
+   <div class="blk sm" style="top:600px">${kt("", D.agent_type.line, 0.7)}${kt("", "Only " + (D.corrected_pct || 0) + "% of sessions needed a correction.", 0.85)}</div>
+   <div class="rows" data-list="steering"></div>
+   <div class="foot">${kt("", "from your top steering style · reflection through " + D.reflect_through, 1.8)}</div>`);
+card("outro", "ink", 14,
+  `<div class="blk k" style="top:130px">${kt("", "Your " + D.year + " Wrapped", 0.05)}</div>
+   <div class="tiles"></div>
+   <div class="blk l" style="top:1180px">${kt("", "See you", 1.5)}${kt("ac", "in " + (D.year + 1) + ".", 1.6)}</div>
+   <div class="foot">${kt("", "Ledger through " + D.last_day + (D.reflect_through ? " · reflection through " + D.reflect_through : ""), 2.0)}${kt("", fmt(D.ledger_rows) + " ledger rows · computed on this machine", 2.1)}</div>`);
+
+const C = D.plan.map((id) => ({ id, ...DEF[id] }));
+const N = C.length, TOTAL = N * SHOT;
+
+/* ── DOM: built once; every frame only sets transforms and text ── */
+const stage = document.getElementById("stage");
+const lists = {
+  families: D.families.map(([n, v]) => [n, fmt(v) + " prompts", v]),
+  kinds: D.kinds.map(([n, v]) => [n[0].toUpperCase() + n.slice(1), v + "%", v]),
+  topics: D.topics.map(([n, v]) => [n, fmt(v) + " sessions", v]),
+  steering: D.steering.map(([n, v]) => [n[0].toUpperCase() + n.slice(1), v + "%", v]),
+};
+const textEl = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
+const CARDS = C.map((c) => {
+  const el = document.createElement("section");
+  el.className = "card";
+  [["--bg", 0], ["--mid", 1], ["--ac", 2], ["--ink", 3]].forEach(([k, j]) => el.style.setProperty(k, c.pal[j]));
+  el.innerHTML = c.html;   // fixed markup; data labels below are set as text
+  stage.appendChild(el);
+  el.querySelectorAll(".blk").forEach((b) => { if (parseFloat(b.style.top) >= 880) b.style.right = "236px"; });
+  el.querySelectorAll(".rows").forEach((host) => {
+    const L = lists[host.dataset.list] || [], steer = host.dataset.list === "steering";
+    L.forEach(([name, val], j) => {
+      const r = document.createElement("div");
+      r.className = "row"; r.style.top = (steer ? 1000 : 640) + j * (steer ? 150 : 170) + "px"; r.dataset.d = (steer ? 1.1 : 0.6) + j * 0.2;
+      r.append(textEl("span", "n", String(j + 1)), textEl("span", "t", name), textEl("span", "v", val));
+      host.appendChild(r);
+    });
+  });
+  const th = el.querySelector(".tiles");
+  if (th) {
+    const tiles = [["Prompts", fmt(D.prompts)], ["Words read", mill(D.read_central)], ["Days", String(D.active_days)],
+      ["Streak", D.streak + "d"]].concat(D.reflect_through
+      ? [["Merged PRs", fmt(D.merged_prs)], D.agent_type.name ? ["Agent type", D.agent_type.name.replace(/^The /, "")] : ["Sessions", fmt(D.sessions)]]
+      : [["Words written", fmt(D.authored_words)], ["Peak hour", hr(D.peak_hour)]]);
+    const cols = ["#d4ff3a", "#ff4fa3", "#33d4ff", "#ff9f2e", "#6a3bff", "#fff3e2"];
+    tiles.forEach(([k, v], j) => {
+      const d = document.createElement("div");
+      d.className = "tile"; d.style.left = 164 + (j % 2) * 350 + "px"; d.style.top = 300 + Math.floor(j / 2) * 270 + "px";
+      d.style.background = cols[j]; d.style.color = j === 4 ? "#fff3e2" : "#160c2e"; d.dataset.d = 0.25 + j * 0.12;
+      d.append(textEl("div", "tk", k), textEl("div", "tv", v));
+      th.appendChild(d);
+    });
+  }
+  // kinetic text: split every text node into letters, keep nested markup (pills, accents)
+  const chars = [];
+  el.querySelectorAll("[data-kt]").forEach((line) => {
+    const d0 = +line.dataset.d; let n0 = 0;   // the stagger restarts on every line
+    const walk = (node) => {
+      [...node.childNodes].forEach((n) => {
+        if (n.nodeType === 3) {
+          // letters move one by one, but a line may only break between words
+          const frag = document.createDocumentFragment();
+          n.textContent.split(/(\s+)/).forEach((word) => {
+            if (!word) return;
+            if (/^\s+$/.test(word)) { frag.appendChild(document.createTextNode(word)); return; }
+            const w = document.createElement("span"); w.className = "w";
+            [...word].forEach((ch) => { const s = textEl("span", "ch", ch); s.dataset.d = d0 + Math.min(n0++, 24) * 0.022; chars.push(s); w.appendChild(s); });
+            frag.appendChild(w);
+          });
+          n.replaceWith(frag);
+        } else if (!n.classList || !n.classList.contains("odo")) walk(n);
+      });
+    };
+    walk(line);
+  });
+  // odometers: one column of digits per place
+  const odos = [...el.querySelectorAll("[data-odo]")].map((o) => {
+    const n = +o.dataset.odo, f = o.dataset.f, final = f === "m" ? mill(n) : fmt(n);
+    const cols = [];
+    [...final].forEach((ch) => {
+      if (/\d/.test(ch)) {
+        const col = document.createElement("span"); col.className = "col";
+        for (let k = 0; k < 20; k++) col.appendChild(textEl("span", "", String(k % 10)));
+        o.appendChild(col); cols.push(col);
+      } else o.appendChild(textEl("span", "sep", ch));
+    });
+    return { o, n, f, d: +o.dataset.d, cols, digits: final.replace(/\D/g, "").length };
+  });
+  const pops = [...el.querySelectorAll(".row, .tile")].map((e) => [e, +e.dataset.d]);
+  return { ...c, el, chars, odos, pops };
+});
+
+/* ── WebGL: one full-screen fragment shader, low-res, Bayer-dithered ── */
+const gl = document.getElementById("gl").getContext("webgl", { preserveDrawingBuffer: true, antialias: false });
+const VS = "attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }";
+const FS = `
+precision highp float;
+uniform vec2 uRes; uniform float uT, uLt, uBeat, uScene, uPrevScene, uWipe;
+uniform vec3 uPal[4]; uniform vec3 uPrevPal[4];
+uniform float uMonths[12]; uniform float uNM; uniform float uHours[24]; uniform float uPeakH;
+uniform float uBars[5]; uniform float uNB; uniform float uRatio; uniform float uAmount; uniform vec3 uImpact;
+uniform sampler2D uCal; uniform vec2 uCalSize;
+
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int k = 0; k < 4; k++) { v += a * vnoise(p); p = p * 2.03 + 7.1; a *= 0.5; } return v; }
+float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+float ring(float d, float r, float w){ return smoothstep(w, 0.0, abs(d - r)); }
+
+// q: x in [0, 0.5625], y in [0, 1], y up. Returns (field 0..1, accent 0..1).
+vec2 scene(float id, vec2 q, float lt, float t){
+  vec2 c = vec2(0.28125, 0.5);
+  float warp = fbm(q * 3.0 + vec2(t * 0.15, -t * 0.1));
+  float base = fbm(q * 4.0 + warp * 1.5 + vec2(0.0, t * 0.08)) * 0.55;
+  float acc = 0.0;
+  float grow = 1.0 - pow(1.0 - clamp(lt / 1.4, 0.0, 1.0), 4.0);
+  if (id < 0.5) {                                   // intro: a dithered sun with rays
+    vec2 p = q - vec2(0.28, 0.62); float r = length(p), a = atan(p.y, p.x);
+    float rays = smoothstep(0.55, 1.0, sin(a * 14.0 + t * 0.8)) * smoothstep(0.42, 0.12, r);
+    base = max(base, smoothstep(0.26 * grow + 0.02 * uBeat, 0.0, r) * 1.1 + rays * 0.8);
+    acc = ring(r, 0.2 * grow + 0.03 * sin(t * 2.0), 0.012) + ring(r, 0.27 * grow, 0.006);
+  } else if (id < 1.5) {                            // first day: a horizon and a rising disc
+    float y0 = 0.42 + 0.02 * sin(q.x * 18.0 + t * 2.0);
+    float sun = smoothstep(0.13, 0.0, length(q - vec2(0.28, mix(0.2, 0.42, grow))));
+    base = q.y < y0 ? 0.25 + 0.5 * fbm(q * 9.0 + t * 0.3) * (1.0 - q.y / y0) : base * 0.6;
+    base = max(base, sun);
+    for (int k = 0; k < 4; k++) acc += smoothstep(0.004, 0.0, abs(q.y - (y0 - 0.06 - float(k) * 0.05 + 0.01 * sin(q.x * 25.0 - t * 3.0 + float(k)))));
+  } else if (id < 2.5) {                            // prompts: a grid that fills cell by cell, as many as the count
+    vec2 g = q * vec2(36.0, 64.0); vec2 cell = floor(g); float idx = cell.y * 36.0 + cell.x;
+    float lit = step(h21(cell), uAmount * grow) * step(q.y, 0.62);
+    float dot_ = smoothstep(0.42, 0.2, length(fract(g) - 0.5));
+    base = base * 0.5 + lit * dot_ * (0.7 + 0.3 * sin(t * 3.0 + idx));
+    acc = lit * dot_ * step(0.92, h21(cell + 3.0));
+  } else if (id < 3.5) {                            // words: streamlines whose density is the word count
+    float lines = sin((q.y + 0.08 * fbm(q * 3.0 + t * 0.2)) * 160.0 * (0.4 + uAmount));
+    base = smoothstep(0.6, 1.0, lines) * (0.4 + 0.6 * fbm(q * 2.0 - t * 0.1)) * step(q.y, 0.68) * step(0.3, q.y);
+    float slabs = 0.0;
+    for (int k = 0; k < 6; k++) { float fk = float(k); if (fk < uRatio) { float y = 0.34 + fk * 0.065 * grow;
+      slabs += step(abs(q.y - y), 0.028) * step(abs(q.x - 0.28), 0.2 * min(1.0, uRatio - fk)); } }
+    acc = min(slabs, 1.0);
+  } else if (id < 4.5) {                            // read: a thin stream in, a river out, widths in the ratio
+    float flow = fbm(vec2(q.x * 8.0, q.y * 3.0 - t * 1.2));
+    float thin = step(abs(q.x - 0.1), 0.012), river = step(abs(q.x - 0.36 + 0.03 * sin(q.y * 9.0 + t)), 0.012 * uRatio * grow);
+    float band = step(0.36, q.y) * step(q.y, 0.66);
+    base = base * 0.45 + band * (thin * 0.9 + river * (0.5 + 0.5 * flow));
+    acc = band * river * step(0.62, flow);
+  } else if (id < 5.5) {                            // month: bars from the data, a wave runs through them
+    float bw = 0.405 / uNM; float k = floor((q.x - 0.08) / bw);
+    float v = 0.0; for (int m = 0; m < 12; m++) if (float(m) == k) v = uMonths[m];
+    float inb = step(0.0, k) * step(k, uNM - 1.0) * step(0.12, fract((q.x - 0.08) / bw)) * step(fract((q.x - 0.08) / bw), 0.88);
+    float h = v * 0.48 * clamp((lt - 0.4 - k * 0.07) / 0.7, 0.0, 1.0);
+    float bar = inb * step(0.2, q.y) * step(q.y, 0.2 + h + 0.006 * sin(t * 6.0 + k));
+    base = base * 0.4 + bar * (0.55 + 0.45 * fbm(q * 30.0 + t));
+    acc = bar * step(0.999, v);
+  } else if (id < 6.5) {                            // hour: 24 spokes, a sweep hand, midnight hours in accent
+    vec2 p = q - vec2(0.28, 0.5); float r = length(p), a = atan(p.x, p.y); if (a < 0.0) a += 6.2831853;
+    float hpos = a / 6.2831853 * 24.0, k = floor(hpos + 0.5); float v = 0.0;
+    for (int hh = 0; hh < 24; hh++) if (float(hh) == mod(k, 24.0)) v = uHours[hh];
+    float spoke = step(abs(hpos - k), 0.28) * step(0.06, r) * step(r, 0.06 + 0.15 * v * grow);
+    float sweep = smoothstep(0.25, 0.0, mod(hpos - t * 3.0, 24.0)) * step(r, 0.22);
+    base = base * 0.4 + spoke + sweep * 0.35;
+    acc = spoke * (step(mod(k, 24.0), 3.5) + step(abs(mod(k, 24.0) - uPeakH), 0.5));
+  } else if (id < 7.5) {                            // days: the calendar from a data texture, swept in
+    vec2 o = vec2(0.075, 0.22), sz = vec2(0.41, 0.36);
+    vec2 u = (q - o) / sz; float inside = step(0.0, u.x) * step(u.x, 1.0) * step(0.0, u.y) * step(u.y, 1.0);
+    vec2 cell = floor(vec2(u.x * uCalSize.x, (1.0 - u.y) * uCalSize.y));
+    float v = texture2D(uCal, (cell + 0.5) / uCalSize).r;
+    float sweep = step(cell.x / uCalSize.x, clamp(lt / 2.0, 0.0, 1.0));
+    float gap = step(0.18, fract(u.x * uCalSize.x)) * step(0.12, fract(u.y * uCalSize.y));
+    base = base * 0.4 + inside * gap * sweep * (0.18 + 0.82 * v);
+    acc = inside * gap * sweep * step(0.995, texture2D(uCal, (cell + 0.5) / uCalSize).g);
+  } else if (id < 8.5) {                            // busiest day: the drop, shockwaves on the beat
+    vec2 p = q - vec2(0.28, 0.68); float r = length(p), a = atan(p.y, p.x);
+    float burst = smoothstep(0.02, 0.0, abs(r - mod(lt * 0.35, 0.5))) + smoothstep(0.02, 0.0, abs(r - mod(lt * 0.35 + 0.25, 0.5)));
+    float star = smoothstep(0.25 + 0.06 * uBeat + 0.05 * sin(a * 9.0 + t * 2.0), 0.0, r);
+    burst *= smoothstep(0.42, 0.3, r);
+    base = max(base * 0.5, star) + burst * 0.8 + 0.3 * uBeat * smoothstep(0.4, 0.0, r);
+    acc = step(0.85, star) + burst * step(0.5, fbm(q * 20.0));
+  } else if (id < 9.5) {                            // rankings: diagonal bands as thick as each share
+    float s = q.x * 0.6 + q.y - t * 0.06; float tot = 0.0, pos = fract(s * 1.2), band = 0.0;
+    for (int k = 0; k < 5; k++) { if (float(k) < uNB) { float w = uBars[k] / max(uNB, 1.0); if (pos >= tot && pos < tot + w) band = float(k); tot += w; } }
+    base = base * 0.5 + 0.35 * mod(band, 2.0) * step(q.y, 0.7);
+    acc = step(band, 0.5) * step(pos, uBars[0] / max(uNB, 1.0)) * step(q.y, 0.7) * step(0.9, fbm(q * 14.0 + t));
+  } else if (id < 10.5) {                           // scale: a swarm orbiting a core, as many as there were subagents
+    float sw = 0.0; vec2 cc = vec2(0.36, 0.18);
+    for (int k = 0; k < 48; k++) { float fk = float(k); if (fk / 48.0 < uAmount * grow) {
+      float rr = 0.05 + 0.13 * h21(vec2(fk, 1.7)), sp = 0.4 + h21(vec2(fk, 9.1)), a = t * sp + fk * 2.39996;
+      sw += smoothstep(0.009, 0.0, length(q - cc - rr * vec2(cos(a), sin(a) * 0.9))); } }
+    base = base * 0.45 + smoothstep(0.045, 0.0, length(q - cc)) + ring(length(q - cc), 0.19, 0.003) * 0.6;
+    acc = min(sw, 1.0);
+  } else if (id < 11.5) {                           // agents: two cores trading a stream
+    vec2 a1 = vec2(0.12, 0.25), a2 = vec2(0.44, 0.25);
+    float s = 0.0; for (int k = 0; k < 18; k++) { float fk = float(k), ph = fract(t * 0.35 + fk / 18.0);
+      vec2 pp = mix(a1, a2, mod(fk, 2.0) < 0.5 ? ph : 1.0 - ph) + vec2(0.0, 0.07 * sin(ph * 3.14159) * (mod(fk, 2.0) < 0.5 ? 1.0 : -1.0));
+      s += smoothstep(0.008, 0.0, length(q - pp)); }
+    base = base * 0.45 + smoothstep(0.05 + 0.01 * uBeat, 0.0, length(q - a1)) + smoothstep(0.05 + 0.01 * uBeat, 0.0, length(q - a2));
+    acc = min(s, 1.0);
+  } else if (id < 12.5) {                           // shipped: streams converge into a ring
+    vec2 p = q - vec2(0.28, 0.44); float r = length(p), a = atan(p.y, p.x);
+    float streams = smoothstep(0.6, 1.0, sin(a * 24.0)) * smoothstep(0.08, 0.3, r) * step(fract(r * 6.0 + t * 0.8), 0.5 + 0.5 * grow);
+    base = base * 0.45 + streams * 0.7 + ring(r, 0.08, 0.008 + 0.004 * uBeat);
+    acc = ring(r, 0.08, 0.006) * grow;
+  } else if (id < 13.5) {                           // type: a kaleidoscope of the steering mix
+    vec2 p = q - vec2(0.28, 0.42); float r = length(p), a = abs(mod(atan(p.y, p.x) + t * 0.2, 1.0472) - 0.5236);
+    vec2 k = r * vec2(cos(a), sin(a)); float f = fbm(k * 9.0 + t * 0.3);
+    float hollow = smoothstep(0.1, 0.2, r);          // keep the rows readable over the core
+    base = base * 0.3 + smoothstep(0.32, 0.0, r) * f * 1.2 * hollow;
+    acc = step(0.62, f) * smoothstep(0.3, 0.14, r) * hollow;
+  } else {                                          // outro: a slow tunnel behind the tiles
+    vec2 p = q - vec2(0.28, 0.5); float r = length(p) + 1e-3, a = atan(p.y, p.x);
+    float tun = fbm(vec2(a * 2.0, 0.12 / r + t * 0.5));
+    base = tun * smoothstep(0.0, 0.5, r) * 0.7;
+    acc = step(0.78, tun) * smoothstep(0.2, 0.5, r) * 0.6;
+  }
+  // a landing number strikes the field: a ring from where it sits
+  float age = uImpact.z;
+  if (age >= 0.0 && age < 0.7) { float d = length(q - uImpact.xy); float rr = 0.05 + age * 0.75, fade = 1.0 - age / 0.7;
+    base += ring(d, rr, 0.014) * fade * 1.2; acc += ring(d, rr * 0.85, 0.008) * fade; }
+  return vec2(clamp(base, 0.0, 1.2), clamp(acc, 0.0, 1.0));
+}
+
+vec3 shade(vec2 f, vec3 pal[4], float th){
+  vec3 col = f.x > th ? pal[1] : pal[0];
+  if (f.x > th + 0.55) col = mix(pal[1], pal[3], 0.35);
+  if (f.y > th) col = pal[2];
+  return col;
+}
+
+void main(){
+  vec2 frag = gl_FragCoord.xy; vec2 uv = frag / uRes; vec2 q = vec2(uv.x * 0.5625, uv.y);
+  float th = bayer4(frag);
+  vec3 col = shade(scene(uScene, q, uLt, uT), uPal, th);
+  if (uWipe < 1.0) {                                // dithered dissolve from the previous card
+    float m = fbm(q * 5.0 + 3.0) * 0.7 + th * 0.3;
+    if (m > uWipe) col = shade(scene(uPrevScene, q, uLt + 4.0, uT), uPrevPal, th);
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`;
+const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+const aLoc = gl.getAttribLocation(prog, "a"); gl.enableVertexAttribArray(aLoc); gl.vertexAttribPointer(aLoc, 2, gl.FLOAT, false, 0, 0);
+const U = new Proxy({}, { get: (o, k) => (k in o ? o[k] : (o[k] = gl.getUniformLocation(prog, k))) });
+gl.viewport(0, 0, GW, GH); gl.uniform2f(U.uRes, GW, GH);
+
+// data uniforms, fixed for the whole film
+const mvals = D.months.map((m) => m[1]), mmax = Math.max(...mvals, 1);
+gl.uniform1fv(U.uMonths, Array.from({ length: 12 }, (_, k) => (k < mvals.length ? mvals[k] / mmax : 0)));
+gl.uniform1f(U.uNM, Math.max(1, mvals.length));
+const hmax = Math.max(...D.by_hour, 1);
+gl.uniform1fv(U.uHours, D.by_hour.map((v) => v / hmax));
+gl.uniform1f(U.uPeakH, D.peak_hour);
+// calendar texture: R = intensity, G = 1 on the busiest days
+const weeks = Math.ceil(D.calendar.length / 7), cmax = Math.max(...D.calendar, 1);
+const tex = new Uint8Array(weeks * 7 * 4);
+D.calendar.forEach((v, j) => { const x = Math.floor(j / 7), y = j % 7, o = (y * weeks + x) * 4;
+  tex[o] = v > 0 ? Math.round(255 * (0.3 + 0.7 * Math.sqrt(v / cmax))) : 0; tex[o + 1] = v >= cmax * 0.85 ? 255 : 0; tex[o + 3] = 255; });
+gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, weeks, 7, 0, gl.RGBA, gl.UNSIGNED_BYTE, tex);
+[gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((p) => gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST));
+[gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((p) => gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE));
+gl.uniform1i(U.uCal, 0); gl.uniform2f(U.uCalSize, weeks, 7);
+
+// per-card amounts: how much of the scene the number fills (log scale, 0..1)
+const logAmt = (n, hi) => clamp(Math.log10(1 + n) / Math.log10(1 + hi), 0.05, 1);
+const AMOUNT = { prompts: logAmt(D.prompts, 40000), words: logAmt(D.authored_words, 1e6), scale: logAmt(D.subagents || 0, 10000) };
+const BARS = { harnesses: D.families.map((f) => f[1]), kinds: D.kinds.map((k) => k[1]), topics: D.topics.map((k) => k[1]) };
+const RATIO = { words: Math.min(6, D.novels), read: Math.min(8, D.ratio) };
+const palU = (p) => p.flatMap(hex);
+
+await document.fonts.load('800 100px "Bric"'); await document.fonts.load('700 30px "Mono"'); await document.fonts.ready;
+// where each counter sits, in shader space, measured once now that the fonts are in;
+// every wheel is as wide as the widest digit, so the number keeps its shape while it rolls
+CARDS.forEach((c) => { c.el.style.display = "block";
+  c.odos.forEach((o) => { const probe = textEl("span", "", "0"); probe.style.display = "inline-block"; o.o.appendChild(probe);
+    const w = Math.max(...[..."0123456789"].map((d) => { probe.textContent = d; return probe.getBoundingClientRect().width; }));
+    probe.remove(); o.cols.forEach((col) => { col.style.width = w + "px"; }); });
+  c.odos.forEach((o) => { const r = o.o.getBoundingClientRect(); o.at = [((r.left + r.width / 2) / 1080) * 0.5625, 1 - (r.top + r.height / 2) / 1920]; });
+  c.el.style.display = "none"; });
+
+function paintDom(c, lt, show, last) {
+  c.el.style.display = show ? "block" : "none";
+  if (!show) return;
+  const x = last ? 0 : out4(pr(lt, SHOT - 0.22, 0.22));   // exit inside the card's own last beat
+  for (const s of c.chars) {
+    const p = pr(lt, +s.dataset.d, 0.5), e = outBack(p);
+    s.style.transform = p >= 1 && x === 0 ? "none"
+      : `translateY(${((1 - e) * 60 - x * 70).toFixed(2)}px) rotate(${((1 - e) * 14).toFixed(2)}deg) scale(${lerp(0.4, 1, clamp(e, 0, 1.2)).toFixed(3)})`;
+    s.style.opacity = (clamp(p * 3, 0, 1) * (1 - x)).toFixed(3);
+  }
+  for (const o of c.odos) {
+    const v = o.n * out4(pr(lt, o.d, 1.4)), shown = o.f === "m" ? mill(v) : fmt(v);
+    const digits = shown.replace(/\D/g, "").padStart(o.digits, "0").slice(-o.digits);
+    // each column rolls to its digit; the last one rolls continuously with the value
+    // A mechanical odometer: the lowest wheel turns with the value; a higher wheel
+    // only turns while every wheel below it rolls from 9 to 0.
+    o.cols.forEach((col, k) => {
+      const place = o.digits - 1 - k;
+      let pos = +digits[k];
+      if (o.f !== "m") {
+        const unit = 10 ** place, below = v % unit;
+        pos = place === 0 ? v % 10 : Math.floor(v / unit) % 10 + clamp(below - (unit - 1), 0, 1);
+      }
+      col.style.transform = `translateY(${(-pos * 0.98).toFixed(4)}em)`;
+    });
+    o.o.style.opacity = clamp(pr(lt, o.d - 0.2, 0.3) * 2, 0, 1).toFixed(3);
+  }
+  for (const [e, d] of c.pops) {
+    const p = outBack(pr(lt, d, 0.6)); e.style.opacity = clamp(p * 1.5, 0, 1).toFixed(3);
+    e.style.transform = lt >= d + 0.6 ? "none" : `translateX(${((1 - clamp(p, 0, 1.2)) * -140).toFixed(1)}px) skewX(${((1 - clamp(p, 0, 1)) * -12).toFixed(2)}deg)`;
+  }
+}
+
+window.renderAt = function (t) {
+  t = clamp(t, 0, TOTAL - 1e-6);
+  const i = Math.floor(t / SHOT), lt = t - i * SHOT, c = CARDS[i], prev = CARDS[Math.max(0, i - 1)];
+  const wipe = i === 0 ? 1 : clamp(lt / WIPE, 0, 1);
+  // Text cuts on the beat while the field dissolves. Keeping the old card's text
+  // on screen across the cut made the compositor paint it differently by call
+  // history (1/255 off), which breaks render purity.
+  CARDS.forEach((k, j) => { if (j !== i) k.el.style.display = "none"; });
+  paintDom(c, lt, true, i === N - 1);
+  // shader state
+  gl.uniform1f(U.uT, t); gl.uniform1f(U.uLt, lt); gl.uniform1f(U.uBeat, beat(t));
+  gl.uniform1f(U.uScene, c.scene); gl.uniform1f(U.uPrevScene, prev.scene); gl.uniform1f(U.uWipe, wipe);
+  gl.uniform3fv(U.uPal, palU(c.pal)); gl.uniform3fv(U.uPrevPal, palU(prev.pal));
+  gl.uniform1f(U.uAmount, AMOUNT[c.id] || 0.5);
+  gl.uniform1f(U.uRatio, RATIO[c.id] || 1);
+  const bars = BARS[c.id] || [1], tot = bars.reduce((a, b) => a + b, 0) || 1;
+  gl.uniform1fv(U.uBars, Array.from({ length: 5 }, (_, k) => (k < bars.length ? (bars[k] / tot) * bars.length : 0)));
+  gl.uniform1f(U.uNB, bars.length);
+  // the most recent counter to land strikes the field
+  let imp = [0, 0, -1];
+  for (const o of c.odos) { const age = lt - (o.d + 1.4); if (age >= 0) imp = [o.at[0], o.at[1], age]; }
+  gl.uniform3f(U.uImpact, imp[0], imp[1], imp[2]);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.finish();
+};
+
+window.renderAt(Q.has("t") ? parseFloat(Q.get("t")) || 0 : 0);
+window.__ready = true;
+})();
+</script>
+</body>
+</html>

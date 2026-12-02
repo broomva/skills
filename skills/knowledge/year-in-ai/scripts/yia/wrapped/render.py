@@ -122,7 +122,7 @@ def render(outdir: Path, seconds: int, drop: float, skills_root: Optional[Path] 
             return 2
     steps = [
         ("render", ["node", need["motion-lab"], "index.html", "--seconds", seconds, "--fps", FPS, "--width", 1080,
-                    "--height", 1920, "--serve", "--workers", workers, "--verify", "--out", "out", "--mp4"]),
+                    "--height", 1920, "--serve", "--webgl", "--workers", workers, "--verify", "--out", "out", "--mp4"]),
     ]
     for name, cmd in steps:
         rc = _run(cmd, outdir, log)

@@ -288,11 +288,27 @@ def cmd_wrapped(args: argparse.Namespace) -> int:
     outdir = Path(os.path.expanduser(args.outdir))
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "data.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")
-    Wr.write_page(payload, outdir / "index.html")
     seconds = Wr.duration(payload)
     drop = payload["plan"].index("busiest") * Wr.SHOT_SECONDS
-    print(f"wrapped: {len(payload['plan'])} cards, {seconds}s, "
-          f"{'with' if reflect else 'without'} the reflection → {outdir / 'index.html'}")
+    page_src = Path(os.path.expanduser(args.page)) if args.page else None
+    if page_src is not None and not page_src.is_file():
+        print(f"wrapped: --page {page_src} does not exist", file=sys.stderr)
+        return 2
+    own = args.style == "own" and page_src is None
+    if own:
+        # The default: the person's agent builds the reel in their own style from this brief.
+        brief = Wr.write_brief(payload, outdir / "brief.md", seconds, drop)
+        print(f"wrapped: {len(payload['plan'])} cards, {seconds}s → {outdir / 'data.json'}")
+        print(f"wrapped: build the page in your own style from {brief}, then rerun with --page <index.html> --render "
+              "(or use --style standard for the shipped look)")
+    else:
+        staged = outdir / "index.html"
+        if page_src is not None and page_src.resolve() == staged.resolve():
+            page_src = outdir / "page.src.html"
+            page_src.write_text(staged.read_text(encoding="utf-8"), encoding="utf-8")
+        Wr.write_page(payload, staged, args.style if args.style in Wr.STYLES else "standard", page_src)
+        print(f"wrapped: {len(payload['plan'])} cards, {seconds}s, "
+              f"{'your page' if page_src else args.style + ' style'} → {staged}")
     try:
         from yia.wrapped import score as S
 
@@ -301,8 +317,12 @@ def cmd_wrapped(args: argparse.Namespace) -> int:
         print(f"wrapped: {exc}", file=sys.stderr)
         return 2
     if not args.render:
-        print("wrapped: page and score written; add --render to make the film and run filmcraft verify")
+        if not own:
+            print("wrapped: page and score written; add --render to make the film and run filmcraft verify")
         return 0
+    if own:
+        print("wrapped: --render needs a page: pass --page <index.html>, or --style standard", file=sys.stderr)
+        return 2
     from yia.wrapped import render as R
 
     return R.render(outdir, seconds, drop, Path(args.skills_root) if args.skills_root else None,
@@ -366,6 +386,10 @@ def main(argv: list[str] | None = None) -> int:
     p_wrapped.add_argument("--show-topics", action="store_true",
                            help="show reflect topic names (free text a model wrote; off by default, read before sharing)")
     p_wrapped.add_argument("--outdir", default="./year-in-ai-wrapped")
+    p_wrapped.add_argument("--style", choices=["own", "standard"], default="own",
+                           help="own (default): write data + brief for a page in your own style; "
+                                "standard: the shipped dithered shader reel")
+    p_wrapped.add_argument("--page", help="your own page (built from brief.md); implies a custom style")
     p_wrapped.add_argument("--render", action="store_true", help="render, master, mux and run filmcraft verify")
     p_wrapped.add_argument("--install-playwright", action="store_true", help="install Playwright in --outdir if absent")
     p_wrapped.add_argument("--skills-root", help="where filmcraft, motion-lab and soundcraft are installed")

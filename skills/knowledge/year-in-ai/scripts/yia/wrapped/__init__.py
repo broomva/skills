@@ -162,11 +162,30 @@ def duration(payload: dict) -> int:
     return len(payload["plan"]) * SHOT_SECONDS
 
 
-def write_page(payload: dict, out: Path) -> Path:
-    page = (ASSETS / "template.html").read_text(encoding="utf-8")
+STYLES = {"standard": "standard.html"}
+
+
+def write_page(payload: dict, out: Path, style: str = "standard", page_src: Optional[Path] = None) -> Path:
+    """Inline the payload (and the shipped fonts) into a page.
+
+    ``style="standard"`` uses the shipped shader reel. ``page_src`` is a page
+    the user's agent wrote in their own style (see ``assets/brief.md``); its
+    ``/*DATA*/`` placeholder gets the same payload.
+    """
+    src = page_src if page_src is not None else ASSETS / STYLES[style]
+    page = src.read_text(encoding="utf-8")
     page = page.replace("/*DATA*/", json.dumps(payload, separators=(",", ":")).replace("</", "<\\/"))
     for face in FONTS:
         b64 = base64.b64encode((ASSETS / f"{face}.woff2").read_bytes()).decode()
         page = page.replace(f"/*FONT:{face}*/", f"data:font/woff2;base64,{b64}")
     out.write_text(page, encoding="utf-8")
+    return out
+
+
+def write_brief(payload: dict, out: Path, seconds: int, drop: float) -> Path:
+    """The contract an agent follows to build the reel in the user's own style."""
+    text = (ASSETS / "brief.md").read_text(encoding="utf-8")
+    plan = "\n".join(f"{k + 1:>2}. `{cid}`  {k * SHOT_SECONDS}-{(k + 1) * SHOT_SECONDS} s" for k, cid in enumerate(payload["plan"]))
+    text = text.replace("{{PLAN}}", plan).replace("{{SECONDS}}", str(seconds)).replace("{{DROP}}", f"{drop:g}")
+    out.write_text(text, encoding="utf-8")
     return out

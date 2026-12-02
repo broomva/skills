@@ -56,7 +56,7 @@ def test_plan_puts_the_busiest_day_in_the_middle(has_reflect, cards):
 
 
 def test_every_planned_card_exists_in_the_template():
-    page = (W.ASSETS / "template.html").read_text(encoding="utf-8")
+    page = (W.ASSETS / "standard.html").read_text(encoding="utf-8")
     defined = set(re.findall(r'\ncard\("([a-z]+)"', page))
     assert set(W.plan_cards(True)) | set(W.plan_cards(True, show_topics=True)) == defined
 
@@ -145,7 +145,7 @@ def test_free_text_topics_stay_off_the_reel_by_default(tmp_path):
 
 
 def test_labels_are_set_as_text_never_markup():
-    page = (W.ASSETS / "template.html").read_text(encoding="utf-8")
+    page = (W.ASSETS / "standard.html").read_text(encoding="utf-8")
     assert "textContent = text" in page
     assert not re.search(r"innerHTML = `[^`]*\$\{(name|val|k|v)\}", page)
 
@@ -166,3 +166,54 @@ def test_an_explicit_skills_root_reaches_filmcraft_verify(tmp_path):
     cmd = R.verify_cmd(Path("/x/filmcraft.py"), tmp_path / "f.mp4", 48, "0,1,2", Path("/opt/acme"))
     assert cmd[-2:] == ["--skills-root", "/opt/acme"]
     assert "--skills-root" not in R.verify_cmd(Path("/x/filmcraft.py"), tmp_path / "f.mp4", 48, "0,1,2", None)
+
+
+def _ledger_with_prompts(tmp_path):
+    """A tiny Claude Code store with prompts a person typed, harvested into a fresh ledger."""
+    import datetime as dt
+
+    store = tmp_path / "claude"
+    recs = []
+    for k in range(12):
+        ts = dt.datetime(2026, 3, 1 + k, 15, 0, tzinfo=dt.timezone.utc).isoformat().replace("+00:00", "Z")
+        recs.append({"type": "user", "uuid": f"u{k}", "entrypoint": "cli", "timestamp": ts,
+                     "message": {"role": "user", "content": f"prompt number {k} about the {['cache', 'parser', 'queue'][k % 3]} {k * 7}"}})
+        recs.append({"type": "assistant", "uuid": f"a{k}", "entrypoint": "cli", "timestamp": ts,
+                     "message": {"role": "assistant", "content": [{"type": "text", "text": "done " * 40}]}})
+    (store / "-p").mkdir(parents=True)
+    (store / "-p" / "s.jsonl").write_text("\n".join(json.dumps(r) for r in recs) + "\n", encoding="utf-8")
+    cfg = tmp_path / "c.json"
+    cfg.write_text("{}", encoding="utf-8")
+    base = [sys.executable, str(SCRIPTS / "year_in_ai.py")]
+    h = subprocess.run(base + ["harvest", "--backfill", "--no-defaults", "--root", f"claude_projects={store}",
+                               "--ledger", str(tmp_path / "ledger"), "--config", str(cfg)], capture_output=True, text=True)
+    assert h.returncode == 0, h.stderr
+    return base + ["wrapped", "--year", "2026", "--ledger", str(tmp_path / "ledger"), "--config", str(cfg), "--no-reflect"]
+
+
+def test_own_style_is_the_default_and_writes_a_brief_not_a_page(tmp_path):
+    pytest.importorskip("numpy")
+    cmd = _ledger_with_prompts(tmp_path) + ["--outdir", str(tmp_path / "out")]
+    run = subprocess.run(cmd, capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    brief = (tmp_path / "out" / "brief.md").read_text(encoding="utf-8")
+    assert "{{" not in brief and "`busiest`" in brief and "renderAt" in brief
+    assert not (tmp_path / "out" / "index.html").exists()
+    again = subprocess.run(cmd + ["--render"], capture_output=True, text=True)
+    assert again.returncode == 2 and "--page" in again.stderr
+
+
+def test_a_page_in_your_own_style_gets_the_payload(tmp_path):
+    pytest.importorskip("numpy")
+    mine = tmp_path / "mine.html"
+    mine.write_text('<script id="data" type="application/json">/*DATA*/</script>', encoding="utf-8")
+    cmd = _ledger_with_prompts(tmp_path) + ["--outdir", str(tmp_path / "out"), "--page", str(mine)]
+    run = subprocess.run(cmd, capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    page = (tmp_path / "out" / "index.html").read_text(encoding="utf-8")
+    assert "/*DATA*/" not in page and '"prompts":12' in page
+
+
+def test_standard_style_ships_a_shader_reel(tmp_path):
+    page = W.write_page(W.build_payload(summary(), 2026), tmp_path / "index.html", "standard").read_text(encoding="utf-8")
+    assert "bayer4" in page and 'getContext("webgl"' in page and "window.renderAt = function" in page
