@@ -923,6 +923,9 @@ class OriginalPiece(unittest.TestCase):
     def test_same_host_links_count_by_path(self):
         self.assertEqual(xg.count_links("broomva.tech/guide and broomva.tech/demo"), 2)
         self.assertEqual(xg.count_links("broomva.tech/guide, then broomva.tech/guide again"), 1)
+        self.assertEqual(xg.count_links("broomva.tech/Guide and broomva.tech/guide"), 2)
+        self.assertEqual(xg.count_links("https://broomva.tech/Guide and https://broomva.tech/guide"), 2)
+        self.assertEqual(xg.count_links("https://Broomva.TECH/guide and https://broomva.tech/guide"), 1)
 
     def test_unicode_digits_are_not_a_parent(self):
         with tempfile.TemporaryDirectory() as t:
@@ -967,13 +970,18 @@ class OriginalPiece(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 xg.own_projects_value(bad)
 
+    def test_receipt_forms(self):
+        for good in ("https://github.com/broomva/skills/pull/361#issuecomment-1", "t3-thread://v2/abc/thread:x"):
+            self.assertTrue(xg._REVIEW_RECORD_RE.fullmatch(good), good)
+
     def test_review_needs_a_receipt(self):
         with tempfile.TemporaryDirectory() as t:
             d = self._piece(pathlib.Path(t))
             spec = json.loads((d / "piece.json").read_text())
             self._set(d, review={"verdict": "PASS", "digest": xg.piece_digest(d, spec)})
             self.assertTrue(any("receipt" in p for p in xg.check_original(d, ready=True)))
-            for by, record in (("  ", "https://example.org/r/1"), ("codex", "  "), ("codex", "link")):
+            for by, record in (("  ", "https://example.org/r/1"), ("codex", "  "), ("codex", "link"),
+                               ("codex", "https://..."), ("codex", "https:///review"), ("codex", "http://example.org/r/1")):
                 with self.subTest(by=by, record=record):
                     self._set(d, review={"by": by, "record": record, "verdict": "PASS", "digest": xg.piece_digest(d, spec)})
                     self.assertTrue(any("receipt" in p for p in xg.check_original(d, ready=True)))

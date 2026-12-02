@@ -282,11 +282,21 @@ def _inside(root: pathlib.Path, name: object) -> pathlib.Path | None:
 _BARE_LINK_RE = re.compile(r"\b(?:[a-z0-9-]+\.)+([a-z]{2,24})\b(?![a-z0-9-])(?:/[^\s]*)?", re.I)
 
 
+def _link_key(link: str) -> str:
+    """Hosts compare case-insensitively; paths and queries keep their case."""
+    link = link.rstrip(".,;:)")
+    scheme, sep, rest = link.partition("://")
+    if not sep:
+        scheme, rest = "", link
+    host, slash, tail = rest.partition("/")
+    return f"{scheme.lower()}{sep}{host.lower()}{slash}{tail}"
+
+
 def count_links(text: str) -> int:
     """Each distinct URL, www. link or bare host-and-path once."""
-    found = {m.group(0).rstrip(".,;:)").lower() for m in URL_IN_TEXT.finditer(text)}
+    found = {_link_key(m.group(0)) for m in URL_IN_TEXT.finditer(text)}
     rest = URL_IN_TEXT.sub(" ", text)
-    found |= {m.group(0).rstrip(".,;:)").lower() for m in _BARE_LINK_RE.finditer(rest)
+    found |= {_link_key(m.group(0)) for m in _BARE_LINK_RE.finditer(rest)
               if m.group(1).lower() not in FILE_EXTENSIONS}
     return len(found)
 
@@ -369,7 +379,9 @@ def _media_problems(root: pathlib.Path, media: object, own_projects: tuple[str, 
 
 
 REVIEW_PASS = "PASS"
-_REVIEW_RECORD_RE = re.compile(r"(?:https?|t3-thread)://\S+", re.I)
+# A receipt is a real location: an https URL with a dotted host, or a T3 thread
+# link. "https://...", "https:///review" and plain http are not receipts.
+_REVIEW_RECORD_RE = re.compile(r"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?::\d+)?(?:/\S*)?|t3-thread://[A-Za-z0-9][\w%:/.-]*")
 
 
 def piece_digest(piece_dir: pathlib.Path, spec: dict) -> str:
