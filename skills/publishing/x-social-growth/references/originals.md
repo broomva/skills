@@ -13,7 +13,7 @@ A piece is a folder in `originals_dir` (parameter file), one per piece, named `Y
 ```
 piece.json        manifest (below)
 post.txt          the main post, in the owner's voice, no link
-self-reply.txt    optional: one link to the full guide, demo page or repo, never a pull request
+self-reply.txt    optional: exactly one full https:// link to the guide, demo page or repo, never a pull request
 media/            the images, GIF or video the post carries
 ```
 
@@ -32,7 +32,7 @@ media/            the images, GIF or video the post carries
 - `value` is `guide`, `demo` or `idea`. A piece that is none of the three is not ready.
 - `reader_gets` is the test the piece is built against. Write it first.
 - Media: up to 4 images, or one GIF or video. Images need alt text. Files must be real PNG, JPEG, WebP, GIF, MP4 or MOV files under the X upload limits.
-- `review`: `by` (who reviewed the whole piece), when, `verdict` (`PASS` to be ready), `record` (a link to the review), and `digest` (the value `check-original` printed for the reviewed piece). `--ready` requires all four. The review looks at the media itself: the gate only matches file signatures.
+- `review`: `by` (who reviewed the whole piece, non-blank), when, `verdict` (`PASS` to be ready), `record` (an `https://` link to the review itself, not a bare site, or a `t3-thread://` link), and `digest` (the value `check-original` printed for the reviewed piece). `--ready` requires all four. The review looks at the media itself: the gate only matches file signatures.
 - `status`: `draft`, `ready`, or `published` with its `url`. The tick reads it; the gate does not.
 
 ## The three kinds
@@ -42,6 +42,8 @@ media/            the images, GIF or video the post carries
 - **Idea.** One mechanism worked end to end, with a picture that makes it obvious: the problem in a concrete case, the mechanism, what it costs, where it fails. Not a teaser for a link.
 
 ## The gate
+
+Every input the commands read (`piece.json`, the post and self-reply files, the media, `verify-publish`'s expected and live files, the parameter file, a draft on stdin) passes one reader and one schema first (`read_json_object`, `read_text_input`, `piece_schema_problems`, `validate_expected`, `validate_live`). A malformed input is a reported problem or a clean exit message, never a traceback and never a pass; `tests/test_x_growth.py::Boundary` fuzzes every field.
 
 ```bash
 python3 -I scripts/x_growth.py check-original [--ready] --config <params.json> <piece folder>
@@ -53,7 +55,7 @@ It prints `{"ok", "problems", "digest"}` and exits 1, naming each fix, when:
 - the post, the self-reply or a media file resolves outside the piece folder (symlinks are followed);
 - a media file is not png, jpg, webp, gif, mp4 or mov, is empty, unreadable or over the limit (5 MB images, 15 MB GIF, 512 MB video), or does not start with its format's signature (PNG, JPEG, GIF, `RIFF....WEBP`, or an `ftyp` box for MP4/MOV). This is a header heuristic: it reads 16 bytes and proves neither that the file decodes nor that an MP4/MOV holds a video stream. A video piece is measured by the content verification loop (layout and timing metrics, then a retention review by a different provider) before it reaches the owner;
 - the same file is attached twice, an image has no alt text (a non-blank string), alt text breaks the pull request rule below, there are more than 4 images, or a GIF or video is mixed with anything else (the desktop composer's rule; mobile allows mixing);
-- the self-reply carries more than one link (a URL, a `www.` link or a bare host each count once);
+- the self-reply does not carry exactly one full `https://` link with a real host, or it contains a bare host or an email address (write the link out in full);
 - a path or alt text is not valid text (a NUL byte, a lone surrogate);
 - `value` is not guide, demo or idea, or `reader_gets` is not a string of 40 characters or more. That is a shape check only; it cannot tell whether the sentence is true;
 - the post fails `check-draft --kind original` (the voice rules, a link in the main text, and the pull request rule);
