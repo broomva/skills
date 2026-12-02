@@ -279,14 +279,14 @@ vec2 scene(float id, vec2 q, float lt, float t){
     base = max(base, smoothstep(0.26 * grow + 0.02 * uBeat, 0.0, r) * 1.1 + rays * 0.8);
     acc = ring(r, 0.2 * grow + 0.03 * sin(t * 2.0), 0.012) + ring(r, 0.27 * grow, 0.006);
   } else if (id < 1.5) {                            // first day: a horizon and a rising disc
-    float y0 = 0.42 + 0.02 * sin(q.x * 18.0 + t * 2.0);
-    float sun = smoothstep(0.13, 0.0, length(q - vec2(0.28, mix(0.2, 0.42, grow))));
-    base = q.y < y0 ? 0.25 + 0.5 * fbm(q * 9.0 + t * 0.3) * (1.0 - q.y / y0) : base * 0.6;
+    float y0 = 0.6 + 0.02 * sin(q.x * 18.0 + t * 2.0);
+    float sun = smoothstep(0.13, 0.0, length(q - vec2(0.28, mix(0.4, 0.6, grow))));
+    base = q.y < y0 ? (0.25 + 0.5 * fbm(q * 9.0 + t * 0.3) * (1.0 - q.y / y0)) * smoothstep(0.2, 0.36, q.y) : base * 0.6;
     base = max(base, sun);
-    for (int k = 0; k < 4; k++) acc += smoothstep(0.004, 0.0, abs(q.y - (y0 - 0.06 - float(k) * 0.05 + 0.01 * sin(q.x * 25.0 - t * 3.0 + float(k)))));
+    for (int k = 0; k < 4; k++) acc += smoothstep(0.004, 0.0, abs(q.y - (y0 - 0.05 - float(k) * 0.045 + 0.01 * sin(q.x * 25.0 - t * 3.0 + float(k)))));
   } else if (id < 2.5) {                            // prompts: a grid that fills cell by cell, as many as the count
     vec2 g = q * vec2(36.0, 64.0); vec2 cell = floor(g); float idx = cell.y * 36.0 + cell.x;
-    float lit = step(h21(cell), uAmount * grow) * step(q.y, 0.62);
+    float lit = step(h21(cell), uAmount * grow) * step(q.y, 0.62) * step(0.32, q.y);
     float dot_ = smoothstep(0.42, 0.2, length(fract(g) - 0.5));
     base = base * 0.5 + lit * dot_ * (0.7 + 0.3 * sin(t * 3.0 + idx));
     acc = lit * dot_ * step(0.92, h21(cell + 3.0));
@@ -329,10 +329,10 @@ vec2 scene(float id, vec2 q, float lt, float t){
     base = base * 0.4 + inside * gap * sweep * (0.18 + 0.82 * v);
     acc = inside * gap * sweep * step(0.995, texture2D(uCal, (cell + 0.5) / uCalSize).g);
   } else if (id < 8.5) {                            // busiest day: the drop, shockwaves on the beat
-    vec2 p = q - vec2(0.28, 0.68); float r = length(p), a = atan(p.y, p.x);
+    vec2 p = q - vec2(0.28, 0.7); float r = length(p), a = atan(p.y, p.x);
     float burst = smoothstep(0.02, 0.0, abs(r - mod(lt * 0.35, 0.5))) + smoothstep(0.02, 0.0, abs(r - mod(lt * 0.35 + 0.25, 0.5)));
     float star = smoothstep(0.25 + 0.06 * uBeat + 0.05 * sin(a * 9.0 + t * 2.0), 0.0, r);
-    burst *= smoothstep(0.42, 0.3, r);
+    burst *= smoothstep(0.26, 0.2, r);
     base = max(base * 0.5, star) + burst * 0.8 + 0.3 * uBeat * smoothstep(0.4, 0.0, r);
     acc = step(0.85, star) + burst * step(0.5, fbm(q * 20.0));
   } else if (id < 9.5) {                            // rankings: diagonal bands as thick as each share
@@ -341,14 +341,14 @@ vec2 scene(float id, vec2 q, float lt, float t){
     base = base * 0.5 + 0.35 * mod(band, 2.0) * step(q.y, 0.7);
     acc = step(band, 0.5) * step(pos, uBars[0] / max(uNB, 1.0)) * step(q.y, 0.7) * step(0.9, fbm(q * 14.0 + t));
   } else if (id < 10.5) {                           // scale: a swarm orbiting a core, as many as there were subagents
-    float sw = 0.0; vec2 cc = vec2(0.36, 0.18);
+    float sw = 0.0; vec2 cc = vec2(0.3, 0.44);
     for (int k = 0; k < 48; k++) { float fk = float(k); if (fk / 48.0 < uAmount * grow) {
-      float rr = 0.05 + 0.13 * h21(vec2(fk, 1.7)), sp = 0.4 + h21(vec2(fk, 9.1)), a = t * sp + fk * 2.39996;
+      float rr = 0.04 + 0.08 * h21(vec2(fk, 1.7)), sp = 0.4 + h21(vec2(fk, 9.1)), a = t * sp + fk * 2.39996;
       sw += smoothstep(0.009, 0.0, length(q - cc - rr * vec2(cos(a), sin(a) * 0.9))); } }
-    base = base * 0.45 + smoothstep(0.045, 0.0, length(q - cc)) + ring(length(q - cc), 0.19, 0.003) * 0.6;
+    base = base * 0.45 + smoothstep(0.045, 0.0, length(q - cc)) + ring(length(q - cc), 0.125, 0.003) * 0.6;
     acc = min(sw, 1.0);
   } else if (id < 11.5) {                           // agents: two cores trading a stream
-    vec2 a1 = vec2(0.12, 0.25), a2 = vec2(0.44, 0.25);
+    vec2 a1 = vec2(0.12, 0.42), a2 = vec2(0.44, 0.42);
     float s = 0.0; for (int k = 0; k < 18; k++) { float fk = float(k), ph = fract(t * 0.35 + fk / 18.0);
       vec2 pp = mix(a1, a2, mod(fk, 2.0) < 0.5 ? ph : 1.0 - ph) + vec2(0.0, 0.07 * sin(ph * 3.14159) * (mod(fk, 2.0) < 0.5 ? 1.0 : -1.0));
       s += smoothstep(0.008, 0.0, length(q - pp)); }
