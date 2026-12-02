@@ -17,6 +17,7 @@
   "dormant_days": 90,
   "checkit_threshold": 7,
   "max_originals_per_day": 1,
+  "originals_dir": "docs/playbooks/x-originals",
   "reply_targets_per_tick": [3, 5],
   "morning_max_age_hours": 18,
   "afternoon_age_hours": [6, 12],

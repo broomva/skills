@@ -8,6 +8,7 @@ never becomes a shell string.
 
 Commands:
   check-draft      voice lint (EN and ES)
+  check-original   an original is a whole piece: manifest, media, no PR reference
   idea-add         score an idea and reserve /checkit when it qualifies
   idea-set         move an idea through its state machine
   person-page      whether a full read is due
@@ -162,8 +163,132 @@ def check_draft(text: str, kind: str, pronouns: str | None = None) -> list[str]:
     has_host = any(m.group(1).lower() not in FILE_EXTENSIONS for m in HOST_RE.finditer(text))
     if kind in ("reply", "original") and (URL_RE.search(text) or has_host):
         problems.append("link in the main text: move it to a labeled self-reply")
+    if kind == "original":
+        problems.extend(pr_problems(text))
     if pronouns == "unset":
         problems.extend(pronoun_problems(text, ""))
+    return problems
+
+
+# Owner rule 2026-12-02: "i want to stop creating original tweets that
+# reference pull requests ... If we want to do original, it needs to be
+# providing value end to end, a whole idea, with multimedia, a whole demo, a
+# whole guide". An original (and its self-reply) never references a pull
+# request or announces a merge or a release.
+PR_RULES = [
+    (re.compile(r"github\.com/[\w.-]+/[\w.-]+/pull/\d+", re.I), "links a pull request"),
+    (re.compile(r"\b[\w.-]+/[\w.-]+#\d+\b"), "cites a pull request or issue as owner/repo#N"),
+    (re.compile(r"(?<![\w&])#\d{2,}\b"), "cites a pull request or issue as #N"),
+    (re.compile(r"\bpull[- ]requests?\b", re.I), "names a pull request"),
+    (re.compile(r"\bPRs?\b"), "names a pull request"),
+    (re.compile(r"\b(?:I|we|just|I've|we've|I have|we have)\s+(?:just\s+)?(?:merged|shipped|released|landed)\b", re.I),
+     "announces a merge or a release"),
+    (re.compile(r"\b(?:in|en|from|desde)\s+(?:[\w.-]+\s+)?v?\d+\.\d+\.\d+\b", re.I),
+     "presents a release as the news (\"in <tool> 1.2.3\")"),
+    (re.compile(r"\b(?:acabo de|acabamos de)\s+(?:publicar|mergear|fusionar|lanzar|liberar)\b|\bmerge(?:é|amos)\b", re.I),
+     "anuncia un merge o un lanzamiento"),
+]
+PR_FIX = (": an original is a whole idea, a demo or a guide that gives value without the PR "
+          "(owner rule 2026-12-02); drop the reference and build the piece around what the reader gets")
+ORIGINAL_VALUES = ("guide", "demo", "idea")
+MEDIA_LIMITS = {  # bytes, per X upload limits
+    "png": 5 * 2**20, "jpg": 5 * 2**20, "jpeg": 5 * 2**20, "webp": 5 * 2**20,
+    "gif": 15 * 2**20, "mp4": 512 * 2**20, "mov": 512 * 2**20,
+}
+MEDIA_MAGIC = {
+    "png": (b"\x89PNG\r\n\x1a\n",), "jpg": (b"\xff\xd8\xff",), "jpeg": (b"\xff\xd8\xff",),
+    "gif": (b"GIF87a", b"GIF89a"), "webp": (b"RIFF",),
+}
+VIDEO_EXT = {"mp4", "mov", "gif"}
+
+
+def pr_problems(text: str) -> list[str]:
+    """Pure: every way a text references a pull request or announces a merge."""
+    text = text.translate(QUOTE_MAP)
+    seen: list[str] = []
+    for rx, msg in PR_RULES:
+        if rx.search(text) and msg + PR_FIX not in seen:
+            seen.append(msg + PR_FIX)
+    return seen
+
+
+def _media_problems(root: pathlib.Path, media: object) -> list[str]:
+    if not isinstance(media, list) or not media:
+        return ["no media: an original carries at least one image, GIF or video that shows the idea, the demo or the guide"]
+    problems: list[str] = []
+    kinds = []
+    for i, m in enumerate(media):
+        where = f"media[{i}]"
+        if not isinstance(m, dict) or not isinstance(m.get("path"), str) or not m["path"]:
+            problems.append(f"{where}: needs a path")
+            continue
+        path = (root / m["path"]).resolve()
+        if root.resolve() not in path.parents:
+            problems.append(f"{where}: {m['path']} is outside the piece folder")
+            continue
+        ext = path.suffix.lower().lstrip(".")
+        if ext not in MEDIA_LIMITS:
+            problems.append(f"{where}: {path.name} is not png, jpg, webp, gif, mp4 or mov")
+            continue
+        if not path.is_file() or path.stat().st_size == 0:
+            problems.append(f"{where}: {m['path']} is missing or empty")
+            continue
+        if path.stat().st_size > MEDIA_LIMITS[ext]:
+            problems.append(f"{where}: {path.name} is over the X upload limit for .{ext}")
+        magic = MEDIA_MAGIC.get(ext)
+        if magic and not path.read_bytes()[:12].startswith(magic):
+            problems.append(f"{where}: {path.name} is not a real .{ext} file")
+        if ext not in VIDEO_EXT and not str(m.get("alt", "")).strip():
+            problems.append(f"{where}: an image needs alt text")
+        kinds.append("video" if ext in VIDEO_EXT else "image")
+    if kinds.count("video") > 1 or ("video" in kinds and "image" in kinds):
+        problems.append("media: X takes up to 4 images, or one GIF or video, per post")
+    if kinds.count("image") > 4:
+        problems.append("media: X takes at most 4 images per post")
+    return problems
+
+
+def check_original(piece_dir: pathlib.Path) -> list[str]:
+    """A piece folder is ready when its manifest, post, self-reply and media pass.
+
+    piece.json: {"value": "guide|demo|idea", "reader_gets": "...", "post": "post.txt",
+    "self_reply": "self-reply.txt" (optional), "media": [{"path": "...", "alt": "..."}]}.
+    This checks shape and the rules a pattern can catch. Whether the piece is
+    worth reading on its own is the owner's call after a cross-provider review.
+    """
+    manifest = piece_dir / "piece.json"
+    if not manifest.is_file():
+        return [f"no piece.json in {piece_dir}: build the piece first (references/originals.md)"]
+    try:
+        spec = json.loads(manifest.read_text())
+    except json.JSONDecodeError as e:
+        return [f"piece.json is not JSON: {e}"]
+    if not isinstance(spec, dict):
+        return ["piece.json must be an object"]
+    problems: list[str] = []
+    if spec.get("value") not in ORIGINAL_VALUES:
+        problems.append("value: say which kind of piece this is: guide, demo or idea")
+    reader_gets = str(spec.get("reader_gets", "")).strip()
+    if len(reader_gets) < 40:
+        problems.append("reader_gets: one sentence on what a reader can do or understand after this piece (40 characters or more)")
+    problems += [f"reader_gets: {p}" for p in pr_problems(reader_gets)]
+    post_name = spec.get("post")
+    post = piece_dir / post_name if isinstance(post_name, str) and post_name else None
+    if post is None or not post.is_file() or not post.read_text().strip():
+        problems.append("post: name the file that holds the main post text")
+    else:
+        text = post.read_text()
+        problems += [f"post: {p}" for p in check_draft(text, "original")]
+    reply_name = spec.get("self_reply")
+    if reply_name:
+        reply = piece_dir / str(reply_name)
+        if not reply.is_file():
+            problems.append(f"self_reply: {reply_name} is missing")
+        else:
+            text = reply.read_text()
+            problems += [f"self_reply: {p}" for p in check_draft(text, "self-reply")]
+            problems += [f"self_reply: {p}" for p in pr_problems(text)]
+    problems += _media_problems(piece_dir, spec.get("media"))
     return problems
 
 
@@ -958,6 +1083,12 @@ def _cmd_check_draft(args: argparse.Namespace) -> None:
     sys.exit(1 if problems else 0)
 
 
+def _cmd_check_original(args: argparse.Namespace) -> None:
+    problems = check_original(pathlib.Path(args.piece))
+    _print({"ok": not problems, "problems": problems})
+    sys.exit(1 if problems else 0)
+
+
 def _cmd_idea_add(args: argparse.Namespace) -> None:
     cfg = load_parameters(pathlib.Path(args.config))
     idea = _read_text(args.idea, args.idea_file, "idea")
@@ -1103,6 +1234,10 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("--pronouns", default=None, help="pass unset to flag inferred he/she")
     c.add_argument("file", nargs="?", default="-")
     c.set_defaults(fn=_cmd_check_draft)
+
+    o2 = sub.add_parser("check-original")
+    o2.add_argument("piece", help="piece folder holding piece.json, the post, the self-reply and the media")
+    o2.set_defaults(fn=_cmd_check_original)
 
     i = sub.add_parser("idea-add")
     i.add_argument("--config", required=True)
