@@ -175,15 +175,16 @@ def check_draft(text: str, kind: str, pronouns: str | None = None, own_projects:
 # providing value end to end, a whole idea, with multimedia, a whole demo, a
 # whole guide". An original (and its self-reply) never references a pull
 # request or announces a merge or a release.
-_REF_WORDS = r"(?:PR|pull request|issue|see|ver|in|en|via|closes|fixes|fixed by|merged|landed|shipped|released)"
 PR_RULES = [
     (re.compile(r"github\.com/[\w.-]+/[\w.-]+/pull/\d+", re.I), "links a pull request"),
     (re.compile(r"\b[\w.-]+/[\w.-]+#\d+\b"), "cites a pull request or issue as owner/repo#N"),
     (re.compile(r"\bPR\s*#\s*\d+\b|\bPR-?\d+\b", re.I), "names a numbered pull request"),
     (re.compile(r"\bPRs?\b"), "names a pull request"),
     (re.compile(r"\bpull[- ]requests?\b", re.I), "names a pull request"),
-    (re.compile(rf"\b{_REF_WORDS}\s+#\d+\b|(?<![\w&])#\d+\s+(?:adds|fixes|lands|landed|merged|closes|makes)\b", re.I),
-     "cites a pull request or issue as #N"),
+    # Fail closed: telling "#3 of this list" from "Landed: #1545" took three
+    # review rounds and still leaked, so any #<number> is refused. Write
+    # "number 3" instead. A hex colour with a letter (#1a2b3c) is not a number.
+    (re.compile(r"(?<![\w&])#\d+(?![0-9a-fA-F]*[a-fA-F])\b"), "uses #<number>, which reads as a pull request or issue: write \"number 3\" or drop it"),
     (re.compile(r"\b(?:I|we|just|I've|we've|I have|we have)\s+(?:just\s+)?(?:merged|shipped|released|landed)\b", re.I),
      "announces a merge or a release"),
     (re.compile(r"\bmerged\s+(?:in)?to\s+(?:the\s+)?(?:main|master|trunk|the default branch)\b", re.I),
@@ -253,12 +254,43 @@ def _media_kind(path: pathlib.Path, ext: str) -> bool:
     return False
 
 
+def _clean_str(value: object) -> bool:
+    """A non-empty string with no NUL that encodes as UTF-8 (no lone surrogate)."""
+    if not isinstance(value, str) or not value or "\x00" in value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _inside(root: pathlib.Path, name: object) -> pathlib.Path | None:
     """The resolved path of ``name`` when it stays inside ``root`` (symlinks followed)."""
-    if not isinstance(name, str) or not name:
+    if not _clean_str(name):
         return None
-    path = (root / name).resolve()
+    try:
+        path = (root / name).resolve()
+    except (OSError, ValueError):
+        return None
     return path if root.resolve() in path.parents else None
+
+
+def count_links(text: str) -> int:
+    """Each URL, www. link or bare host once."""
+    found = {m.group(0).rstrip(".,;:)").lower() for m in URL_IN_TEXT.finditer(text)}
+    rest = URL_IN_TEXT.sub(" ", text)
+    found |= {m.group(0).lower() for m in HOST_RE.finditer(rest) if m.group(1).lower() not in FILE_EXTENSIONS}
+    return len(found)
+
+
+def own_projects_value(value: object) -> tuple[str, ...]:
+    """own_projects must be a list of non-empty strings; anything else is an error, not a silent ()."""
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+        raise ValueError("own_projects must be a list of non-empty strings")
+    return tuple(v.strip() for v in value)
 
 
 def _read_piece_text(root: pathlib.Path, name: object, field: str, problems: list[str]) -> str | None:
@@ -280,7 +312,7 @@ def _read_piece_text(root: pathlib.Path, name: object, field: str, problems: lis
     return text
 
 
-def _media_problems(root: pathlib.Path, media: object) -> list[str]:
+def _media_problems(root: pathlib.Path, media: object, own_projects: tuple[str, ...] = ()) -> list[str]:
     if not isinstance(media, list) or not media:
         return ["no media: an original carries at least one image, GIF or video that shows the idea, the demo or the guide"]
     problems: list[str] = []
@@ -315,8 +347,12 @@ def _media_problems(root: pathlib.Path, media: object) -> list[str]:
             problems.append(f"{where}: {m['path']} cannot be read ({e.__class__.__name__})")
             continue
         alt = m.get("alt")
-        if ext not in VIDEO_EXT and not (isinstance(alt, str) and alt.strip()):
+        if alt is not None and not _clean_str(alt):
+            problems.append(f"{where}: alt text must be valid text")
+        elif ext not in VIDEO_EXT and not (isinstance(alt, str) and alt.strip()):
             problems.append(f"{where}: an image needs alt text")
+        elif isinstance(alt, str):
+            problems += [f"{where} alt text: {p}" for p in pr_problems(alt, own_projects)]
         kinds.append("video" if ext in VIDEO_EXT else "image")
     if kinds.count("video") > 1 or ("video" in kinds and "image" in kinds):
         problems.append("media: the desktop composer takes up to 4 images, or one GIF or video, per post")
@@ -388,9 +424,9 @@ def check_original(piece_dir: pathlib.Path, own_projects: tuple[str, ...] = (), 
         if reply is not None:
             problems += [f"self_reply: {p}" for p in check_draft(reply, "self-reply")]
             problems += [f"self_reply: {p}" for p in pr_problems(reply, own_projects)]
-            if len(URL_IN_TEXT.findall(reply)) > 1:
+            if count_links(reply) > 1:
                 problems.append("self_reply: one link only (the full guide, the demo page or the repo)")
-    problems += _media_problems(piece_dir, spec.get("media"))
+    problems += _media_problems(piece_dir, spec.get("media"), own_projects)
     if ready:
         review = spec.get("review")
         review = review if isinstance(review, dict) else {}
@@ -422,6 +458,12 @@ def original_publish_problems(piece_dir: pathlib.Path, box_text: str, attachment
     """Authorize publishing an original: the piece is ready, the composer holds
     exactly its post, and the composer shows one attachment per media file."""
     problems = check_original(piece_dir, own_projects=own_projects, ready=True)
+    if not isinstance(box_text, str):
+        problems.append("an original needs box_text: the composer text as read back")
+        return problems
+    if isinstance(attachments, bool) or not isinstance(attachments, int) or attachments < 0:
+        problems.append("attachments must be the number of files the composer shows (a whole number)")
+        return problems
     spec, _ = load_piece(piece_dir)
     if spec is None:
         return problems
@@ -1225,7 +1267,10 @@ def _print(payload: dict) -> None:
 def _own_projects(config: str | None) -> tuple[str, ...]:
     if not config:
         return ()
-    return tuple(json.loads(pathlib.Path(config).read_text()).get("own_projects") or ())
+    try:
+        return own_projects_value(json.loads(pathlib.Path(config).read_text()).get("own_projects"))
+    except ValueError as e:
+        sys.exit(f"parameter file: {e}")
 
 
 def _cmd_check_draft(args: argparse.Namespace) -> None:
@@ -1350,19 +1395,24 @@ def _cmd_verify(args: argparse.Namespace) -> None:
         draft_ids=draft_ids,
         account_verified=expected.get("account_verified") is True,
     )
-    if not expected.get("parent_id"):
-        # An original. The reply gate above cannot see a piece, so it cannot
-        # authorize one: the piece must be ready, and the composer must hold
-        # its post and one attachment per media file.
+    parent = expected.get("parent_id", "")
+    if not (isinstance(parent, str) and parent.strip().isdigit()):
+        # An original: no reply parent (an id is digits; anything else is not a
+        # parent). The reply gate above cannot see a piece, so it cannot
+        # authorize one: the piece must be ready, and the composer, read back
+        # explicitly, must hold its post and one attachment per media file.
+        if parent not in ("", None):
+            problems.append("parent_id is not a post id: give digits for a reply, or leave it empty for an original")
         piece = expected.get("piece")
-        attachments = expected.get("attachments")
         if not isinstance(piece, str) or not piece:
             problems.append("an original needs piece: the piece folder it publishes")
-        elif not isinstance(attachments, int) or isinstance(attachments, bool):
-            problems.append("an original needs attachments: the number of files the composer shows")
         else:
-            own = tuple(expected.get("own_projects") or ())
-            problems.extend(original_publish_problems(pathlib.Path(piece), expected.get("box_text", expected["text"]), attachments, own))
+            try:
+                own = own_projects_value(expected.get("own_projects"))
+            except ValueError as e:
+                own = ()
+                problems.append(str(e))
+            problems.extend(original_publish_problems(pathlib.Path(piece), expected.get("box_text"), expected.get("attachments"), own))
     if live is not None:
         problems.extend(verify_live(expected["handle"], expected["text"], expected.get("parent_id", ""), live))
     _print({"ok": not problems, "problems": problems})

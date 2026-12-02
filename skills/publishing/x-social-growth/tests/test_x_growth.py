@@ -656,6 +656,10 @@ class Originals(unittest.TestCase):
         "es fusioné": "Ayer lo fusioné.",
         "lowercase pr #N": "See pr #42 for the patch.",
         "wrapped #N": "Landed\n#1545 adds lockfile checks.",
+        "landed colon": "Landed: #1545",
+        "merged as": "Merged as #1545.",
+        "list number (fails closed)": "Compare the details in #3 of this list.",
+        "digit-only colour (fails closed)": "Color #123456 is the accent.",
     }
     # Real prose with no PR: approved replies from 2026-12-02, and guide text
     # that an over-wide rule refused in review.
@@ -665,13 +669,13 @@ class Originals(unittest.TestCase):
         "Un script que devuelve 0 cuando falla es peor que uno ruidoso, porque el agente lee el "
         "silencio como éxito.",
         "Claude Code v2.1.333 reads REVIEW.md from the default branch, so a branch cannot loosen its own review.",
-        "#1 lesson from a year of agent logs: two-thirds of sessions ended without a commit.",
-        "#12 lesson: the check that never fails is the one to distrust.",
+        "Lesson number 1 from a year of agent logs: two-thirds of sessions ended without a commit.",
+        "Compare the details in number 3 of this list.",
         "In Python 3.12.1, create a virtual environment before you install anything.",
-        "Set the accent to Color #123456 and keep the contrast above 4.5.",
+        "Set the accent to #1a2b3c and keep the contrast above 4.5.",
         "OpenPR and a product requirements doc (PRD) are different tools.",
         "The two CSVs were merged by customer ID.",
-        "Before you merge! Color #123456 is the accent we use.",
+        "Before you merge! Colour #a1b2c3 is the accent we use.",
         "my-bstack 0.56.1 is a fork with its own changelog.",
     )
 
@@ -701,6 +705,10 @@ class Originals(unittest.TestCase):
     def test_replies_keep_their_rules(self):
         # The PR rule binds originals; a reply that mentions a PR is judged by the voice rules only.
         self.assertEqual(xg.check_draft("Is that PR going into the default branch too?", "reply"), [])
+
+    def test_hash_number_names_its_fix(self):
+        msg = xg.pr_problems("#12 lesson: distrust the check that never fails.")[0]
+        self.assertIn("number 3", msg)
 
     def test_error_names_the_fix(self):
         msg = xg.check_draft(self.DECLINED_EN, "original", own_projects=OWN)[0]
@@ -854,6 +862,8 @@ class OriginalPiece(unittest.TestCase):
             d = self._piece(pathlib.Path(t))
             (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and repo: https://github.com/broomva/b")
             self.assertTrue(any("one link only" in p for p in xg.check_original(d)))
+            (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and the demo at example.com/demo")
+            self.assertTrue(any("one link only" in p for p in xg.check_original(d)))
 
     def test_verify_publish_gates_an_original_on_its_piece(self):
         with tempfile.TemporaryDirectory() as t:
@@ -871,10 +881,51 @@ class OriginalPiece(unittest.TestCase):
                                       capture_output=True, text=True)
 
             self.assertEqual(run({}).returncode, 1)  # no piece: an original cannot be authorized
-            self.assertEqual(run({"piece": str(d), "attachments": 1}).returncode, 0)
-            self.assertEqual(run({"piece": str(d), "attachments": 0}).returncode, 1)
-            self.assertEqual(run({"piece": str(d), "attachments": 1, "text": "PR#42 adds a check.",
-                                  "box_text": "PR#42 adds a check."}).returncode, 1)
+            ready = {"piece": str(d), "attachments": 1, "box_text": post}
+            self.assertEqual(run(ready).returncode, 0)
+            self.assertEqual(run({**ready, "attachments": 0}).returncode, 1)
+            self.assertEqual(run({k: v for k, v in ready.items() if k != "box_text"}).returncode, 1)  # no readback
+            self.assertEqual(run({**ready, "text": "PR#42 adds a check.", "box_text": "PR#42 adds a check."}).returncode, 1)
+            self.assertEqual(run({**ready, "parent_id": " "}).returncode, 1)  # blank is not a parent
+            self.assertEqual(run({"parent_id": " ", "text": "PR #814 lands."}).returncode, 1)
+            self.assertEqual(run({**ready, "own_projects": "arcan"}).returncode, 1)  # not a list
+            self.assertEqual(run({**ready, "own_projects": [True]}).returncode, 1)
+            for bad in (True, -1, "1"):
+                with self.subTest(attachments=bad):
+                    self.assertEqual(run({**ready, "attachments": bad}).returncode, 1)
+
+    def test_alt_text_follows_the_pr_rule(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t), media=[{"path": "media/1.png", "alt": "The chart shows the fix in pull request #1545"}])
+            self.assertTrue(any("alt text:" in p for p in xg.check_original(d)))
+
+    def test_bare_hosts_count_as_links(self):
+        self.assertEqual(xg.count_links("https://example.org/guide and example.com/demo"), 2)
+        self.assertEqual(xg.count_links("The guide: https://broomva.tech/guides/prune-rules"), 1)
+
+    def test_bad_strings_are_problems(self):
+        for media in ([{"path": "media/\x00.png", "alt": "x"}], [{"path": "media/1.png", "alt": "\ud800"}]):
+            with self.subTest(media=media), tempfile.TemporaryDirectory() as t:
+                d = self._piece(pathlib.Path(t), media=media)
+                self.assertTrue(xg.check_original(d))
+                out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True, text=True)
+                self.assertEqual(out.returncode, 1, out.stderr)
+
+    def test_helper_refuses_a_bool_count(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            spec = json.loads((d / "piece.json").read_text())
+            self._set(d, review={"verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+            post = (d / "post.txt").read_text()
+            self.assertEqual(xg.original_publish_problems(d, post, 1), [])
+            self.assertTrue(xg.original_publish_problems(d, post, True))
+            self.assertTrue(xg.original_publish_problems(d, post, -1))
+
+    def test_own_projects_must_be_a_list_of_strings(self):
+        self.assertEqual(xg.own_projects_value(["arcan"]), ("arcan",))
+        for bad in ("arcan", True, [True], [""]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                xg.own_projects_value(bad)
 
     def test_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as t:
