@@ -1137,6 +1137,47 @@ class Boundary(unittest.TestCase):
             expected.write_text(json.dumps({**base, "parent_id": "123", "prior_parent_ids": "123"}))
             self._no_crash(self._run("verify-publish", str(expected)), "scalar prior")
 
+    def test_print_never_emits_invalid_utf8(self):
+        script = ("import sys; sys.path.insert(0, sys.argv[1]); import x_growth as xg; "
+                  "xg._print({'ok': False, 'problems': ['bad-\\udcff.png is not a png']})")
+        out = subprocess.run([sys.executable, "-I", "-c", script, str(SCRIPT.parent)], capture_output=True,
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(json.loads(out.stdout.decode("utf-8"))["ok"])
+
+    def test_blank_draft_ids_and_empty_paths_are_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            expected = root / "expected.json"
+            base = {"handle": "owner", "signed_in": "owner", "account_verified": True, "text": "Exact",
+                    "parent_id": "9", "prior_parent_ids": []}
+            for extra in ({"owner_answer": "publish D1", "draft_id": "D1", "draft_ids": ["D1", "   "]},
+                          {"owner_answer": "all", "draft_id": "   ", "draft_ids": ["   "]}):
+                expected.write_text(json.dumps({**base, **extra}))
+                self._no_crash(self._run("verify-publish", str(expected)), str(extra))
+            expected.write_text(json.dumps({**base, "owner_answer": "publish D1", "draft_id": "D1", "draft_ids": ["D1"]}))
+            self._no_crash(self._run("verify-publish", str(expected), ""), "empty live path")
+            d = self._piece(root)
+            out = self._run("check-original", "--config", "", str(d))
+            self.assertNotEqual(out.returncode, 0)
+            self.assertNotIn("Traceback", out.stderr)
+
+    def test_undecodable_media_target_keeps_the_output_valid(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            target = os.fsdecode(bytes(d / "media") + b"/bad-\xff.png")
+            try:
+                pathlib.Path(target).write_bytes(b"not a png")
+            except OSError:
+                self.skipTest("this filesystem refuses non-UTF-8 file names (APFS); _print is covered directly")
+            (d / "media" / "1.png").unlink()
+            (d / "media" / "1.png").symlink_to(target)
+            out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True,
+                                 env={**os.environ, "LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8", "PYTHONIOENCODING": "utf-8"})
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(out.stderr, b"")
+            self.assertFalse(json.loads(out.stdout.decode("utf-8"))["ok"])
+
     def test_unreadable_and_hostile_files(self):
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)

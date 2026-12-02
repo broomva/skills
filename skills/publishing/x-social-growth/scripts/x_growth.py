@@ -293,6 +293,8 @@ def read_text_input(path: str) -> str:
 
 def read_json_object(path: str | pathlib.Path, label: str) -> dict:
     """A JSON object from a file; any read, decode, parse or shape failure is a BoundaryError."""
+    if not str(path).strip():
+        raise BoundaryError(f"{_show(label)}: an empty path is not a file")
     try:
         data = json.loads(pathlib.Path(path).read_bytes().decode("utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError, RuntimeError) as e:
@@ -324,10 +326,11 @@ def _inside(root: pathlib.Path, name: object) -> pathlib.Path | None:
     if not _clean_str(name):
         return None
     try:
+        base = root.resolve()
         path = (root / name).resolve()
     except (OSError, ValueError, RuntimeError):  # RuntimeError: a symlink loop before Python 3.13
         return None
-    return path if root.resolve() in path.parents else None
+    return path if base in path.parents else None
 
 
 # The self-reply rule is deliberately small (subtracted after three review
@@ -1387,11 +1390,14 @@ def _read_text(value: str | None, file: str | None, name: str) -> str:
 
 
 def _print(payload: dict) -> None:
-    print(json.dumps(payload, ensure_ascii=False))
+    # Safety net: a lone surrogate from an undecodable name must never crash the
+    # output or emit invalid UTF-8; it is written as its \\uXXXX escape.
+    text = json.dumps(payload, ensure_ascii=False)
+    sys.stdout.write(text.encode("utf-8", "backslashreplace").decode("utf-8") + "\n")
 
 
 def _own_projects(config: str | None) -> tuple[str, ...]:
-    if not config:
+    if config is None:
         return ()
     try:
         data = read_json_object(config, f"parameter file {config}")
@@ -1521,6 +1527,8 @@ def validate_expected(e: dict) -> tuple[dict, list[str]]:
     for key in ("handle", "text"):
         if isinstance(out.get(key), str) and not out[key].strip():
             problems.append(f"expected file {key}: required (not blank)")
+    if isinstance(out.get("draft_id"), str) and out["draft_id"] and not out["draft_id"].strip():
+        problems.append("expected file draft_id: not blank")
     text("signed_in", False)
     text("owner_answer", False)
     text("draft_id", False)
@@ -1549,7 +1557,7 @@ def validate_expected(e: dict) -> tuple[dict, list[str]]:
     ids = e.get("draft_ids")
     if ids is None:
         out["draft_ids"] = []
-    elif not isinstance(ids, list) or not all(_clean_str(x) for x in ids):
+    elif not isinstance(ids, list) or not all(_clean_str(x) and x.strip() for x in ids):
         problems.append("expected file draft_ids: a list of draft ids (valid text)")
         out["draft_ids"] = []
     else:
@@ -1598,7 +1606,7 @@ def _cmd_verify(args: argparse.Namespace) -> None:
         raw = read_json_object(args.expected, "expected file")
         # A supplied live file is checked even when the object is empty: `{}`
         # is a miss. Omit the live argument only for the pre-click gate.
-        raw_live = read_json_object(args.live, "live file") if args.live else None
+        raw_live = read_json_object(args.live, "live file") if args.live is not None else None
     except BoundaryError as e:
         fail([str(e)])
     expected, problems = validate_expected(raw)
@@ -1722,7 +1730,7 @@ def main(argv: list[str] | None = None) -> None:
 
     v = sub.add_parser("verify-publish")
     v.add_argument("expected")
-    v.add_argument("live", nargs="?", default="")
+    v.add_argument("live", nargs="?", default=None)
     v.set_defaults(fn=_cmd_verify)
 
     e = sub.add_parser("erasure-plan")
