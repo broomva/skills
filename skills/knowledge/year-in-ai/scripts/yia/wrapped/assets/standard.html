@@ -86,7 +86,7 @@ card("intro", "violet", 0,
   `<div class="blk k" style="top:150px">${kt("", "Your " + D.year + " with agents", -1)}</div>
    <div class="blk l" style="top:300px">${kt("", D.authored_short + " words in.", -0.3)}</div>
    <div class="blk l ac" style="top:450px">${kt("", mill(D.read_central) + " back.", 0.15)}</div>
-   <div class="blk sm" style="top:1380px">${kt("", "Wrapped, from the history", 0.8)}${kt("", "already on your machine.", 0.9)}</div>`);
+   <div class="blk sm" style="top:1440px">${kt("", "And that was not even", 0.8)}${kt("ac", "the biggest number.", 0.95)}</div>`);
 card("first", "teal", 1,
   `<div class="blk k" style="top:150px">${kt("", "It started on", 0.1)}</div>
    <div class="blk xl ac" style="top:300px">${kt("", D.first_day, 0.25)}</div>
@@ -109,8 +109,7 @@ card("read", "ink", 4,
    <div class="lab" style="left:150px;top:1240px">${kt("", "you wrote 1×", 1.0)}</div>
    <div class="lab ac" style="left:600px;top:1240px">${kt("", "you read " + D.ratio.toFixed(1) + "×", 1.1)}</div>
    <div class="blk l" style="top:1290px">${kt("", `<span class="pill">${D.ratio.toFixed(1)} : 1</span>`, 1.2)}</div>
-   <div class="blk sm" style="top:1450px">${kt("", "read for every word you wrote.", 1.4)}</div>
-   <div class="foot">${kt("", "range " + mill(D.read_low) + " – " + mill(D.read_high) + " · 60–70% of each final reply", 1.8)}</div>`);
+   <div class="blk sm" style="top:1450px">${kt("", "for the " + fmt(D.authored_words) + " you wrote,", 1.4)}${kt("", "about " + D.novels + " novels' worth.", 1.55)}</div>`);
 card("month", "sky", 5,
   `<div class="blk k" style="top:150px">${kt("", "Your loudest month", 0.1)}</div>
    <div class="blk l" style="top:300px">${kt("", D.peak_month, 0.2)}</div>
@@ -124,13 +123,14 @@ card("hour", "violet", 6,
 card("days", "forest", 7,
   `<div class="blk k" style="top:150px">${kt("", "You showed up", 0.1)}</div>
    <div class="blk xl" style="top:300px">${kt("", D.active_days + " days", 0.2)}</div>
-   <div class="blk ml ac" style="top:520px">${kt("", D.streak + " in a row.", 0.6)}</div>`);
+   <div class="blk ml ac" style="top:520px">${kt("", D.streak + " in a row.", 0.6)}</div>
+   <div class="foot">${kt("", "one column per week · your " + D.streak + "-day streak in colour", 1.4)}</div>`);
 card("busiest", "pink", 8,
   `<div class="blk k" style="top:150px">${kt("", "Your busiest day", 0.05)}</div>
    <div class="blk xl" style="top:1100px">${kt("", D.busiest_day, 0.15)}</div>
    <div class="blk md" style="top:1330px">${kt("", odo(D.busiest_n, "n", 0.3) + " prompts.", 0.3)}${kt("", "In one day.", 0.6)}</div>`);
 card("harnesses", "ember", 9,
-  `<div class="blk k" style="top:150px">${kt("", "Your top harnesses", 0.1)}</div>
+  `<div class="blk k" style="top:150px">${kt("", "Your top AI tools", 0.1)}</div>
    <div class="blk ml" style="top:280px">${kt("", "Where you", 0.2)}${kt("", "did the work.", 0.3)}</div>
    <div class="rows" data-list="families"></div>`);
 card("kinds", "teal", 9,
@@ -154,7 +154,7 @@ card("scale", "ink", 10,
 card("agents", "forest", 11,
   `<div class="blk k" style="top:150px">${kt("", "Plot twist", 0.1)}</div>
    <div class="blk ml" style="top:280px">${kt("", "Agents answered", 0.2)}${kt("", "other agents", 0.3)}</div>
-   <div class="blk xl ac" style="top:480px">${odo(D.agents_replies, "n", 0.45)}</div>
+   <div class="blk xl ac" style="top:480px">${odo(D.agents_replies, "n", 0.0)}</div>
    <div class="blk ml" style="top:690px">${kt("", "times.", 0.7)}</div>
    <div class="blk sm" style="top:1420px">${kt("", mill(D.agents_words) + " words", 1.1)}${kt("", "you never had to read.", 1.2)}</div>`);
 card("shipped", "lime", 12,
@@ -166,15 +166,15 @@ card("shipped", "lime", 12,
 card("type", "violet", 13,
   `<div class="blk k" style="top:150px">${kt("", "Your agent type", 0.1)}</div>
    <div class="blk l" style="top:300px">${kt("", "The", 0.25)}${kt("ac", D.agent_type.name.replace(/^The /, ""), 0.35)}</div>
-   <div class="blk sm" style="top:600px">${kt("", D.agent_type.line, 0.7)}${kt("", "Only " + (D.corrected_pct || 0) + "% of sessions needed a correction." + (D.kinds.length > 1 ? " Mostly " + D.kinds[0][0] + " and " + D.kinds[1][0] + "." : ""), 0.85)}</div>
+   <div class="blk sm" style="top:600px">${kt("", D.agent_type.line, 0.7)}${kt("", "Only " + (D.corrected_pct || 0) + "% of sessions needed a correction.", 0.85)}</div>
    <div class="rows" data-list="steering"></div>
 `);
 card("outro", "ink", 14,
   `<div class="blk k" style="top:130px">${kt("", "Your " + D.year + " Wrapped", 0.05)}</div>
    <div class="tiles"></div>
-   <div class="blk l" style="top:1070px">${kt("", "See you in " + (D.year + 1) + ".", 1.4)}</div>
-   <div class="blk sm ac" style="top:1330px">${kt("", "Make yours:", 1.8)}${kt("", "github.com/broomva/skills", 1.9)}</div>
-   <div class="foot">${kt("", "Prompts through " + D.last_day + (D.reflect_through ? " · sessions through " + D.reflect_through : "") + " · computed locally", 2.2)}</div>`);
+   <div class="blk l" style="top:1070px">${kt("", "See you in " + (D.year + 1) + ".", 0.6)}</div>
+   <div class="blk sm ac" style="top:1330px">${kt("", "Make yours:", 0.9)}${kt("", "github.com/broomva/skills", 1.0)}</div>
+   <div class="foot">${kt("", "Prompts through " + D.last_day + (D.reflect_through ? " · sessions through " + D.reflect_through : "") + " · computed locally", 1.3)}</div>`);
 
 const C = D.plan.map((id, k) => ({ id, dur: D.seconds[k], ...DEF[id] }));
 const N = C.length, START = C.map((_, k) => D.seconds.slice(0, k).reduce((a, b) => a + b, 0));
@@ -207,7 +207,8 @@ const CARDS = C.map((c) => {
   });
   const th = el.querySelector(".tiles");
   if (th) {
-    const tiles = [["Prompts", fmt(D.prompts)], ["Words read", mill(D.read_central)], ["Days", String(D.active_days)],
+    const tiles = [["Prompts", fmt(D.prompts)], ["Words read", mill(D.read_central)],
+      D.agents_replies > 0 ? ["Agent to agent", mill(D.agents_words)] : ["Days", String(D.active_days)],
       ["Streak", D.streak + "d"]].concat(D.reflect_through
       ? [["Merged PRs", fmt(D.merged_prs)], D.agent_type.name ? ["Agent type", D.agent_type.name.replace(/^The /, "")] : ["Sessions", fmt(D.sessions)]]
       : [["Words written", fmt(D.authored_words)], ["Peak hour", hr(D.peak_hour)]]);
@@ -253,7 +254,7 @@ const CARDS = C.map((c) => {
         o.appendChild(col); cols.push(col);
       } else o.appendChild(textEl("span", "sep", ch));
     });
-    return { o, n, f, d: +o.dataset.d * (c.dur / 4), roll: Math.min(1.4, c.dur * 0.35), cols, digits: final.replace(/\D/g, "").length };
+    return { o, n, f, d: +o.dataset.d * (c.dur / 4), roll: Math.min(0.6, c.dur * 0.15), cols, digits: final.replace(/\D/g, "").length };
   });
   // labels a chart needs, placed where the shader draws it
   const ml = el.querySelector(".mlabels");
@@ -449,7 +450,7 @@ gl.uniform1f(U.uPeakH, D.peak_hour);
 const weeks = Math.ceil(D.calendar.length / 7), cmax = Math.max(...D.calendar, 1);
 const tex = new Uint8Array(weeks * 7 * 4);
 D.calendar.forEach((v, j) => { const x = Math.floor(j / 7), y = j % 7, o = (y * weeks + x) * 4;
-  tex[o] = v > 0 ? Math.round(255 * (0.3 + 0.7 * Math.sqrt(v / cmax))) : 0; tex[o + 1] = v >= cmax * 0.85 ? 255 : 0; tex[o + 3] = 255; });
+  tex[o] = v > 0 ? Math.round(255 * (0.3 + 0.7 * Math.sqrt(v / cmax))) : 0; tex[o + 1] = j >= D.streak_cells[0] && j <= D.streak_cells[1] ? 255 : 0; tex[o + 3] = 255; });
 gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, weeks, 7, 0, gl.RGBA, gl.UNSIGNED_BYTE, tex);
 [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((p) => gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST));

@@ -46,7 +46,9 @@ AGENT_TYPE = {
 # Seconds per card, whole bars at 120 BPM (one bar is 2 s): a single number lands in
 # one bar, a card with a chart or a list holds two. The retention review of the
 # first cut found a fixed 4 s metronome turned the reel into a slideshow.
-CARD_SECONDS = {"prompts": 2, "month": 2, "hour": 2, "busiest": 2}
+CARD_SECONDS = {"busiest": 2, "outro": 6}
+# Round 2 of the review: a chart cut at 2 s showed half-grown bars (November
+# looked shorter than March), and a 2 s end card hid its call to action.
 # Fixed vocabularies from the digest schema (reflect/digest.py). Only these
 # labels reach the reel by default: a topic name is free text a model wrote,
 # so it can carry a client or a phrase from a prompt, and is opt-in.
@@ -98,7 +100,7 @@ def plan_cards(has_reflect: bool, has_agents: bool = True, harnesses: int = 2, h
     rather than shown empty: no agent-to-agent replies, one harness, no hours.
     """
     ranking = ["harnesses"] if harnesses >= 2 else []
-    plan = ["intro", "prompts", "words", "read"] + (ranking if has_reflect else [])
+    plan = ["intro", "prompts", "read"] + (ranking if has_reflect else [])  # "read" carries words written too
     plan += ["month"] + (["hour"] if has_hours else []) + ["days", "busiest"]
     plan += ["agents"] if has_agents else []
     if has_reflect:
@@ -144,6 +146,20 @@ def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
         cal.append(-1 if d < first else by_day.get(d.isoformat(), 0))
         d += dt.timedelta(days=1)
     busy = act["busiest_days"][0]
+    # the longest run of consecutive active days, as calendar cell indices
+    run, best, prev = [], [], None
+    for k, v in enumerate(cal):
+        if v > 0 and (prev is None or k == prev + 1) and run:
+            run.append(k)
+        elif v > 0:
+            run = [k]
+        else:
+            run = []
+        if v > 0:
+            prev = k
+        if len(run) > len(best):
+            best = list(run)
+    streak_cells = [best[0], best[-1]] if best else [-1, -1]
     out = {
         "year": year,
         "plan": plan_cards(reflect is not None, summary["agents_own"]["replies"] > 0, len(families),
@@ -174,6 +190,7 @@ def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
         "peak_month_days": calendar.monthrange(year, int(peak_m[0][5:]))[1],
         "families": sorted(([k, v] for k, v in families.items()), key=lambda kv: -kv[1])[:5],
         "calendar": cal,
+        "streak_cells": streak_cells,
         "ledger_rows": summary.get("ledger_rows", 0),
         "authored_short": _short(written["authored_words"]),
         "reflect_through": None,

@@ -49,11 +49,11 @@ REFLECT = {
 }
 
 
-@pytest.mark.parametrize("has_reflect,cards,seconds", [(True, 14, 48), (False, 11, 36)])
+@pytest.mark.parametrize("has_reflect,cards,seconds", [(True, 13, 52), (False, 10, 40)])
 def test_plan_opens_on_the_thesis_and_drops_on_the_plot_twist(has_reflect, cards, seconds):
     plan = W.plan_cards(has_reflect)
     assert len(plan) == cards and plan[0] == "intro" and plan[-1] == "outro"
-    assert sum(W.card_seconds(plan)) == seconds and "first" not in plan
+    assert sum(W.card_seconds(plan)) == seconds and "first" not in plan and "words" not in plan
     assert W.drop_card(plan) == "agents" and plan.index("busiest") == plan.index("agents") - 1
     assert W.drop_seconds(plan) % 2 == 0  # on a bar line at 120 BPM
     assert ("type" in plan) is has_reflect and "topics" not in plan and "kinds" not in plan
@@ -64,9 +64,19 @@ def test_with_the_reflection_the_drop_lands_mid_film():
     assert 0.3 <= W.drop_seconds(plan) / sum(W.card_seconds(plan)) <= 0.6
 
 
-def test_a_single_number_gets_one_bar_and_a_chart_two():
+def test_charts_hold_long_enough_to_finish_and_the_end_card_to_be_read():
     secs = dict(zip(W.plan_cards(True), W.card_seconds(W.plan_cards(True))))
-    assert secs["prompts"] == secs["busiest"] == 2 and secs["read"] == secs["agents"] == 4
+    assert secs["month"] == secs["hour"] == secs["prompts"] == 4  # a 2 s cut showed half-grown bars
+    assert secs["busiest"] == 2 and secs["outro"] == 6
+
+
+def test_the_calendar_marks_the_longest_streak():
+    s = summary()
+    s["activity"]["by_day"] = {"2026-03-02": 4, "2026-03-03": 2, "2026-03-05": 9, "2026-03-06": 1, "2026-03-07": 1}
+    s["activity"]["last_day"] = "2026-03-07"
+    p = W.build_payload(s, 2026)
+    a, b = p["streak_cells"]
+    assert b - a + 1 == 3 and p["calendar"][a] == 9
 
 
 def test_every_planned_card_exists_in_the_template():
@@ -79,7 +89,7 @@ def test_payload_without_reflect_has_no_reflect_cards():
     p = W.build_payload(summary(), 2026)
     assert p["reflect_through"] is None and p["topics"] == [] and "sessions" not in p
     assert p["busiest_day"] == "Mar 2" and p["peak_hour"] == 11 and p["families"][0] == ["Claude Code", 30]
-    assert W.duration(p) == 36
+    assert W.duration(p) == 40
 
 
 def test_payload_with_reflect_hides_topics_and_names_the_type():
@@ -87,7 +97,7 @@ def test_payload_with_reflect_hides_topics_and_names_the_type():
                         show_topics=True)
     assert [t[0] for t in p["topics"]] == ["testing"] and "topics" in p["plan"]
     assert p["agent_type"]["name"] == "The Dispatcher" and p["reflect_through"] == "Nov 15"
-    assert W.duration(p) == 52  # 48 + the opt-in topics card
+    assert W.duration(p) == 56  # 52 + the opt-in topics card
 
 
 def test_empty_year_is_an_error_not_an_empty_film():
@@ -146,7 +156,7 @@ def test_cards_the_data_cannot_carry_are_dropped():
     s["agents_own"] = {"replies": 0, "words": 0}
     s["by_harness"] = {"claude-cli": 40}
     p = W.build_payload(s, 2026)
-    assert "agents" not in p["plan"] and "harnesses" not in p["plan"] and W.duration(p) == 28
+    assert "agents" not in p["plan"] and "harnesses" not in p["plan"] and W.duration(p) == 32
 
 
 def test_free_text_topics_stay_off_the_reel_by_default(tmp_path):
