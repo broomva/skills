@@ -864,9 +864,11 @@ class OriginalPiece(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             d = self._piece(pathlib.Path(t))
             (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and repo: https://github.com/broomva/b")
-            self.assertTrue(any("one link only" in p for p in xg.check_original(d)))
+            self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
             (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and the demo at example.com/demo")
-            self.assertTrue(any("one link only" in p for p in xg.check_original(d)))
+            self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
+            (d / "self-reply.txt").write_text("The full guide is on the site.")
+            self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
 
     def test_verify_publish_gates_an_original_on_its_piece(self):
         with tempfile.TemporaryDirectory() as t:
@@ -911,8 +913,43 @@ class OriginalPiece(unittest.TestCase):
             with self.subTest(media=media), tempfile.TemporaryDirectory() as t:
                 d = self._piece(pathlib.Path(t), media=media)
                 self.assertTrue(xg.check_original(d))
-                out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True, text=True)
-                self.assertEqual(out.returncode, 1, out.stderr)
+                for extra in ([], ["--ready"]):
+                    out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", *extra, str(d)],
+                                         capture_output=True, text=True)
+                    self.assertEqual(out.returncode, 1, out.stderr)
+                    self.assertEqual(out.stderr, "")
+                    self.assertFalse(json.loads(out.stdout)["ok"])
+
+    def test_same_host_links_count_by_path(self):
+        self.assertEqual(xg.count_links("broomva.tech/guide and broomva.tech/demo"), 2)
+        self.assertEqual(xg.count_links("broomva.tech/guide, then broomva.tech/guide again"), 1)
+
+    def test_unicode_digits_are_not_a_parent(self):
+        with tempfile.TemporaryDirectory() as t:
+            expected = pathlib.Path(t) / "expected.json"
+            for parent in ("²", "٣", "①"):
+                with self.subTest(parent=parent):
+                    expected.write_text(json.dumps({"handle": "owner", "signed_in": "owner", "account_verified": True,
+                                                    "owner_answer": "publish D1", "draft_id": "D1", "draft_ids": ["D1"],
+                                                    "text": "PR #814 lands.", "parent_id": parent}))
+                    out = subprocess.run([sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected)],
+                                         capture_output=True, text=True)
+                    self.assertEqual(out.returncode, 1, out.stdout)
+
+    def test_bad_config_exits_with_a_message(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            cfg = pathlib.Path(t) / "cfg.json"
+            for content in (None, "[]", "{nope"):
+                with self.subTest(content=content):
+                    if content is None:
+                        cfg.unlink(missing_ok=True)
+                    else:
+                        cfg.write_text(content)
+                    out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", "--config", str(cfg), str(d)],
+                                         capture_output=True, text=True)
+                    self.assertNotEqual(out.returncode, 0)
+                    self.assertNotIn("Traceback", out.stderr)
 
     def test_helper_refuses_a_bool_count(self):
         with tempfile.TemporaryDirectory() as t:
@@ -936,6 +973,10 @@ class OriginalPiece(unittest.TestCase):
             spec = json.loads((d / "piece.json").read_text())
             self._set(d, review={"verdict": "PASS", "digest": xg.piece_digest(d, spec)})
             self.assertTrue(any("receipt" in p for p in xg.check_original(d, ready=True)))
+            for by, record in (("  ", "https://example.org/r/1"), ("codex", "  "), ("codex", "link")):
+                with self.subTest(by=by, record=record):
+                    self._set(d, review={"by": by, "record": record, "verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+                    self.assertTrue(any("receipt" in p for p in xg.check_original(d, ready=True)))
 
     def test_manifest_link_out_of_the_folder_fails(self):
         with tempfile.TemporaryDirectory() as t:

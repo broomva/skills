@@ -279,11 +279,15 @@ def _inside(root: pathlib.Path, name: object) -> pathlib.Path | None:
     return path if root.resolve() in path.parents else None
 
 
+_BARE_LINK_RE = re.compile(r"\b(?:[a-z0-9-]+\.)+([a-z]{2,24})\b(?![a-z0-9-])(?:/[^\s]*)?", re.I)
+
+
 def count_links(text: str) -> int:
-    """Each URL, www. link or bare host once."""
+    """Each distinct URL, www. link or bare host-and-path once."""
     found = {m.group(0).rstrip(".,;:)").lower() for m in URL_IN_TEXT.finditer(text)}
     rest = URL_IN_TEXT.sub(" ", text)
-    found |= {m.group(0).lower() for m in HOST_RE.finditer(rest) if m.group(1).lower() not in FILE_EXTENSIONS}
+    found |= {m.group(0).rstrip(".,;:)").lower() for m in _BARE_LINK_RE.finditer(rest)
+              if m.group(1).lower() not in FILE_EXTENSIONS}
     return len(found)
 
 
@@ -365,6 +369,7 @@ def _media_problems(root: pathlib.Path, media: object, own_projects: tuple[str, 
 
 
 REVIEW_PASS = "PASS"
+_REVIEW_RECORD_RE = re.compile(r"(?:https?|t3-thread)://\S+", re.I)
 
 
 def piece_digest(piece_dir: pathlib.Path, spec: dict) -> str:
@@ -384,10 +389,12 @@ def piece_digest(piece_dir: pathlib.Path, spec: dict) -> str:
         "reader_gets": spec.get("reader_gets"),
         "media": [{"path": m.get("path"), "alt": m.get("alt")} for m in media],
     }
-    h.update(json.dumps(meta, sort_keys=True, ensure_ascii=False).encode() + b"\0")
+    # surrogatepass: a lone surrogate is a reported problem elsewhere; here it
+    # must hash deterministically instead of raising.
+    h.update(json.dumps(meta, sort_keys=True, ensure_ascii=False).encode("utf-8", "surrogatepass") + b"\0")
     for name in [spec.get("post"), spec.get("self_reply")] + [m.get("path") for m in media]:
         path = _inside(piece_dir, name)
-        h.update(str(name).encode() + b"\0")
+        h.update(str(name).encode("utf-8", "surrogatepass") + b"\0")
         try:
             if path is not None and path.is_file():
                 with path.open("rb") as f:
@@ -427,16 +434,17 @@ def check_original(piece_dir: pathlib.Path, own_projects: tuple[str, ...] = (), 
         if reply is not None:
             problems += [f"self_reply: {p}" for p in check_draft(reply, "self-reply")]
             problems += [f"self_reply: {p}" for p in pr_problems(reply, own_projects)]
-            if count_links(reply) > 1:
-                problems.append("self_reply: one link only (the full guide, the demo page or the repo)")
+            if count_links(reply) != 1:
+                problems.append("self_reply: exactly one link (the full guide, the demo page or the repo)")
     problems += _media_problems(piece_dir, spec.get("media"), own_projects)
     if ready:
         review = spec.get("review")
         review = review if isinstance(review, dict) else {}
         if review.get("verdict") != REVIEW_PASS:
             problems.append(f"review: the cross-provider review of the whole piece has not passed (verdict must be {REVIEW_PASS})")
-        if not (_clean_str(review.get("by")) and _clean_str(review.get("record"))):
-            problems.append("review: name the reviewer (by) and link the review record (record), so the PASS has a receipt")
+        by, record = review.get("by"), review.get("record")
+        if not (_clean_str(by) and by.strip() and _clean_str(record) and _REVIEW_RECORD_RE.fullmatch(record.strip())):
+            problems.append("review: name the reviewer (by) and link the review record (record: an https:// or t3-thread:// link), so the PASS has a receipt")
         if not review.get("digest"):
             problems.append("review: no review digest; record the digest check-original prints for the reviewed piece in review.digest")
         elif review.get("digest") != piece_digest(piece_dir, spec):
@@ -1275,7 +1283,13 @@ def _own_projects(config: str | None) -> tuple[str, ...]:
     if not config:
         return ()
     try:
-        return own_projects_value(json.loads(pathlib.Path(config).read_text()).get("own_projects"))
+        data = json.loads(pathlib.Path(config).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        sys.exit(f"parameter file {config} cannot be read as JSON: {e.__class__.__name__}")
+    if not isinstance(data, dict):
+        sys.exit(f"parameter file {config} must be a JSON object")
+    try:
+        return own_projects_value(data.get("own_projects"))
     except ValueError as e:
         sys.exit(f"parameter file: {e}")
 
@@ -1403,7 +1417,7 @@ def _cmd_verify(args: argparse.Namespace) -> None:
         account_verified=expected.get("account_verified") is True,
     )
     parent = expected.get("parent_id", "")
-    if not (isinstance(parent, str) and parent.strip().isdigit()):
+    if not (isinstance(parent, str) and re.fullmatch(r"[0-9]+", parent.strip())):
         # An original: no reply parent (an id is digits; anything else is not a
         # parent). The reply gate above cannot see a piece, so it cannot
         # authorize one: the piece must be ready, and the composer, read back

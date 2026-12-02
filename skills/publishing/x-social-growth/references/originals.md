@@ -32,7 +32,7 @@ media/            the images, GIF or video the post carries
 - `value` is `guide`, `demo` or `idea`. A piece that is none of the three is not ready.
 - `reader_gets` is the test the piece is built against. Write it first.
 - Media: up to 4 images, or one GIF or video. Images need alt text. Files must be real PNG, JPEG, WebP, GIF, MP4 or MOV files under the X upload limits.
-- `review`: `by` (who reviewed the whole piece), when, `verdict` (`PASS` to be ready), `record` (a link to the review), and `digest` (the value `check-original` printed for the reviewed piece). `--ready` requires all four. The review looks at the media itself: the gate only matches file signatures.
+- `review`: `by` (who reviewed the whole piece, non-blank), when, `verdict` (`PASS` to be ready), `record` (an `https://` or `t3-thread://` link to the review), and `digest` (the value `check-original` printed for the reviewed piece). `--ready` requires all four. The review looks at the media itself: the gate only matches file signatures.
 - `status`: `draft`, `ready`, or `published` with its `url`. The tick reads it; the gate does not.
 
 ## The three kinds
@@ -53,7 +53,7 @@ It prints `{"ok", "problems", "digest"}` and exits 1, naming each fix, when:
 - the post, the self-reply or a media file resolves outside the piece folder (symlinks are followed);
 - a media file is not png, jpg, webp, gif, mp4 or mov, is empty, unreadable or over the limit (5 MB images, 15 MB GIF, 512 MB video), or does not start with its format's signature (PNG, JPEG, GIF, `RIFF....WEBP`, or an `ftyp` box for MP4/MOV). This is a header heuristic: it reads 16 bytes and proves neither that the file decodes nor that an MP4/MOV holds a video stream. A video piece is measured by the content verification loop (layout and timing metrics, then a retention review by a different provider) before it reaches the owner;
 - the same file is attached twice, an image has no alt text (a non-blank string), alt text breaks the pull request rule below, there are more than 4 images, or a GIF or video is mixed with anything else (the desktop composer's rule; mobile allows mixing);
-- the self-reply carries more than one link (a URL, a `www.` link or a bare host each count once);
+- the self-reply does not carry exactly one link (each distinct URL, `www.` link or bare host-and-path counts once);
 - a path or alt text is not valid text (a NUL byte, a lone surrogate);
 - `value` is not guide, demo or idea, or `reader_gets` is not a string of 40 characters or more. That is a shape check only; it cannot tell whether the sentence is true;
 - the post fails `check-draft --kind original` (the voice rules, a link in the main text, and the pull request rule);
