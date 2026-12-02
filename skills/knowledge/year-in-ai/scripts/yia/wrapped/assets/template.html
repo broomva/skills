@@ -55,7 +55,7 @@ const io4 = (x) => (x < 0.5 ? 8 * x ** 4 : 1 - (-2 * x + 2) ** 4 / 2);
 const pr = (lt, d, dur) => clamp((lt - d) / dur, 0, 1);
 const hash = (i) => { const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return s - Math.floor(s); };
 const fmt = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-const mill = (n) => (n / 1e6).toFixed(2) + "M";
+const mill = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : Math.round(n / 1e3) + "K");
 const hr = (h) => (h % 12 || 12) + (h < 12 ? " AM" : " PM");
 const pulse = (t) => Math.exp(-((t * 2) % 1) * 7);   // 120 BPM kick envelope
 

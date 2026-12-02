@@ -120,3 +120,14 @@ def test_cli_refuses_an_empty_ledger(tmp_path):
                           "--ledger", str(tmp_path / "ledger"), "--config", str(cfg), "--no-reflect",
                           "--outdir", str(tmp_path / "out")], capture_output=True, text=True)
     assert run.returncode == 3 and "no human-written prompts" in run.stderr
+
+
+def test_cards_the_data_cannot_carry_are_dropped():
+    plan = W.plan_cards(False, has_agents=False, harnesses=1)
+    assert "agents" not in plan and "harnesses" not in plan
+    assert plan.index("busiest") == len(plan) // 2 and plan[-1] == "outro"
+    s = summary()
+    s["agents_own"] = {"replies": 0, "words": 0}
+    s["by_harness"] = {"claude-cli": 40}
+    p = W.build_payload(s, 2026)
+    assert "agents" not in p["plan"] and "harnesses" not in p["plan"] and W.duration(p) == 40

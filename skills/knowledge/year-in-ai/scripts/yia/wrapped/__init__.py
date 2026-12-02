@@ -57,9 +57,15 @@ def _day(iso: str) -> str:
     return f"{MON[d.month]} {d.day}"
 
 
-def plan_cards(has_reflect: bool) -> List[str]:
-    """Card ids in order. The busiest day sits in the middle, where the score drops."""
-    body = CORE + (REFLECT_CORE if has_reflect else []) + ["agents"] + (REFLECT_TAIL if has_reflect else [])
+def plan_cards(has_reflect: bool, has_agents: bool = True, harnesses: int = 2) -> List[str]:
+    """Card ids in order. The busiest day sits in the middle, where the score drops.
+
+    A card the data cannot carry is left out rather than shown empty: no
+    agent-to-agent replies drops "agents"; a single harness drops the ranking.
+    """
+    core = [c for c in CORE if c != "harnesses" or harnesses >= 2]
+    body = core + (REFLECT_CORE if has_reflect else []) + (["agents"] if has_agents else []) \
+        + (REFLECT_TAIL if has_reflect else [])
     total = len(body) + 2  # busiest + outro
     body.insert(total // 2, "busiest")
     return body + ["outro"]
@@ -89,7 +95,7 @@ def build_payload(summary: dict, year: int, reflect: Optional[dict] = None,
     busy = act["busiest_days"][0]
     out = {
         "year": year,
-        "plan": plan_cards(reflect is not None),
+        "plan": plan_cards(reflect is not None, summary["agents_own"]["replies"] > 0, len(families)),
         "first_day": _day(act["first_day"]),
         "last_day": _day(act["last_day"]),
         "prompts": written["prompts"],
