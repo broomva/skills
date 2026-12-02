@@ -524,7 +524,9 @@ class Publish(unittest.TestCase):
                 "draft_id": "D1",
                 "draft_ids": ["D1"],
                 "text": "Exact",
+                "parent_id": "9",
             }))
+            live.write_text(json.dumps({"author": "owner", "text": "Exact", "parent_id": "9"}))
             ok = subprocess.run(
                 [sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected), str(live)],
                 capture_output=True, text=True,
@@ -610,6 +612,350 @@ class Authors(unittest.TestCase):
             {"author": "cy", "replied_at": "2026-11-28", "author_answered": "no", "author_follows": "no"},
         ])
         self.assertEqual(unknown[0]["follows"], "unknown")
+
+
+OWN = ("bstack", "broomva/skills", "maestro")
+
+
+class Originals(unittest.TestCase):
+    """Owner rule 2026-12-02: an original is a whole piece (idea, demo or guide)
+    with media, and never references a pull request. The declined drafts below
+    are the two the owner turned down on 2026-12-02 (BRO-4301)."""
+
+    DECLINED_EN = (
+        'Our setup doctor said "pre-commit hook wired" on machines where Git would never run it. '
+        "The check looked for the file and a marker string inside it.\n\n"
+        "The fix in bstack 0.56.1 asks Git itself: `git rev-parse --git-path hooks/pre-commit` "
+        "names the path Git will execute, and the doctor passes only when that path is our hook."
+    )
+    DECLINED_ES = (
+        'El doctor de nuestra configuración decía "pre-commit hook wired" en máquinas donde Git '
+        "nunca lo iba a ejecutar.\n\nEn bstack 0.56.1 el doctor le pregunta a Git: "
+        "`git rev-parse --git-path hooks/pre-commit` devuelve la ruta que Git va a ejecutar."
+    )
+    DECLINED_SELF_REPLY = (
+        "The doctor and installer change, with the test that replays both cases: "
+        "https://github.com/broomva/bstack/pull/165"
+    )
+    PR_FORMS = {
+        "pull url": "Details: github.com/acme/tool/pull/42",
+        "pull url with query": "See github.com/acme/tool/pull/42?diff=split for it.",
+        "owner/repo#N": "This landed as acme/tool#42 last night.",
+        "PR#N": "PR#12 makes the doctor ask Git.",
+        "PR-N": "PR-12 makes the doctor ask Git.",
+        "#N beside a merge": "Shipped in #1545, with tests.",
+        "pull request": "The pull request adds a doctor check.",
+        "PR": "This PR makes the doctor ask Git.",
+        "we merged": "We merged a doctor that asks Git which hook runs.",
+        "just shipped": "I just shipped the new installer.",
+        "merged into main": "This was merged into main.",
+        "release is out": "v0.56.1 is out.",
+        "own project version": "The doctor in maestro 0.9 now asks Git.",
+        "es acabo de": "Acabo de publicar el nuevo instalador.",
+        "es mergeamos": "Ayer mergeamos el cambio del doctor.",
+        "es fusioné": "Ayer lo fusioné.",
+        "lowercase pr #N": "See pr #42 for the patch.",
+        "lowercase pr": "The implementation is in the pr from yesterday.",
+        "double-spaced pull request": "The pull  request adds a doctor check.",
+        "own project as prerequisite (fails closed)": "In bstack 0.56.1, start with the doctor.",
+        "wrapped #N": "Landed\n#1545 adds lockfile checks.",
+        "landed colon": "Landed: #1545",
+        "merged as": "Merged as #1545.",
+        "list number (fails closed)": "Compare the details in #3 of this list.",
+        "digit-only colour (fails closed)": "Color #123456 is the accent.",
+    }
+    # Real prose with no PR: approved replies from 2026-12-02, and guide text
+    # that an over-wide rule refused in review.
+    CONTROLS = (
+        "I have seen the same pull in rule files for coding agents. A list of things never to do "
+        "reads like a setpoint, but the only thing measuring against it is the model that is writing.",
+        "Un script que devuelve 0 cuando falla es peor que uno ruidoso, porque el agente lee el "
+        "silencio como éxito.",
+        "Claude Code v2.1.333 reads REVIEW.md from the default branch, so a branch cannot loosen its own review.",
+        "Lesson number 1 from a year of agent logs: two-thirds of sessions ended without a commit.",
+        "Compare the details in number 3 of this list.",
+        "In Python 3.12.1, create a virtual environment before you install anything.",
+        "Set the accent to #1a2b3c and keep the contrast above 4.5.",
+        "OpenPR and a product requirements doc (PRD) are different tools.",
+        "The two CSVs were merged by customer ID.",
+        "Before you merge! Colour #a1b2c3 is the accent we use.",
+        "my-bstack 0.56.1 is a fork with its own changelog.",
+    )
+
+    def test_declined_originals_fail_in_both_languages(self):
+        self.assertTrue(xg.check_draft(self.DECLINED_EN, "original", own_projects=OWN))
+        self.assertTrue(xg.check_draft(self.DECLINED_ES, "original", own_projects=OWN))
+        self.assertTrue(xg.pr_problems(self.DECLINED_SELF_REPLY))
+
+    def test_each_pr_form_is_caught(self):
+        for name, text in self.PR_FORMS.items():
+            with self.subTest(name):
+                self.assertTrue(xg.check_draft(text, "original", own_projects=OWN), name)
+
+    def test_controls_pass(self):
+        for text in self.CONTROLS:
+            with self.subTest(text[:30]):
+                self.assertEqual(xg.check_draft(text, "original", own_projects=OWN), [])
+
+    def test_project_names_match_whole_names_only(self):
+        self.assertTrue(xg.pr_problems("We moved to .NET 9.0 last week.", (".NET",)))
+        self.assertEqual(xg.pr_problems("We moved to ASP.NET 9.0 last week.", (".NET",)), [])
+
+    def test_a_version_of_someone_elses_tool_is_not_release_news(self):
+        self.assertEqual(xg.pr_problems("In bstack 0.56.1, open the doctor.", ()), [])
+        self.assertTrue(xg.pr_problems("In bstack 0.56.1, open the doctor.", OWN))
+
+    def test_replies_keep_their_rules(self):
+        # The PR rule binds originals; a reply that mentions a PR is judged by the voice rules only.
+        self.assertEqual(xg.check_draft("Is that PR going into the default branch too?", "reply"), [])
+
+    def test_hash_number_names_its_fix(self):
+        msg = xg.pr_problems("#12 lesson: distrust the check that never fails.")[0]
+        self.assertIn("number 3", msg)
+
+    def test_error_names_the_fix(self):
+        msg = xg.check_draft(self.DECLINED_EN, "original", own_projects=OWN)[0]
+        self.assertIn("whole idea, a demo or a guide", msg)
+
+
+# A real 1x1 PNG (IHDR, IDAT, IEND), not a bare signature.
+PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU"
+       b"\x00\x00\x00\nIDATx\x9cc`\x00\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82")
+MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 64
+WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 64
+
+
+class OriginalPiece(unittest.TestCase):
+    def _piece(self, tmp: pathlib.Path, **over) -> pathlib.Path:
+        d = tmp / "piece"
+        (d / "media").mkdir(parents=True)
+        (d / "post.txt").write_text(
+            "Most agent rule files grow by addition. I pruned ours by asking which line a check "
+            "could enforce instead, and the file shrank by a third. Here is the method, step by step."
+        )
+        (d / "self-reply.txt").write_text("The full guide, with the scripts: https://broomva.tech/guides/prune-rules")
+        (d / "media" / "1.png").write_bytes(PNG)
+        spec = {
+            "value": "guide",
+            "reader_gets": "A method to cut a rules file to what a check cannot enforce, with the script.",
+            "post": "post.txt",
+            "self_reply": "self-reply.txt",
+            "media": [{"path": "media/1.png", "alt": "Before and after line counts of the rules file"}],
+        }
+        spec.update(over)
+        (d / "piece.json").write_text(json.dumps(spec))
+        return d
+
+    def _set(self, d: pathlib.Path, **over) -> None:
+        spec = json.loads((d / "piece.json").read_text())
+        spec.update(over)
+        (d / "piece.json").write_text(json.dumps(spec))
+
+    def test_a_ready_piece_passes(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(xg.check_original(self._piece(pathlib.Path(t))), [])
+
+    def test_shape_failures(self):
+        cases = {
+            "no media": {"media": []},
+            "kind": {"value": "announcement"},
+            "reader_gets short": {"reader_gets": "A PR."},
+            "reader_gets not a string": {"reader_gets": {"text": "x" * 80}},
+            "missing file": {"media": [{"path": "media/none.png", "alt": "x"}]},
+            "no alt": {"media": [{"path": "media/1.png"}]},
+            "null alt": {"media": [{"path": "media/1.png", "alt": None}]},
+            "outside": {"media": [{"path": "../escape.png", "alt": "x"}]},
+            "type": {"media": [{"path": "post.txt", "alt": "x"}]},
+            "post outside": {"post": "../outside.txt"},
+        }
+        for name, over in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as t:
+                (pathlib.Path(t) / "outside.txt").write_text("A whole guide, honestly.")
+                self.assertTrue(xg.check_original(self._piece(pathlib.Path(t), **over)), name)
+
+    def test_post_symlink_out_of_the_folder_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            (pathlib.Path(t) / "outside.txt").write_text("A whole guide, honestly.")
+            (d / "post.txt").unlink()
+            (d / "post.txt").symlink_to(pathlib.Path(t) / "outside.txt")
+            self.assertTrue(any(p.startswith("post:") for p in xg.check_original(d)))
+
+    def test_files_that_are_not_their_extension_fail(self):
+        for name, data in {"1.webp": WAV, "1.mp4": b"plain text, not a video", "1.png": b"not a png at all"}.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as t:
+                d = self._piece(pathlib.Path(t))
+                (d / "media" / name).write_bytes(data)
+                self._set(d, media=[{"path": f"media/{name}", "alt": "x"}])
+                self.assertTrue(any("signature" in p for p in xg.check_original(d)), name)
+
+    def test_a_video_header_passes_alone(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            (d / "media" / "1.mp4").write_bytes(MP4)
+            self._set(d, media=[{"path": "media/1.mp4"}])
+            self.assertEqual(xg.check_original(d), [])
+
+    def test_video_and_images_do_not_mix(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            (d / "media" / "2.mp4").write_bytes(MP4)
+            self._set(d, media=[{"path": "media/1.png", "alt": "x"}, {"path": "media/2.mp4"}])
+            self.assertTrue(any("one GIF or video" in p for p in xg.check_original(d)))
+
+    def test_invalid_utf8_is_a_problem_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            (d / "post.txt").write_bytes(b"\xff\xfe broken")
+            self.assertTrue(any("UTF-8" in p for p in xg.check_original(d)))
+            (d / "piece.json").write_bytes(b"\xff\xfe")
+            self.assertTrue(xg.check_original(d))
+
+    def test_the_declined_piece_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            (d / "post.txt").write_text(Originals.DECLINED_EN)
+            (d / "self-reply.txt").write_text(Originals.DECLINED_SELF_REPLY)
+            problems = xg.check_original(d, own_projects=OWN)
+            self.assertTrue(any(p.startswith("post:") for p in problems))
+            self.assertTrue(any(p.startswith("self_reply:") for p in problems))
+
+    def test_ready_binds_the_review_to_these_files(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            self.assertTrue(any(p.startswith("review:") for p in xg.check_original(d, ready=True)))
+            spec = json.loads((d / "piece.json").read_text())
+            digest = xg.piece_digest(d, spec)
+            self._set(d, review={"by": "codex", "record": "https://example.org/r/1", "verdict": "REVISE", "digest": digest})
+            self.assertTrue(any("has not passed" in p for p in xg.check_original(d, ready=True)))
+            self._set(d, review={"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": digest})
+            self.assertEqual(xg.check_original(d, ready=True), [])
+            for change in ({"reader_gets": "A different promise to the reader, long enough to pass."},
+                           {"value": "idea"},
+                           {"media": [{"path": "media/1.png", "alt": "Other alt text"}]}):
+                with self.subTest(change):
+                    self._set(d, **{**spec, **change, "review": {"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": digest}})
+                    self.assertTrue(any("changed after the review" in p for p in xg.check_original(d, ready=True)))
+            self._set(d, **{**spec, "review": {"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": digest}})
+            self.assertEqual(xg.check_original(d, ready=True), [])
+            (d / "post.txt").write_text((d / "post.txt").read_text() + " Edited after review.")
+            self.assertTrue(any("changed after the review" in p for p in xg.check_original(d, ready=True)))
+
+    def test_malformed_and_unreadable_inputs_are_problems(self):
+        for media in (True, 1, "media/1.png", [None]):
+            with self.subTest(media=media), tempfile.TemporaryDirectory() as t:
+                d = self._piece(pathlib.Path(t), media=media)
+                self.assertTrue(xg.check_original(d))
+                out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True, text=True)
+                self.assertEqual(out.returncode, 1, out.stderr)
+                self.assertFalse(json.loads(out.stdout)["ok"])
+
+    def test_text_named_mp4_with_a_free_box_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            (d / "media" / "1.mp4").write_bytes(b"the free text in this file")
+            self._set(d, media=[{"path": "media/1.mp4"}])
+            self.assertTrue(any("signature" in p for p in xg.check_original(d)))
+
+    def test_duplicate_attachment_and_two_links_fail(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t), media=[{"path": "media/1.png", "alt": "x"}, {"path": "media/1.png", "alt": "x"}])
+            self.assertTrue(any("attached twice" in p for p in xg.check_original(d)))
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and repo: https://github.com/broomva/b")
+            self.assertTrue(any("one link only" in p for p in xg.check_original(d)))
+            (d / "self-reply.txt").write_text("Guide: https://broomva.tech/a and the demo at example.com/demo")
+            self.assertTrue(any("one link only" in p for p in xg.check_original(d)))
+
+    def test_verify_publish_gates_an_original_on_its_piece(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            spec = json.loads((d / "piece.json").read_text())
+            self._set(d, review={"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+            post = (d / "post.txt").read_text()
+            expected = pathlib.Path(t) / "expected.json"
+            base = {"handle": "owner", "signed_in": "owner", "account_verified": True,
+                    "owner_answer": "publish D1", "draft_id": "D1", "draft_ids": ["D1"], "text": post}
+
+            def run(extra):
+                expected.write_text(json.dumps({**base, **extra}))
+                return subprocess.run([sys.executable, "-I", str(SCRIPT), "verify-publish", str(expected)],
+                                      capture_output=True, text=True)
+
+            self.assertEqual(run({}).returncode, 1)  # no piece: an original cannot be authorized
+            ready = {"piece": str(d), "attachments": 1, "box_text": post}
+            self.assertEqual(run(ready).returncode, 0)
+            self.assertEqual(run({**ready, "attachments": 0}).returncode, 1)
+            self.assertEqual(run({k: v for k, v in ready.items() if k != "box_text"}).returncode, 1)  # no readback
+            self.assertEqual(run({**ready, "text": "PR#42 adds a check.", "box_text": "PR#42 adds a check."}).returncode, 1)
+            self.assertEqual(run({**ready, "parent_id": " "}).returncode, 1)  # blank is not a parent
+            self.assertEqual(run({"parent_id": " ", "text": "PR #814 lands."}).returncode, 1)
+            self.assertEqual(run({**ready, "own_projects": "arcan"}).returncode, 1)  # not a list
+            self.assertEqual(run({**ready, "own_projects": [True]}).returncode, 1)
+            for bad in (True, -1, "1"):
+                with self.subTest(attachments=bad):
+                    self.assertEqual(run({**ready, "attachments": bad}).returncode, 1)
+
+    def test_alt_text_follows_the_pr_rule(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t), media=[{"path": "media/1.png", "alt": "The chart shows the fix in pull request #1545"}])
+            self.assertTrue(any("alt text:" in p for p in xg.check_original(d)))
+
+    def test_bare_hosts_count_as_links(self):
+        self.assertEqual(xg.count_links("https://example.org/guide and example.com/demo"), 2)
+        self.assertEqual(xg.count_links("The guide: https://broomva.tech/guides/prune-rules"), 1)
+
+    def test_bad_strings_are_problems(self):
+        for media in ([{"path": "media/\x00.png", "alt": "x"}], [{"path": "media/1.png", "alt": "\ud800"}]):
+            with self.subTest(media=media), tempfile.TemporaryDirectory() as t:
+                d = self._piece(pathlib.Path(t), media=media)
+                self.assertTrue(xg.check_original(d))
+                out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True, text=True)
+                self.assertEqual(out.returncode, 1, out.stderr)
+
+    def test_helper_refuses_a_bool_count(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            spec = json.loads((d / "piece.json").read_text())
+            self._set(d, review={"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+            post = (d / "post.txt").read_text()
+            self.assertEqual(xg.original_publish_problems(d, post, 1), [])
+            self.assertTrue(xg.original_publish_problems(d, post, True))
+            self.assertTrue(xg.original_publish_problems(d, post, -1))
+
+    def test_own_projects_must_be_a_list_of_strings(self):
+        self.assertEqual(xg.own_projects_value(["arcan"]), ("arcan",))
+        for bad in ("arcan", True, [True], [""]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                xg.own_projects_value(bad)
+
+    def test_review_needs_a_receipt(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            spec = json.loads((d / "piece.json").read_text())
+            self._set(d, review={"verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+            self.assertTrue(any("receipt" in p for p in xg.check_original(d, ready=True)))
+
+    def test_manifest_link_out_of_the_folder_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            outside = pathlib.Path(t) / "outside.json"
+            outside.write_text((d / "piece.json").read_text())
+            (d / "piece.json").unlink()
+            (d / "piece.json").symlink_to(outside)
+            self.assertTrue(any("not a link" in p for p in xg.check_original(d)))
+
+    def test_cli_exit_codes(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            ok = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True)
+            self.assertEqual(ok.returncode, 0, ok.stdout)
+            self.assertEqual(len(json.loads(ok.stdout)["digest"]), 64)
+            (d / "post.txt").write_bytes(b"\xff\xfe broken")
+            bad = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-original", str(d)], capture_output=True)
+            self.assertEqual(bad.returncode, 1)
+            self.assertFalse(json.loads(bad.stdout)["ok"])
 
 
 if __name__ == "__main__":
