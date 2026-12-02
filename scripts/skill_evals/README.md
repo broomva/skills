@@ -534,7 +534,7 @@ role-x had no knob for the size of its block: `TASK_ENTITY_TOP_N = 5` was a cons
 variable is set, so the plain `rolex` arm now injects no entity list, which is what
 production does; use `rolex-top5` for the full block the pilot and the sonnet/opus
 runs measured. It changes only the final slice, so a
-compressed block is a prefix of the default one, and a role-x test pins that.
+compressed block is a prefix of the full block, and a role-x test pins that.
 
 ### Proof that each arm delivered its injection
 

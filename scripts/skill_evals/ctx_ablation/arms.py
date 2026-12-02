@@ -133,8 +133,8 @@ class Arm:
     rolex: bool = False
     ctx: bool = False
     rolex_coverage: bool = False
-    #: ``None`` leaves role-x at its default cap (5); an int sets
-    #: ``ROLE_X_TASK_ENTITY_TOP_N`` for the intake hook.
+    #: ``None`` leaves the task-entity block off, production's default since
+    #: BRO-3658. An int sets ``ROLE_X_TASK_ENTITY_TOP_N`` (5 is the full block).
     rolex_top_n: int | None = None
     #: ``None`` leaves role-x's output at its default (the hook command is
     #: unchanged); a string sets ``ROLE_X_OUTPUT`` ("reflex", "qbar").
@@ -172,7 +172,8 @@ class Arm:
 ARM_REGISTRY: dict[str, Arm] = {
     "bare": Arm("bare", description="no injections"),
     "memory": Arm("memory", memory=True, description="auto-memory: MEMORY.md in the system prompt"),
-    "rolex": Arm("rolex", rolex=True, description="role-x UserPromptSubmit intake, default top-5"),
+    "rolex": Arm("rolex", rolex=True,
+               description="role-x UserPromptSubmit intake, task-entity block off"),
     "ctx": Arm("ctx", ctx=True, description="ctx-core SessionStart board brief"),
     "all": Arm("all", memory=True, rolex=True, ctx=True, rolex_coverage=True,
                description="memory + role-x intake + ctx brief + role-x coverage"),

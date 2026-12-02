@@ -1442,8 +1442,8 @@ def test_task_entity_off_does_not_read_the_catalog(tmp_path, monkeypatch):
 
 
 def test_task_entity_top_n_env_compresses_to_a_prefix(tmp_path):
-    """The compression arm must see the default block cut short, not a different
-    selection: top-2 is exactly the first two of the default five."""
+    """The compression arm must see the full block cut short, not a different
+    selection: top-2 is exactly the first two of the full five."""
     assert _surfaced_backoff(tmp_path, "2") == list("ab")
 
 
