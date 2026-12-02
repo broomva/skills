@@ -1,133 +1,38 @@
-# DESIGN.md Specification
+# DESIGN.md guide
 
-The DESIGN.md format was introduced by Google for Stitch as an **agent-friendly markdown file** that captures a project's design system in a format readable by both humans and AI agents.
+A `DESIGN.md` records decisions someone needs in order to design or modify an
+interface. Keep it close to the source and describe where to find the
+authoritative tokens and components. Keep an existing project's conventions.
+If exchanging files with a tool that expects a formal schema, check the
+[Google Labs DESIGN.md draft specification](https://github.com/google-labs-code/design.md)
+and validate the export against the version that tool accepts.
 
-## Role in the File Ecosystem
+## A useful project brief
 
-| File | Purpose | Standard |
-|------|---------|---------|
-| `README.md` | How to use the project (humans) | Universal |
-| `CLAUDE.md` | How to work with the codebase (Claude Code) | Anthropic |
-| `AGENTS.md` | Universal agent instructions | Linux Foundation-backed |
-| `DESIGN.md` | How the project should look (design agents) | Google Stitch |
+Start with the smallest useful set of sections:
 
-## Required Structure
+- **Intent and visual direction.** Who is using the product, what do they need
+  to do, and which qualities should recur? Say what the direction means on a
+  real screen.
+- **Color and semantic roles.** Describe the purpose of key tokens, where the
+  values live, and any mode-specific behavior or exceptions.
+- **Typography and layout.** Document roles, readable line lengths, hierarchy,
+  spacing, and the conditions that change layout behavior.
+- **Components and interaction.** Link the source components. Describe their
+  use and states, including focus, errors, and disabled behavior.
+- **Motion and verification.** Describe the motion that serves the experience,
+  the reduced treatment, and representative screens or tests.
 
-```markdown
-# Design System: [Project Title]
-**Project ID:** [Insert Project ID Here]
+## Example
 
-## 1. Visual Theme & Atmosphere
-(Evocative mood descriptors, density, aesthetic philosophy, key characteristics)
+> Reserve the accent for primary actions, links, and keyboard focus. Use the
+> semantic tokens in `tokens.css` and the existing `Button` component. At
+> narrow widths, keep the primary action visible and let supporting actions
+> wrap. For the review, render the form with a long label and an error and
+> check keyboard focus in each supported theme.
 
-## 2. Color Palette & Roles
-(Each color: Descriptive Name + value + functional role)
-
-## 3. Typography Rules
-(Font families, weight/size hierarchy, rendering, spacing)
-
-## 4. Component Stylings
-* **Buttons:** shape, color, behavior, states
-* **Cards/Containers:** corners, background, shadow, padding
-* **Navigation:** layout, typography, states, mobile
-* **Inputs/Forms:** stroke, background, focus, placeholder
-
-## 5. Layout Principles
-(Spacing system, grid, whitespace, responsive, animation)
-
-## 6. Design System Notes for Stitch Generation (optional)
-(Prompt templates, color reference format, iteration guidance)
-```
-
-## Writing Rules
-
-### DO
-
-- Use **evocative, designer-friendly language**: "Ocean-deep Cerulean (#0077B6)" not "blue"
-- Always explain **what each element is used for** (functional purpose)
-- Include **exact values in parentheses** after natural language descriptions
-- Translate CSS values into physical descriptions:
-  - `rounded-full` → "Pill-shaped"
-  - `rounded-lg` → "Generously rounded corners"
-  - `rounded-none` → "Sharp, squared-off edges"
-  - `shadow-sm` → "Whisper-soft diffused shadow"
-  - `shadow-xl` → "Heavy, high-contrast drop shadow"
-- Maintain **consistent terminology** throughout
-
-### DON'T
-
-- Use generic terms like "blue" or "rounded" without qualification
-- Use unexplained CSS class names ("rounded-xl" without "generously rounded corners")
-- Rely solely on descriptive names without precise values, or vice versa
-- Omit functional explanations for design components
-- Use vague atmospheric descriptions without specificity
-
-## Color Entry Format
-
-Every color entry must have three components:
-
-```
-- **Descriptive Name** (`color-value` / `hex-fallback`) — Functional role explaining where and when this color is used
-```
-
-Example:
-```
-- **Resonant AI Blue** (`oklch(0.55 0.25 260)` / `#0066ff`) — Primary brand color. Used exclusively for primary CTAs, active navigation links, focus rings, and interactive element accents
-```
-
-## Color Organization
-
-Group colors by functional role:
-
-1. **Primary Foundation** — Background surfaces, depth layers
-2. **Accent & Interactive** — Brand colors, CTAs, interactive states
-3. **Typography & Text Hierarchy** — Primary, secondary, muted, disabled text
-4. **Functional States** — Success, warning, error, info
-5. **Borders** — Subtle, default, strong, focus
-6. **Charts & Data Visualization** — 5-color sequential palette
-
-## Typography Entry Format
-
-```
-| Role | Font | Weight | Line Height | Notes |
-|------|------|--------|-------------|-------|
-| Display Headlines | [Name] | [Weight] | [Value] | [Context] |
-```
-
-Include:
-- Font families with full fallback chains
-- Weight names AND numeric values
-- Line height for each tier
-- Letter-spacing where non-default
-
-## Component Entry Format
-
-For each component type:
-
-1. **Shape** — corner radius in descriptive terms + exact value
-2. **Surface** — background treatment (solid, glass, gradient) with opacity/blur values
-3. **Border** — style, color, width
-4. **Default state** — complete visual description
-5. **Hover state** — what changes and by how much
-6. **Focus state** — focus ring specification
-7. **Disabled state** — opacity, pointer-events
-8. **Transition** — duration + easing
-
-## Generation Pipeline
-
-When creating DESIGN.md from an existing project, follow five stages:
-
-1. **Retrieval** — Read the project's CSS (globals.css, theme files) and component code
-2. **Extraction** — Identify design tokens: colors, typography, spacing, borders, shadows, radii, animations
-3. **Translation** — Convert every CSS/Tailwind value into natural design language with values in parens
-4. **Synthesis** — Organize into the five-section format with consistent terminology
-5. **Alignment** — Verify all sections are complete, no raw CSS leaked, all values have descriptive names
-
-## Portability
-
-DESIGN.md is portable because:
-- Written in plain Markdown — no tool-specific syntax
-- Any agent (Claude Code, Cursor, Gemini CLI, Codex) can read and apply it
-- Can be generated from Stitch projects, Figma files, existing code, or hand-written
-- Bridges visual design tools and code-generation agents
-- Version-controllable alongside code in Git
+When distilling an outside reference, distinguish measured values from
+interpretations and from newly chosen project tokens. When a design changes,
+update the source of truth first and reconcile its consumers. The prose
+explains the purpose and exceptions. The token or component source owns the
+implemented values.
