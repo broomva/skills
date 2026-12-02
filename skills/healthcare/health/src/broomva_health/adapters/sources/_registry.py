@@ -24,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final
 
+from broomva_health.adapters.sources.apple_health import AppleHealthTraceSource, find_export
 from broomva_health.adapters.sources.garmin import GarminTraceSource
 from broomva_health.adapters.sources.garmin_cli import GarminCliTraceSource
 from broomva_health.adapters.sources.garmin_native import GarminNativeTraceSource
@@ -42,6 +43,7 @@ __all__ = ["SOURCE_REGISTRY", "build_sources", "get_source"]
 #: settings-aware and picks the Garmin backend.
 SOURCE_REGISTRY: Final[Mapping[Source, type]] = {
     Source.GARMIN: GarminTraceSource,
+    Source.APPLE_HEALTH: AppleHealthTraceSource,
 }
 
 _DEFAULT_GARMIN_BACKEND = "native"
@@ -80,17 +82,25 @@ def _garmin_source(settings: HealthSettings | None, paths: HealthPaths) -> Trace
     )
 
 
-def build_sources(
-    settings: HealthSettings | None, paths: HealthPaths
-) -> dict[Source, TraceSource]:
+def build_sources(settings: HealthSettings | None, paths: HealthPaths) -> dict[Source, TraceSource]:
     """Construct every registered source adapter, honoring per-source backends.
 
     This is the settings-aware entry point the container uses. Garmin's backend
     comes from ``[garmin] backend``; other sources use their single adapter.
     """
-    return {
+    sources: dict[Source, TraceSource] = {
         Source.GARMIN: _garmin_source(settings, paths),
     }
+    # Apple Health is file-based: it joins only when find_export returns a
+    # readable HealthData document. A missing, moved, or non-export file stays
+    # out, so an all-source backfill never fails on it. An explicit
+    # ``--source apple_health`` still names that configured path.
+    apple_cfg = dict(getattr(settings, "apple_health", {}) or {}) if settings else {}
+    export_path = apple_cfg.get("export_path")
+    configured = str(export_path) if export_path else None
+    if find_export(paths, configured) is not None:
+        sources[Source.APPLE_HEALTH] = AppleHealthTraceSource(paths=paths, export_path=configured)
+    return sources
 
 
 def get_source(source: Source, *, paths: HealthPaths) -> TraceSource:

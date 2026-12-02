@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import typer
 
+from broomva_health.adapters.sources.apple_health import missing_export_reason
 from broomva_health.application.backfill import BackfillSourceUseCase
 from broomva_health.cli.formatters import format_value
 from broomva_health.domain.errors import HealthError
@@ -86,9 +87,7 @@ def backfill_root(
     months: int | None = typer.Option(
         None, "--months", help="Backfill the last N calendar months (from today)."
     ),
-    days: int | None = typer.Option(
-        None, "--days", help="Backfill the last N days (from today)."
-    ),
+    days: int | None = typer.Option(None, "--days", help="Backfill the last N days (from today)."),
     to_date: str | None = typer.Option(
         None,
         "--to",
@@ -122,9 +121,13 @@ def backfill_root(
     targets: list[Source]
     if source is not None:
         if source not in container.sources:
-            typer.secho(
-                f"Source '{source.value}' is not registered.", fg=typer.colors.RED, err=True
-            )
+            message = f"Source '{source.value}' is not registered."
+            if source is Source.APPLE_HEALTH:
+                cfg = dict(getattr(container.settings, "apple_health", {}) or {})
+                reason = missing_export_reason(container.paths, cfg.get("export_path"))
+                if reason is not None:
+                    message = reason
+            typer.secho(message, fg=typer.colors.RED, err=True)
             raise typer.Exit(code=1)
         targets = [source]
     else:
