@@ -350,6 +350,25 @@ Schedule it only when the person asks: through the host's scheduler (T3
 1–6 and stops at stage 7 with one approval request, plus any due measurements
 (stage 9). Nothing scheduled ever publishes.
 
+## Feeding from `warm-scout` & caption filename hygiene (2026-11-30)
+
+- **Separate sessions, structured handoff:** Stage 1 (`Sense`) stays strictly on a
+  neutral, non-publishing session so outlier baselines are unskewed. Account warming
+  runs in the publishing session via `warm-scout`, which emits PII-stripped,
+  redaction-reviewed demand themes (`demand_signals.jsonl`) and Scope-Test craft
+  teardowns for manual or schema-bound ideation review.
+- **Deterministic caption filename-artifact hygiene:** `reel_loop.py` (`is_caption_clean`)
+  refuses Instagram captions and YouTube titles/descriptions carrying raw render
+  filename leaks (`*_safe`, `*_final`, `*_render`, `*_export`, `.mp4`, `.mov`, `.mkv`,
+  `.webm`), while allowing ordinary engineering compounds (`fail_safe`) and prose
+  mentions (`file.mp4`). On manual web uploaders (TikTok `manual_staging`), clear the
+  auto-filled filename (`Cmd+A` -> `Backspace`) before typing and verify the field is clean.
+- **Account-level trial hypotheses (not universal rules):** On brand-new accounts
+  (Weeks 1–2), spacing uploads (`<= 1 post / 24 h` per platform, 48–72 h settle
+  window) and leading with concrete recognizable physical mechanisms before specialist
+  jargon are staged trial hypotheses — evaluate per account against settled 48 h / 7 d
+  measurements before adopting as rules.
+
 ## Hard rules
 
 - Copy structure, never wording, footage, audio or a person's likeness. Credit the

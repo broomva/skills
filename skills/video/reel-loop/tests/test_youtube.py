@@ -788,3 +788,23 @@ def test_a_card_the_gate_refuses_causes_no_token_request(video, tmp_path, monkey
 def test_non_string_google_reasons_are_skipped(reason):
     raw = json.dumps({"error": {"errors": [{"reason": reason}, {"reason": "quotaExceeded"}]}}).encode()
     assert rl._google_error_reasons(raw) == "quotaExceeded"
+
+
+def test_youtube_title_and_description_reject_raw_filename_artifacts(video):
+    clean = youtube_card(video)
+    clean["youtube"]["title"] = "How a fail_safe clutch works"
+    clean["youtube"]["description"] = "How to export a file.mp4 cleanly in Blender."
+    payload, reasons, _ = rl.check_payload(clean, video, card_dir=video.parent, probe=_youtube_probe)
+    assert payload is not None and reasons == [], reasons
+
+    bad_title = youtube_card(video)
+    bad_title["youtube"]["title"] = "Swashplate_safe"
+    bad_title["youtube"]["description"] = "Clean description."
+    payload, reasons, _ = rl.check_payload(bad_title, video, card_dir=video.parent, probe=_youtube_probe)
+    assert payload is None and any("youtube.title" in r and "filename artifact" in r for r in reasons), reasons
+
+    bad_desc = youtube_card(video)
+    bad_desc["youtube"]["title"] = "How a swashplate works"
+    bad_desc["youtube"]["description"] = "Rendered from ep06-swashplate_final"
+    payload, reasons, _ = rl.check_payload(bad_desc, video, card_dir=video.parent, probe=_youtube_probe)
+    assert payload is None and any("youtube.description" in r and "filename artifact" in r for r in reasons), reasons
