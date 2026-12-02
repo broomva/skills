@@ -13,7 +13,7 @@ A piece is a folder in `originals_dir` (parameter file), one per piece, named `Y
 ```
 piece.json        manifest (below)
 post.txt          the main post, in the owner's voice, no link
-self-reply.txt    optional: one link to the full guide, demo page or repo, never a pull request
+self-reply.txt    optional: exactly one full https:// link to the guide, demo page or repo, never a pull request
 media/            the images, GIF or video the post carries
 ```
 
