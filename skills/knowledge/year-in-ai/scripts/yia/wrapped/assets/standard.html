@@ -258,7 +258,8 @@ const CARDS = C.map((c) => {
   // labels a chart needs, placed where the shader draws it
   const ml = el.querySelector(".mlabels");
   if (ml) { const bw = 0.36 / Math.max(1, D.months.length);
-    D.months.forEach(([m], k) => { const lab = textEl("div", "lab", m); lab.style.left = ((0.08 + (k + 0.5) * bw) / 0.5625 * 1080 - 30) + "px";
+    const short = bw / 0.5625 * 1080 < 72;   // under ~72 px a 3-letter label runs into its neighbour
+    D.months.forEach(([m], k) => { const lab = textEl("div", "lab", short ? m[0] : m); lab.style.left = ((0.08 + (k + 0.5) * bw) / 0.5625 * 1080 - 30) + "px";
       lab.style.top = "1560px"; lab.style.width = "60px"; lab.style.textAlign = "center"; lab.dataset.d = 0.5 + k * 0.05; ml.appendChild(lab); }); }
   const ck = el.querySelector(".clock");
   if (ck) [["12 AM", 540, 560], ["6 AM", 800, 945], ["12 PM", 540, 1330], ["6 PM", 276, 945]].forEach(([txt, x, y]) => {
@@ -300,10 +301,10 @@ vec2 scene(float id, vec2 q, float lt, float t){
   float acc = 0.0;
   float grow = 1.0 - pow(1.0 - clamp(lt / 1.4, 0.0, 1.0), 4.0);
   if (id < 0.5) {                                   // intro: a dithered sun with rays
-    vec2 p = q - vec2(0.28, 0.62); float r = length(p), a = atan(p.y, p.x);
-    float rays = smoothstep(0.55, 1.0, sin(a * 14.0 + t * 0.8)) * smoothstep(0.42, 0.12, r);
-    base = max(base, smoothstep(0.26 * grow + 0.02 * uBeat, 0.0, r) * 1.1 + rays * 0.8);
-    acc = ring(r, 0.2 * grow + 0.03 * sin(t * 2.0), 0.012) + ring(r, 0.27 * grow, 0.006);
+    vec2 p = q - vec2(0.28, 0.45); float r = length(p), a = atan(p.y, p.x);
+    float rays = smoothstep(0.55, 1.0, sin(a * 14.0 + t * 0.8)) * smoothstep(0.24, 0.08, r);
+    base = max(base, smoothstep(0.16 * grow + 0.015 * uBeat, 0.0, r) * 1.1 + rays * 0.8);
+    acc = ring(r, 0.13 * grow + 0.02 * sin(t * 2.0), 0.01) + ring(r, 0.17 * grow, 0.005);
   } else if (id < 1.5) {                            // first day: a horizon and a rising disc
     float y0 = 0.6 + 0.02 * sin(q.x * 18.0 + t * 2.0);
     float sun = smoothstep(0.13, 0.0, length(q - vec2(0.28, mix(0.4, 0.6, grow))));
@@ -390,11 +391,11 @@ vec2 scene(float id, vec2 q, float lt, float t){
     base = base * 0.45 + streams * 0.7 + ring(r, 0.08, 0.008 + 0.004 * uBeat);
     acc = ring(r, 0.08, 0.006) * grow;
   } else if (id < 13.5) {                           // type: a kaleidoscope of the steering mix
-    vec2 p = q - vec2(0.28, 0.42); float r = length(p), a = abs(mod(atan(p.y, p.x) + t * 0.2, 1.0472) - 0.5236);
+    vec2 p = q - vec2(0.28, 0.2); float r = length(p), a = abs(mod(atan(p.y, p.x) + t * 0.2, 1.0472) - 0.5236);
     vec2 k = r * vec2(cos(a), sin(a)); float f = fbm(k * 9.0 + t * 0.3);
-    float hollow = smoothstep(0.1, 0.2, r);          // keep the rows readable over the core
-    base = base * 0.3 + smoothstep(0.32, 0.0, r) * f * 1.2 * hollow;
-    acc = step(0.62, f) * smoothstep(0.3, 0.14, r) * hollow;
+    // below the rows, small enough to stay clear of them
+    base = base * 0.3 + smoothstep(0.12, 0.0, r) * f * 1.3;
+    acc = step(0.6, f) * smoothstep(0.11, 0.05, r);
   } else {                                          // outro: a slow tunnel behind the tiles
     vec2 p = q - vec2(0.28, 0.5); float r = length(p) + 1e-3, a = atan(p.y, p.x);
     float tun = fbm(vec2(a * 2.0, 0.12 / r + t * 0.5));
