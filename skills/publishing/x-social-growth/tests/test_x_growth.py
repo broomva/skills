@@ -2,6 +2,7 @@
 """Contracts for the x-social-growth skill. No network."""
 import datetime as dt
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -869,6 +870,8 @@ class OriginalPiece(unittest.TestCase):
             self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
             (d / "self-reply.txt").write_text("The full guide is on the site.")
             self.assertTrue(any("exactly one link" in p for p in xg.check_original(d)))
+            (d / "self-reply.txt").write_text("The full guide: https://.")
+            self.assertTrue(any("not a valid link" in p for p in xg.check_original(d)))
 
     def test_verify_publish_gates_an_original_on_its_piece(self):
         with tempfile.TemporaryDirectory() as t:
@@ -928,6 +931,8 @@ class OriginalPiece(unittest.TestCase):
         self.assertEqual(xg.count_links("https://Broomva.TECH/guide and https://broomva.tech/guide"), 1)
         self.assertEqual(xg.count_links("https://broomva.tech?Id=A and https://broomva.tech?Id=a"), 2)
         self.assertEqual(xg.count_links("https://broomva.tech#Guide and https://broomva.tech#guide"), 2)
+        self.assertEqual(xg.count_links("broomva.tech?Id=A and broomva.tech?Id=a"), 2)
+        self.assertEqual(xg.count_links("broomva.tech/g#A and broomva.tech/g#B"), 2)
 
     def test_unicode_digits_are_not_a_parent(self):
         with tempfile.TemporaryDirectory() as t:
@@ -1038,10 +1043,12 @@ class Boundary(unittest.TestCase):
         return subprocess.run([sys.executable, "-I", str(SCRIPT), *argv], capture_output=True, text=True)
 
     def _no_crash(self, out: subprocess.CompletedProcess, label: str) -> None:
-        self.assertNotIn("Traceback", out.stderr, label)
-        self.assertNotEqual(out.returncode, 0, label)
-        if out.stdout.strip():
-            self.assertFalse(json.loads(out.stdout)["ok"], label)
+        """A refusal is exit 1, a JSON body with ok: false and named problems, and nothing on stderr."""
+        self.assertEqual(out.returncode, 1, f"{label}: {out.stderr[-300:]}")
+        self.assertEqual(out.stderr, "", label)
+        body = json.loads(out.stdout)
+        self.assertFalse(body["ok"], label)
+        self.assertTrue(body["problems"], label)
 
     def test_every_piece_field_is_validated(self):
         with tempfile.TemporaryDirectory() as t:
@@ -1119,10 +1126,20 @@ class Boundary(unittest.TestCase):
                 self._no_crash(self._run("verify-publish", str(f)), f.name)
             for f in (bad_utf8, root / "missing.json"):  # huge.json is valid draft text
                 self._no_crash(self._run("check-draft", "--kind", "original", str(f)), f.name)
-            out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-draft", "--kind", "original", "-"],
-                                 input=b"\xff\xfe broken", capture_output=True)
-            self.assertNotIn(b"Traceback", out.stderr)
-            self.assertFalse(json.loads(out.stdout)["ok"])
+            for raw in (b"\xff\xfe broken", b"", b"   \n", b"A draft with a \x00 inside"):
+                out = subprocess.run([sys.executable, "-I", str(SCRIPT), "check-draft", "--kind", "original", "-"],
+                                     input=raw, capture_output=True)
+                self.assertEqual(out.returncode, 1, raw)
+                self.assertEqual(out.stderr, b"", raw)
+                body = json.loads(out.stdout.decode("utf-8"))
+                self.assertFalse(body["ok"], raw)
+                self.assertTrue(body["problems"], raw)
+            weird = os.fsdecode(bytes(root) + b"/missing-\xff.txt")
+            for argv in (["check-draft", "--kind", "original", weird], ["check-original", weird]):
+                out = subprocess.run([sys.executable, "-I", str(SCRIPT), *argv], capture_output=True)
+                self.assertEqual(out.returncode, 1, argv)
+                self.assertEqual(out.stderr, b"", argv)
+                self.assertFalse(json.loads(out.stdout.decode("utf-8"))["ok"], argv)
             d = self._piece(root)
             (d / "post.txt").unlink()
             (d / "post.txt").symlink_to(d / "post.txt")  # a loop

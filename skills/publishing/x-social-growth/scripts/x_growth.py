@@ -268,13 +268,27 @@ class BoundaryError(ValueError):
     """Input that cannot be read or does not have the documented shape."""
 
 
+def _show(path: object) -> str:
+    """A path for an error message that always serializes as valid UTF-8."""
+    return str(path).encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def draft_text_problems(text: str) -> list[str]:
+    """A draft must be real text: not empty, not whitespace, no NUL."""
+    if not text.strip():
+        return ["the draft is empty"]
+    if "\x00" in text:
+        return ["the draft contains a NUL byte"]
+    return []
+
+
 def read_text_input(path: str) -> str:
     """UTF-8 text from a file, or from stdin when path is "-"."""
     try:
         raw = sys.stdin.buffer.read() if path == "-" else pathlib.Path(path).read_bytes()
         return raw.decode("utf-8")
     except (OSError, UnicodeDecodeError, RuntimeError) as e:
-        raise BoundaryError(f"{'stdin' if path == '-' else path} cannot be read as UTF-8 text ({e.__class__.__name__})") from None
+        raise BoundaryError(f"{'stdin' if path == '-' else _show(path)} cannot be read as UTF-8 text ({e.__class__.__name__})") from None
 
 
 def read_json_object(path: str | pathlib.Path, label: str) -> dict:
@@ -282,9 +296,9 @@ def read_json_object(path: str | pathlib.Path, label: str) -> dict:
     try:
         data = json.loads(pathlib.Path(path).read_bytes().decode("utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError, RuntimeError) as e:
-        raise BoundaryError(f"{label} cannot be read as JSON ({e.__class__.__name__})") from None
+        raise BoundaryError(f"{_show(label)} cannot be read as JSON ({e.__class__.__name__})") from None
     if not isinstance(data, dict):
-        raise BoundaryError(f"{label} must be a JSON object")
+        raise BoundaryError(f"{_show(label)} must be a JSON object")
     return data
 
 
@@ -316,7 +330,13 @@ def _inside(root: pathlib.Path, name: object) -> pathlib.Path | None:
     return path if root.resolve() in path.parents else None
 
 
-_BARE_LINK_RE = re.compile(r"\b(?:[a-z0-9-]+\.)+([a-z]{2,24})\b(?![a-z0-9-])(?:/[^\s]*)?", re.I)
+_BARE_LINK_RE = re.compile(r"\b(?:[a-z0-9-]+\.)+([a-z]{2,24})\b(?![a-z0-9-])(?:[/?#][^\s]*)?", re.I)
+_URL_HOST_RE = re.compile(r"(?:https?://|www\.)(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#]|$)", re.I)
+
+
+def malformed_links(text: str) -> list[str]:
+    """URLs whose host is not a real dotted host (https://., https:///x)."""
+    return [m.group(0) for m in URL_IN_TEXT.finditer(text) if not _URL_HOST_RE.match(m.group(0).rstrip(".,;:)"))]
 
 
 def _link_key(link: str) -> str:
@@ -496,6 +516,8 @@ def check_original(piece_dir: pathlib.Path, own_projects: tuple[str, ...] = (), 
         if reply is not None:
             problems += [f"self_reply: {p}" for p in check_draft(reply, "self-reply")]
             problems += [f"self_reply: {p}" for p in pr_problems(reply, own_projects)]
+            for bad in malformed_links(reply):
+                problems.append(f"self_reply: {_show(bad)} is not a valid link")
             if count_links(reply) != 1:
                 problems.append("self_reply: exactly one link (the full guide, the demo page or the repo)")
     problems += _media_problems(piece_dir, spec.get("media"), own_projects)
@@ -557,7 +579,7 @@ def load_piece(piece_dir: pathlib.Path) -> tuple[dict | None, list[str]]:
         if manifest.is_symlink() or (manifest.exists() and _inside(piece_dir, "piece.json") is None):
             return None, ["piece.json must be a file inside the piece folder, not a link"]
         if not manifest.is_file():
-            return None, [f"no piece.json in {piece_dir}: build the piece first (references/originals.md)"]
+            return None, [f"no piece.json in {_show(piece_dir)}: build the piece first (references/originals.md)"]
     except OSError as e:
         return None, [f"piece.json cannot be read ({e.__class__.__name__})"]
     try:
@@ -1397,6 +1419,9 @@ def _cmd_check_draft(args: argparse.Namespace) -> None:
         text = read_text_input(args.file)
     except BoundaryError as e:
         _print({"ok": False, "problems": [str(e)]})
+        sys.exit(1)
+    if draft_text_problems(text):
+        _print({"ok": False, "problems": draft_text_problems(text)})
         sys.exit(1)
     problems = check_draft(text, args.kind, pronouns=args.pronouns, own_projects=_own_projects(args.config))
     _print({"ok": not problems, "problems": problems})
