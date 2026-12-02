@@ -20,7 +20,7 @@ Run the deterministic parts with `scripts/x_growth.py`. Read `references/strateg
 
 ## Parameters
 
-Copy `examples/broomva-tech.json` and set `root` to the account workspace. Required keys: `handle`, `interactions`, `ideas`, `person_dir`, `dossier_dir`. Also set `voice_entity`, `voice_corpus`, `playbook`, `metrics`, and `digests`. Thresholds in the example (`stale_days` 14, `checkit_threshold` 7, `dormant_days` 90, one original a day, ticks at 09:00 and 17:00 in `America/Bogota`) and `originals_dir` are the worked example. Change them in the parameter file, not in this skill.
+Copy `examples/broomva-tech.json` and set `root` to the account workspace. Required keys: `handle`, `interactions`, `ideas`, `person_dir`, `dossier_dir`. Also set `voice_entity`, `voice_corpus`, `playbook`, `metrics`, and `digests`. Thresholds in the example (`stale_days` 14, `checkit_threshold` 7, `dormant_days` 90, one original a day, ticks at 09:00 and 17:00 in `America/Bogota`) and `originals_dir` and `own_projects` (the account's own repositories and tools, whose versions are release news) are the worked example. Change them in the parameter file, not in this skill.
 
 Pass the file as `--config`. The script resolves paths from `root`.
 
@@ -82,19 +82,19 @@ Lint before the owner sees it:
 python3 -I scripts/x_growth.py check-draft --kind reply <file>
 ```
 
-Use `--kind original` or `--kind self-reply` to match. `--pronouns unset` when the draft refers to a person whose profile does not state pronouns. Exit 1 names each violation. The linter catches patterns only; the voice entity still governs the rest.
+Use `--kind original` or `--kind self-reply` to match, and pass `--config <params.json>` so `own_projects` applies. `--pronouns unset` when the draft refers to a person whose profile does not state pronouns. Exit 1 names each violation. The linter catches patterns only; the voice entity still governs the rest.
 
 ### 4b. Originals
 
 Do not draft an original from recently merged work to fill a slot. An original is offered only when a piece folder in `originals_dir` passes:
 
 ```bash
-python3 -I scripts/x_growth.py check-original <originals_dir>/<piece>
+python3 -I scripts/x_growth.py check-original --ready --config <params.json> <originals_dir>/<piece>
 ```
 
-and has passed a cross-provider review of the whole piece against its `reader_gets`. With no ready piece, the review says "No original today". At most once a week, pitch one or two pieces for the owner to choose (kind, `reader_gets`, media plan, source). Building a chosen piece is its own task, outside the tick. `references/originals.md` has the folder layout, the three kinds and what the gate checks.
+`--ready` also requires `review.digest` in `piece.json` to equal the digest the command prints for these exact files. The digest is recorded after a cross-provider review of the whole piece (post, self-reply and media together) against its `reader_gets`, so an edit after the review fails the gate until the piece is reviewed again. With no ready piece, the review says "No original today". At most once a week, pitch one or two pieces for the owner to choose (kind, `reader_gets`, media plan, source). Building a chosen piece is its own task, outside the tick. `references/originals.md` has the folder layout, the three kinds and what the gate checks.
 
-Gate: `check-original` exits 0. A piece that fails is not shown as an original.
+Gate: `check-original --ready` exits 0. A piece that fails is not shown as an original.
 
 ### 5. Ideas
 
@@ -127,7 +127,9 @@ A click is authorized by `verify-publish` / `preclick_gate`, and by nothing the 
 
 The reader still has a contract for when you look. The `aria-label` is the exact string `Account menu` (one space), the element is not an article and does not wrap one, and only that element's own end tag closes it. A timeline handle, `data-aria-label`, a comment, raw text, a template, and SVG geometry are not the account. HTML inside `foreignObject` is. A missing or unclosed menu means the reader reports the account as unknown.
 
-Type the approved text from the file. Read the box back. Click only when the gate reports no problems. Find the live post and check author, parent, and text. An empty live observation is a failed check. Then record the reply (`record-replies`) and close the tab you opened.
+Type the approved text from the file. Read the box back. Click only when the gate reports no problems.
+
+An original publishes only from its piece folder. If the owner edited the text, the edit goes into the piece's files and the piece is reviewed again (its digest changed). Right before posting, run `check-original --ready` once more on the exact files. Attach every file in `media` in manifest order, with each image's alt text. Before clicking, read back both the box text and the number of attachments. Afterwards, check the live post's author, text and media count, then set `status: published` and the post `url` in `piece.json`. Find the live post and check author, parent, and text. An empty live observation is a failed check. Then record the reply (`record-replies`) and close the tab you opened.
 
 Afternoon: `apply-outcomes` from the observations you actually collected. `unknown` means the check failed and is retried next time. It is not a no. Add one line to the page of anyone who answered.
 

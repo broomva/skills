@@ -32,6 +32,8 @@ media/            the images, GIF or video the post carries
 - `value` is `guide`, `demo` or `idea`. A piece that is none of the three is not ready.
 - `reader_gets` is the test the piece is built against. Write it first.
 - Media: up to 4 images, or one GIF or video. Images need alt text. Files must be real PNG, JPEG, WebP, GIF, MP4 or MOV files under the X upload limits.
+- `review`: who reviewed the whole piece, when, the verdict, a link to the record, and `digest` (the value `check-original` printed for the reviewed files). `--ready` requires the digest to match.
+- `status`: `draft`, `ready`, or `published` with its `url`. The tick reads it; the gate does not.
 
 ## The three kinds
 
@@ -42,23 +44,27 @@ media/            the images, GIF or video the post carries
 ## The gate
 
 ```bash
-python3 -I scripts/x_growth.py check-original <piece folder>
+python3 -I scripts/x_growth.py check-original [--ready] --config <params.json> <piece folder>
 ```
 
-It exits 1 and names each fix when:
+It prints `{"ok", "problems", "digest"}` and exits 1, naming each fix, when:
 
-- the manifest, the post or the media is missing, or a media file is fake, oversized, outside the folder, or an image has no alt text;
-- `value` is not guide, demo or idea, or `reader_gets` is too short to say anything;
+- `piece.json`, the post or the media is missing, or cannot be read (invalid JSON or UTF-8 is reported, not raised);
+- the post, the self-reply or a media file resolves outside the piece folder (symlinks are followed);
+- a media file is not png, jpg, webp, gif, mp4 or mov, is empty or over the limit (5 MB images, 15 MB GIF, 512 MB video), or does not start with its format's signature (PNG, JPEG, GIF, `RIFF....WEBP`, or an MP4/MOV box). This reads the header only: it proves the container type, not that every frame decodes;
+- an image has no alt text (a non-blank string), there are more than 4 images, or a GIF or video is mixed with anything else (the desktop composer's rule; mobile allows mixing);
+- `value` is not guide, demo or idea, or `reader_gets` is not a string of 40 characters or more. That is a shape check only; it cannot tell whether the sentence is true;
 - the post fails `check-draft --kind original` (the voice rules, a link in the main text, and the pull request rule);
-- the post, the self-reply or `reader_gets` references a pull request (a pull URL, `owner/repo#N`, `#N`, "pull request", "PR"), announces a merge or a release ("we merged", "I just shipped", "acabo de publicar"), or presents a release as the news ("in <tool> 1.2.3").
+- the post, the self-reply or `reader_gets` references a pull request (a pull URL, `owner/repo#N`, `PR#12`, "pull request", "PR", or `#N` within a few words of merged, shipped, fixes or closes), announces a merge or a release ("we merged", "merged into main", "v1.2 is out", "acabo de publicar", "lo fusioné"), or attaches a version to one of the account's `own_projects` ("in bstack 0.56.1"). A version of someone else's tool ("In Python 3.12.1, ...") passes;
+- with `--ready`: `review.digest` is missing or differs from the digest of the current post, self-reply and media.
 
-A pattern only catches the obvious cases. Whether the piece gives value on its own is judged by a cross-provider review of the whole piece (post, media and self-reply together) against `reader_gets`, and then by the owner.
+A pattern only catches the obvious cases, and the shape checks cannot judge value. Whether the piece gives value on its own is judged by a cross-provider review of the whole piece (post, media and self-reply together) against `reader_gets`, and then by the owner. The review records the printed digest in `review.digest`.
 
 ## Where originals come from
 
 Not from the tick. A guide or a demo needs media made and checked, which does not fit inside a reply tick. The tick's job for originals is small:
 
-1. If a piece in `originals_dir` passes `check-original` and has passed its review, offer it at the morning review (at most `max_originals_per_day`).
+1. If a piece in `originals_dir` passes `check-original --ready`, offer it at the morning review (at most `max_originals_per_day`).
 2. Otherwise offer no original. Do not draft one from recently merged work to fill the slot.
 3. At most once a week (the Friday digest), pitch one or two pieces for the owner to choose: the kind, `reader_gets`, the media plan, and the source (an idea from the queue, a problem the owner solved, a thread that kept coming up). Building a chosen piece is its own task, outside the tick.
 
