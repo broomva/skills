@@ -274,7 +274,13 @@ def cmd_wrapped(args: argparse.Namespace) -> int:
     if not args.no_reflect:
         path = Path(os.path.expanduser(args.reflect or f"~/.local/share/year-in-ai/reflect/{args.year}/data.json"))
         if path.is_file():
-            reflect = json.loads(path.read_text(encoding="utf-8"))
+            try:
+                reflect = json.loads(path.read_text(encoding="utf-8"))
+                Wr.check_reflect(reflect)
+            except (OSError, ValueError) as exc:
+                print(f"wrapped: cannot use the reflection {path}: {exc}; rerun `reflect reduce`, "
+                      "or pass --no-reflect", file=sys.stderr)
+                return 2
             through = datetime.fromtimestamp(path.stat().st_mtime, zone).date().isoformat()
         elif args.reflect:
             print(f"wrapped: --reflect {path} does not exist", file=sys.stderr)

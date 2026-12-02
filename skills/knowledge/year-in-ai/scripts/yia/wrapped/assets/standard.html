@@ -7,6 +7,10 @@
 @font-face { font-family: "Bric"; src: url(/*FONT:Bricolage*/) format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
 @font-face { font-family: "Mono"; src: url(/*FONT:SpaceMono-700*/) format("woff2"); font-weight: 700; }
 html, body { margin: 0; background: #000; }
+/* Grayscale glyph anti-aliasing: Chromium turns subpixel (LCD) text on or off per
+   layer by its transform history, so a frame drawn after other frames differed by
+   1/255 in a few glyph pixels from the same frame drawn fresh. */
+#stage { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
 #gl { position: absolute; inset: 0; width: 1080px; height: 1920px; image-rendering: pixelated; }
 .card { position: absolute; inset: 0; color: var(--ink); display: none; }

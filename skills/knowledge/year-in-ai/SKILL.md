@@ -41,7 +41,7 @@ computed in December from the stores alone. The skill therefore has:
 
 ## Commands
 
-Run from `scripts/` with Python 3.9 or later. No third-party packages.
+Run from `scripts/` with Python 3.9 or later. No third-party packages, except numpy for the `wrapped` score.
 
 ```bash
 # First run: read everything still on disk.
@@ -79,6 +79,7 @@ aggregates only, never message text. Two styles:
 ```bash
 npx skills add broomva/skills --skill year-in-ai --skill filmcraft --skill motion-lab --skill soundcraft
 cd <skills>/year-in-ai/scripts
+python3 -m pip install --user numpy        # the score's one dependency (or prefix with `uv run --with numpy`)
 python3 year_in_ai.py harvest --backfill
 python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped                    # data, score, brief.md
 python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped --page ~/wrapped/index.html --render
@@ -103,7 +104,7 @@ python3 year_in_ai.py wrapped --year 2026 --outdir ~/wrapped --style standard --
   the `filmcraft verify` receipt. With `--render`, exit 0 means every gate ran
   and passed. Exit 2 is a missing tool or page (the message names it), 3 an
   empty year.
-- **Needs.** numpy for the score; node, ffmpeg and the three sibling skills
+- **Needs.** numpy for the score (without it, `wrapped` writes `data.json` and the brief, then exits 2 naming the install); node, ffmpeg and the three sibling skills
   for `--render`. `--install-playwright` adds Playwright to `--outdir` and
   its headless Chromium to Playwright's own browser cache (bun, else npm).
 

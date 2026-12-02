@@ -470,7 +470,10 @@ async function main() {
     if (o.serve) served = await serveDirectory(file, httpBlocked);
     const url = served?.url || pathToFileURL(file);
     url.searchParams.set('t', '0');
-    const args = o.webgl ? ['--use-gl=angle', '--enable-webgl', '--ignore-gpu-blocklist'] : [];
+    // --disable-gpu-rasterization: WebGL stays on the GPU, the DOM is rasterized on the
+    // CPU. GPU-rasterized text over a WebGL canvas came out 1/255 different depending
+    // on which frames were drawn before it, so a pure page failed --verify.
+    const args = o.webgl ? ['--use-gl=angle', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-gpu-rasterization'] : [];
     browser = await chromium.launch({ args });
     const probeTimes = Array.from({ length: N }, (_, i) => i / o.fps);
     const opened = await openAt(browser, o, url.href, probeTimes);

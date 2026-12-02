@@ -60,6 +60,25 @@ def _day(iso: str) -> str:
     return f"{MON[d.month]} {d.day}"
 
 
+def check_reflect(reflect: object) -> None:
+    """Raise ValueError unless this is the reflect step's data.json shape (the fields the reel reads)."""
+    if not isinstance(reflect, dict):
+        raise ValueError("expected a JSON object")
+    totals, outcomes = reflect.get("totals"), reflect.get("outcomes")
+    need = {"totals": (totals, ("episodes", "tool_calls", "subagents", "episodes_with_corrections_pct")),
+            "outcomes": (outcomes, ("merged_prs_linked",))}
+    for name, (obj, keys) in need.items():
+        if not isinstance(obj, dict):
+            raise ValueError(f"missing `{name}`")
+        missing = [k for k in keys if not isinstance(obj.get(k), (int, float))]
+        if missing:
+            raise ValueError(f"`{name}` lacks numeric {', '.join(missing)}")
+    for name in ("steering", "kinds", "topics", "outcome_status"):
+        rows = reflect.get(name, [])
+        if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("name"), str) for r in rows):
+            raise ValueError(f"`{name}` must be a list of named rows")
+
+
 def plan_cards(has_reflect: bool, has_agents: bool = True, harnesses: int = 2, has_hours: bool = True,
                show_topics: bool = False, has_steering: bool = True) -> List[str]:
     """Card ids in order. The busiest day sits in the middle, where the score drops.

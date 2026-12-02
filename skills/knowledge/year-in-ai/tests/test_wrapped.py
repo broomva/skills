@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import wave
@@ -199,6 +201,10 @@ def test_own_style_is_the_default_and_writes_a_brief_not_a_page(tmp_path):
     brief = (tmp_path / "out" / "brief.md").read_text(encoding="utf-8")
     assert "{{" not in brief and "`busiest`" in brief and "renderAt" in brief
     assert not (tmp_path / "out" / "index.html").exists()
+    data = json.loads((tmp_path / "out" / "data.json").read_text(encoding="utf-8"))
+    assert data["prompts"] == 12 and data["plan"][-1] == "outro"
+    with wave.open(str(tmp_path / "out" / "score.wav")) as w:
+        assert w.getnframes() == W.duration(data) * w.getframerate()
     again = subprocess.run(cmd + ["--render"], capture_output=True, text=True)
     assert again.returncode == 2 and "--page" in again.stderr
 
@@ -217,3 +223,50 @@ def test_a_page_in_your_own_style_gets_the_payload(tmp_path):
 def test_standard_style_ships_a_shader_reel(tmp_path):
     page = W.write_page(W.build_payload(summary(), 2026), tmp_path / "index.html", "standard").read_text(encoding="utf-8")
     assert "bayer4" in page and 'getContext("webgl"' in page and "window.renderAt = function" in page
+
+
+def test_without_numpy_the_brief_is_written_and_the_exit_names_the_install(tmp_path):
+    fake = tmp_path / "nonumpy" / "numpy"
+    fake.mkdir(parents=True)
+    (fake / "__init__.py").write_text("raise ImportError('no numpy here')\n", encoding="utf-8")
+    cmd = _ledger_with_prompts(tmp_path) + ["--outdir", str(tmp_path / "out")]
+    env = dict(os.environ, PYTHONPATH=str(tmp_path / "nonumpy"))
+    run = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    assert run.returncode == 2 and "pip install numpy" in run.stderr
+    assert (tmp_path / "out" / "brief.md").exists() and (tmp_path / "out" / "data.json").exists()
+
+
+def test_a_malformed_reflection_is_an_input_error_not_a_traceback(tmp_path):
+    cmd = _ledger_with_prompts(tmp_path)
+    cmd.remove("--no-reflect")
+    for bad in ("{not json", json.dumps({"totals": {"episodes": "many"}}), json.dumps([1, 2])):
+        (tmp_path / "r.json").write_text(bad, encoding="utf-8")
+        run = subprocess.run(cmd + ["--reflect", str(tmp_path / "r.json"), "--outdir", str(tmp_path / "out")],
+                             capture_output=True, text=True)
+        assert run.returncode == 2 and "Traceback" not in run.stderr and "cannot use the reflection" in run.stderr
+
+
+def _playwright_dir():
+    """A directory whose node_modules resolves Playwright: $YIA_TEST_PLAYWRIGHT_DIR, else none."""
+    d = os.environ.get("YIA_TEST_PLAYWRIGHT_DIR")
+    return Path(d) if d and (Path(d) / "node_modules" / "playwright").exists() else None
+
+
+def test_the_standard_shader_compiles_and_renders_purely(tmp_path):
+    """Render a short standard page through motion-lab with WebGL; --verify re-renders the first, middle and
+    last frames in a fresh page, out of the first pass's order. Before motion-lab rasterized the DOM on the CPU
+    under --webgl, frame 30 here failed 3 runs of 3 (GPU text raster, 1/255 by call history)."""
+    render = R.find_script("motion-lab", "scripts/render.mjs")
+    pw = _playwright_dir()
+    if render is None or pw is None or not shutil.which("node"):
+        pytest.skip("needs motion-lab, node and YIA_TEST_PLAYWRIGHT_DIR (a dir with Playwright installed)")
+    p = W.build_payload(summary(), 2026, REFLECT, reflect_through="2026-11-15")
+    p["plan"] = ["intro", "month", "busiest", "days", "outro"]  # every data-driven scene kind, kept short
+    W.write_page(p, tmp_path / "index.html", "standard")
+    (tmp_path / "node_modules").symlink_to(pw / "node_modules")
+    run = subprocess.run(["node", str(render), "index.html", "--seconds", "20", "--fps", "3", "--width", "1080",
+                          "--height", "1920", "--serve", "--webgl", "--verify", "--out", "out"],
+                         cwd=tmp_path, capture_output=True, text=True, timeout=600)
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
+    assert run.returncode == 0, (run.returncode, manifest.get("page_errors"), manifest.get("verify"))
+    assert manifest["page_errors"] == [] and manifest["verify"]["pure"] is True
