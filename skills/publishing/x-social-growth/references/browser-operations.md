@@ -53,6 +53,8 @@ The click needs two facts. Neither fact is a result from `signed_in_handle` or `
 6. Click Reply or Post only when `verify-publish` prints `"ok": true` with no live file yet.
 7. Find the live post. Check author, parent, and text by passing the live file.
 
+For an original (no parent), the expected file also carries `piece`, `box_text` (read back, required) and `attachments`: `verify-publish` refuses an original without its piece, runs `check-original --ready` on it, and compares the box text with the piece's post and the attachment count with its media (`references/originals.md`).
+
 `verify-publish` encodes steps 1 to 5, and step 7 when a live JSON file is passed. The live file is checked even when the object is empty: `{}` is a miss, not a pass. Exit 1 lists every miss. A miss stops the tick; do not click again with a rewritten text.
 
 Expected file:

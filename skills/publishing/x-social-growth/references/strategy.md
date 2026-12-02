@@ -10,7 +10,7 @@ Reply where a technical observation will still be read.
 - Morning window and afternoon window come from the parameter file. The worked example uses under 18 hours in the morning and 6 to 12 hours in the afternoon.
 - Thread size is an open owner decision on the worked example (BRO-4269). A public reply-agent guide skips threads above about 50 replies and reports that huge accounts did not produce follow-backs. The worked example's playbook still aims at threads of about 5 to 150 replies. Keep the playbook's cap until the owner changes it. Do not copy "let's connect" or follow-for-follow posts. Those gather mutual follows, not a topic audience. The mechanism worth keeping is: smaller accounts that answer, threads where the reply is still visible, and a per-reply record of whether they answered or followed.
 - Skip politics, religion, giveaways, personal drama, and posts about AI reply bots, unless the owner has said otherwise.
-- One original a day at most, a few a week. A real artifact (a commit, a check, a failure mode) beats a commentary. No link in the main post; the link is a self-reply.
+- One original a day at most, and only when a whole piece is ready: a guide, a demo or an idea worked end to end, with media (`references/originals.md`). Never a post about a pull request, a merge or a release; the owner declined two of those on 2026-12-01 and 2026-12-02 and set the rule. No link in the main post; the link is a self-reply, and it never points at a pull request.
 - Match the parent's language. The worked example aims at about three quarters English and one quarter Spanish.
 
 ## Reply craft

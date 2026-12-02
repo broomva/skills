@@ -47,3 +47,7 @@ A handle in the timeline is not the signed-in account. `signed_in_handle` reads 
 ## Both sides, not a slogan
 
 The voice move is to keep the tension. The agent habit is to collapse it into "It's not X, it's Y". The linter rejects that shape in English and in Spanish, including curly apostrophes. A self-reply may carry a link. A reply and an original may not. File names (`CLAUDE.md`, `next.config.js`) are not links.
+
+## An original that reports a pull request has no value for the reader
+
+The worked example's ticks drafted originals from whatever had merged in the last 48 hours: "the fix in bstack 0.56.1 asks Git itself", with the PR in a self-reply. The owner declined two in two days and said an original must give value end to end: a whole idea, a demo or a guide, with multimedia, never a mention of PRs nobody is interested in. `check-draft --kind original` now refuses a pull request reference, a merge or release announcement, and "in <tool> 1.2.3"; `check-original` refuses a piece with no media, no declared kind or no `reader_gets`. Both declined drafts are test cases. Originals come from built pieces, not from the merge log.
