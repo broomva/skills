@@ -333,31 +333,38 @@ def _inside(root: pathlib.Path, name: object) -> pathlib.Path | None:
     return path if base in path.parents else None
 
 
-# The self-reply rule is deliberately small (subtracted after three review
-# rounds found edge cases in bare-link parsing): exactly one full https:// link
-# with a real host, and no bare host anywhere else in the self-reply.
+# The self-reply rule is a closed alphabet, not a parser: counting schemes in
+# free text kept missing glued hosts across three review rounds (BRO-4301).
+# Split on whitespace. A token is the link only when, without surrounding quotes
+# or brackets and trailing punctuation, it is a whole https:// URL whose path
+# uses only letters, digits and . _ ~ % / ? # = & + -. Any other token holding
+# "://" or "www.", and any bare host or email address in the rest, is refused,
+# so nothing can be glued onto the link.
 _HTTPS_LINK_RE = re.compile(
-    r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#]\S*)?", re.I)
+    r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#][A-Za-z0-9._~%/?#=&+-]*)?",
+    re.I)
+_LINK_LEAD = "\"'([{<"
 _LINK_TRAIL = ".,;:!?)]}>\"'"
-
-
-# A scheme, or a bare "www." that does not follow one: "https://www.x" is one link.
-_SCHEME_RE = re.compile(r"(?i)[a-z][a-z0-9+.-]*://|(?<!://)\bwww\.")
+_LINKISH_RE = re.compile(r"://|\bwww\.", re.I)
 
 
 def self_reply_link_problems(text: str) -> list[str]:
-    """Exactly one full https:// link with a real host; no other URL or bare host.
-
-    Links are counted by scheme, so two URLs glued together without a space
-    ("https://a/x,https://b/y") count as two."""
-    links = [m.group(0).rstrip(_LINK_TRAIL) for m in URL_IN_TEXT.finditer(text)]
-    schemes = len(_SCHEME_RE.findall(text))
-    problems = [f"{_show(u)} is not a full https:// link with a real host"
-                for u in links if not _HTTPS_LINK_RE.fullmatch(u)]
-    rest = URL_IN_TEXT.sub(" ", text)
-    if any(m.group(1).lower() not in FILE_EXTENSIONS for m in HOST_RE.finditer(rest)):
+    """Exactly one whole https:// link with a real host; no other URL, bare host or email."""
+    links: list[str] = []
+    problems: list[str] = []
+    rest: list[str] = []
+    for token in text.split():
+        core = token.lstrip(_LINK_LEAD).rstrip(_LINK_TRAIL)
+        if _HTTPS_LINK_RE.fullmatch(core):
+            links.append(core)
+        elif _LINKISH_RE.search(token):
+            problems.append(f"{_show(token)} is not a full https:// link: write the link alone, "
+                            "with a space before and after, and nothing glued to it")
+        else:
+            rest.append(token)
+    if any(m.group(1).lower() not in FILE_EXTENSIONS for m in HOST_RE.finditer(" ".join(rest))):
         problems.append("write the link as a full https:// URL; a bare host (or an email address) is not allowed here")
-    if len(links) != 1 or schemes != 1:
+    if len(links) != 1:
         problems.append("exactly one link: the full guide, the demo page or the repo")
     return problems
 
