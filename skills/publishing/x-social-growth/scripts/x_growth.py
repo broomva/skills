@@ -179,8 +179,8 @@ PR_RULES = [
     (re.compile(r"github\.com/[\w.-]+/[\w.-]+/pull/\d+", re.I), "links a pull request"),
     (re.compile(r"\b[\w.-]+/[\w.-]+#\d+\b"), "cites a pull request or issue as owner/repo#N"),
     (re.compile(r"\bPR\s*#\s*\d+\b|\bPR-?\d+\b", re.I), "names a numbered pull request"),
-    (re.compile(r"\bPRs?\b"), "names a pull request"),
-    (re.compile(r"\bpull[- ]requests?\b", re.I), "names a pull request"),
+    (re.compile(r"\bPRs?\b", re.I), "names a pull request"),
+    (re.compile(r"\bpull[\s-]+requests?\b", re.I), "names a pull request"),
     # Fail closed: telling "#3 of this list" from "Landed: #1545" took three
     # review rounds and still leaked, so any #<number> is refused. Write
     # "number 3" instead. A hex colour with a letter (#1a2b3c) is not a number.
@@ -224,7 +224,10 @@ def pr_problems(text: str, own_projects: tuple[str, ...] = ()) -> list[str]:
     rules = list(PR_RULES)
     own = _release_rule(own_projects)
     if own is not None:
-        rules.append((own, "presents a release of our own project as the news"))
+        # Our extension of the owner's rule, not his words: a version of one of
+        # our own projects reads as release news, also as a prerequisite
+        # ("In bstack 0.56.1, start with ..."); write "the current bstack".
+        rules.append((own, "names a version of our own project, which reads as release news: write \"the current <project>\""))
     seen: list[str] = []
     for rx, msg in rules:
         if rx.search(text) and msg + PR_FIX not in seen:
@@ -432,6 +435,8 @@ def check_original(piece_dir: pathlib.Path, own_projects: tuple[str, ...] = (), 
         review = review if isinstance(review, dict) else {}
         if review.get("verdict") != REVIEW_PASS:
             problems.append(f"review: the cross-provider review of the whole piece has not passed (verdict must be {REVIEW_PASS})")
+        if not (_clean_str(review.get("by")) and _clean_str(review.get("record"))):
+            problems.append("review: name the reviewer (by) and link the review record (record), so the PASS has a receipt")
         if not review.get("digest"):
             problems.append("review: no review digest; record the digest check-original prints for the reviewed piece in review.digest")
         elif review.get("digest") != piece_digest(piece_dir, spec):
@@ -442,6 +447,8 @@ def check_original(piece_dir: pathlib.Path, own_projects: tuple[str, ...] = (), 
 def load_piece(piece_dir: pathlib.Path) -> tuple[dict | None, list[str]]:
     """The manifest as a dict, or None and the reason. Never raises on bad input."""
     manifest = piece_dir / "piece.json"
+    if manifest.is_symlink() or (manifest.exists() and _inside(piece_dir, "piece.json") is None):
+        return None, ["piece.json must be a file inside the piece folder, not a link"]
     if not manifest.is_file():
         return None, [f"no piece.json in {piece_dir}: build the piece first (references/originals.md)"]
     try:

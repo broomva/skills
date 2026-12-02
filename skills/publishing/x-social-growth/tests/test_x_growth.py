@@ -655,6 +655,9 @@ class Originals(unittest.TestCase):
         "es mergeamos": "Ayer mergeamos el cambio del doctor.",
         "es fusioné": "Ayer lo fusioné.",
         "lowercase pr #N": "See pr #42 for the patch.",
+        "lowercase pr": "The implementation is in the pr from yesterday.",
+        "double-spaced pull request": "The pull  request adds a doctor check.",
+        "own project as prerequisite (fails closed)": "In bstack 0.56.1, start with the doctor.",
         "wrapped #N": "Landed\n#1545 adds lockfile checks.",
         "landed colon": "Landed: #1545",
         "merged as": "Merged as #1545.",
@@ -786,7 +789,7 @@ class OriginalPiece(unittest.TestCase):
                 self._set(d, media=[{"path": f"media/{name}", "alt": "x"}])
                 self.assertTrue(any("signature" in p for p in xg.check_original(d)), name)
 
-    def test_a_real_video_passes_alone(self):
+    def test_a_video_header_passes_alone(self):
         with tempfile.TemporaryDirectory() as t:
             d = self._piece(pathlib.Path(t))
             (d / "media" / "1.mp4").write_bytes(MP4)
@@ -823,17 +826,17 @@ class OriginalPiece(unittest.TestCase):
             self.assertTrue(any(p.startswith("review:") for p in xg.check_original(d, ready=True)))
             spec = json.loads((d / "piece.json").read_text())
             digest = xg.piece_digest(d, spec)
-            self._set(d, review={"by": "codex", "verdict": "REVISE", "digest": digest})
+            self._set(d, review={"by": "codex", "record": "https://example.org/r/1", "verdict": "REVISE", "digest": digest})
             self.assertTrue(any("has not passed" in p for p in xg.check_original(d, ready=True)))
-            self._set(d, review={"by": "codex", "verdict": "PASS", "digest": digest})
+            self._set(d, review={"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": digest})
             self.assertEqual(xg.check_original(d, ready=True), [])
             for change in ({"reader_gets": "A different promise to the reader, long enough to pass."},
                            {"value": "idea"},
                            {"media": [{"path": "media/1.png", "alt": "Other alt text"}]}):
                 with self.subTest(change):
-                    self._set(d, **{**spec, **change, "review": {"verdict": "PASS", "digest": digest}})
+                    self._set(d, **{**spec, **change, "review": {"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": digest}})
                     self.assertTrue(any("changed after the review" in p for p in xg.check_original(d, ready=True)))
-            self._set(d, **{**spec, "review": {"verdict": "PASS", "digest": digest}})
+            self._set(d, **{**spec, "review": {"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": digest}})
             self.assertEqual(xg.check_original(d, ready=True), [])
             (d / "post.txt").write_text((d / "post.txt").read_text() + " Edited after review.")
             self.assertTrue(any("changed after the review" in p for p in xg.check_original(d, ready=True)))
@@ -869,7 +872,7 @@ class OriginalPiece(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             d = self._piece(pathlib.Path(t))
             spec = json.loads((d / "piece.json").read_text())
-            self._set(d, review={"verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+            self._set(d, review={"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": xg.piece_digest(d, spec)})
             post = (d / "post.txt").read_text()
             expected = pathlib.Path(t) / "expected.json"
             base = {"handle": "owner", "signed_in": "owner", "account_verified": True,
@@ -915,7 +918,7 @@ class OriginalPiece(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             d = self._piece(pathlib.Path(t))
             spec = json.loads((d / "piece.json").read_text())
-            self._set(d, review={"verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+            self._set(d, review={"by": "codex", "record": "https://example.org/r/1", "verdict": "PASS", "digest": xg.piece_digest(d, spec)})
             post = (d / "post.txt").read_text()
             self.assertEqual(xg.original_publish_problems(d, post, 1), [])
             self.assertTrue(xg.original_publish_problems(d, post, True))
@@ -926,6 +929,22 @@ class OriginalPiece(unittest.TestCase):
         for bad in ("arcan", True, [True], [""]):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 xg.own_projects_value(bad)
+
+    def test_review_needs_a_receipt(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            spec = json.loads((d / "piece.json").read_text())
+            self._set(d, review={"verdict": "PASS", "digest": xg.piece_digest(d, spec)})
+            self.assertTrue(any("receipt" in p for p in xg.check_original(d, ready=True)))
+
+    def test_manifest_link_out_of_the_folder_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = self._piece(pathlib.Path(t))
+            outside = pathlib.Path(t) / "outside.json"
+            outside.write_text((d / "piece.json").read_text())
+            (d / "piece.json").unlink()
+            (d / "piece.json").symlink_to(outside)
+            self.assertTrue(any("not a link" in p for p in xg.check_original(d)))
 
     def test_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as t:
