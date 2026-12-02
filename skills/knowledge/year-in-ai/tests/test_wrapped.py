@@ -327,7 +327,7 @@ def test_the_page_shows_the_planned_card_at_every_boundary(tmp_path):
     page = W.write_page(p, tmp_path / "index.html", "standard")
     starts, t = [], 0
     for sec in p["seconds"]:
-        starts.append(t + 0.05)
+        starts.append(t)  # the exact start: a `>` for `>=` regression shows the previous card here
         t += sec
     script = tmp_path / "probe.cjs"
     script.write_text("""
@@ -347,3 +347,19 @@ const { chromium } = require(process.argv[2] + '/node_modules/playwright');
                          timeout=300)
     assert run.returncode == 0, run.stderr[-800:]
     assert json.loads(run.stdout.strip().splitlines()[-1]) == p["plan"]
+
+
+def test_every_counter_rolls_in_the_same_time():
+    page = (W.ASSETS / "standard.html").read_text(encoding="utf-8")
+    assert "ODO_ROLL = 0.6" in page and "roll: ODO_ROLL" in page  # a 2 s card once rolled in 0.3 s
+
+
+def test_the_public_docs_state_the_timing_contract():
+    """SKILL.md, the module docstring and the brief template say what the code does: per-card lengths,
+    the drop on the plot twist, and a title band for the kicker."""
+    skill = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
+    brief = (W.ASSETS / "brief.md").read_text(encoding="utf-8")
+    for text in (skill, W.__doc__, brief):
+        assert "4 s each" not in text and "4 s per card" not in text and "busiest-day card" not in text
+    assert "agents answering agents" in skill and "2 s for the busiest-day punch" in skill
+    assert "drop_card" in W.__doc__ and "{{DROP_CARD}}" in brief and "title band (y 121–436)" in brief

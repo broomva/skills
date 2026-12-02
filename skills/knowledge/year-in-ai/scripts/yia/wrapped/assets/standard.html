@@ -48,7 +48,7 @@ html, body { margin: 0; background: #000; }
 (async () => {
 const D = JSON.parse(document.getElementById("data").textContent);
 const Q = new URLSearchParams(location.search);
-const TAU = Math.PI * 2, GW = 360, GH = 640, WIPE = 0.55;
+const TAU = Math.PI * 2, GW = 360, GH = 640, WIPE = 0.55, ODO_ROLL = 0.6;   // every counter lands in 0.6 s
 
 /* ── pure helpers ── */
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -254,7 +254,7 @@ const CARDS = C.map((c) => {
         o.appendChild(col); cols.push(col);
       } else o.appendChild(textEl("span", "sep", ch));
     });
-    return { o, n, f, d: +o.dataset.d * (c.dur / 4), roll: Math.min(0.6, c.dur * 0.15), cols, digits: final.replace(/\D/g, "").length };
+    return { o, n, f, d: +o.dataset.d * (c.dur / 4), roll: ODO_ROLL, cols, digits: final.replace(/\D/g, "").length };
   });
   // labels a chart needs, placed where the shader draws it
   const ml = el.querySelector(".mlabels");
