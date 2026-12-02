@@ -12,7 +12,9 @@ Light mode is **Day Glass**: a luminous 275° violet surface system, not a white
 
 ## Quick Start
 
-1. **Copy** `assets/globals.css` into your Next.js project as `app/globals.css`
+1. **Apply** `assets/globals.css` as the starting stylesheet in a new project.
+   In an existing project, integrate the required `--ag-*` tokens and glass classes
+   into the existing theme. Keep the project’s base styles and component contracts.
 2. **Import** in your layout: `import "./globals.css"`
 3. **Use** glass classes: `<div class="glass-card">`, `<button class="glass-button glass-button-primary">`
 

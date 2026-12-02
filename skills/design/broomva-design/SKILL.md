@@ -162,7 +162,7 @@ Write plain, precise, action-oriented product copy. Use sentence case. Prefer a 
 - Use `broomva-design` for any current Broomva-branded digital product.
 - Use the `agentic-work` profile only for orchestration, agent runs, or human-in-the-loop work.
 - Use `arcan-glass` only when the request explicitly targets the older glass-forward Arcan language or its Next.js integration patterns.
-- Use `design-engineering` for general premium design workflows that are not Broomva-branded.
+- Use `design-engineering` to apply a project’s own visual direction and verify it in the rendered interface.
 - Use `design-distill` when extracting a new system from external references rather than applying this one.
 - Never claim visual fidelity without rendered evidence.
 

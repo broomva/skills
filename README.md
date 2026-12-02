@@ -195,13 +195,15 @@ Plugin skills are namespaced by plugin: `governance:cross-review`, `broomva-skil
 
 ### Design & brand — `skills/design/`
 
+[Design skills guide and specimens](skills/design/README.md)
+
 | Skill | What it does |
 |---|---|
 | [`arcan-glass`](skills/design/arcan-glass/) | BroomVA trademark web styling system — Arcan Glass design language for Next.js + Tailwind v4 + shadcn/ui projects |
 | [`brand-icons`](skills/design/brand-icons/) | Brand icon and visual identity management for BroomVA projects |
 | [`broomva-design`](skills/design/broomva-design/) | Applies Broomva's platform-neutral blue-axis foundation across digital products, with general web primitives and an optional agentic-work extension |
 | [`design-distill`](skills/design/design-distill/) | Distill a visual style from reference sites/products into a validated dual-mode design system and a ready-to-run Claude Design handoff — a composition skill that fires existing tools in sequence rather than reimplementing them |
-| [`design-engineering`](skills/design/design-engineering/) | Premium design engineering skill for agentic workflows — produces high-end, distinctive UI designs using DESIGN.md as the portable contract across Pencil MCP (in-IDE… |
+| [`design-engineering`](skills/design/design-engineering/) | Carry design decisions from reference or canvas into accessible, tested interfaces using a portable DESIGN.md |
 | [`tekton`](skills/design/tekton/) | Tekton — the shared architecture-intent substrate for co-designing systems with the agent |
 | [`unslop`](skills/design/unslop/) | Remove the vibecoded / AI-slop look from any frontend codebase at the root, autonomously — full-repo survey with root-cause attribution, substance tells (legal, loading states, placeholders, real product evidence), and a deterministic crafted-floor gate; composes the impeccable detector |
 | [`liquid-midnight`](skills/design/liquid-midnight/) | Build or restyle anything in Liquid Midnight. The look: Apple Midnight blue-black grounds (hue 245-252, never purple), liquid glass rimmed in travelling liquid metal (a conic chrome edge with cyan… |

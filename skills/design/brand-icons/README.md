@@ -20,12 +20,15 @@ npx skills add broomva/skills --skill brand-icons -y -g
 
 ## Modes
 
-| Mode | Command | Output |
+| Mode | Example request | Output |
 |------|---------|--------|
-| `generate` | `generate <source-image>` | Full icon set (favicons, app icons, OG template) |
-| `og-image` | `og-image <title>` | 1200x630 Open Graph image |
-| `audit` | `audit <project-path>` | Missing/inconsistent asset checklist |
-| `social` | `social <platform> <source>` | Platform-specific profile and banner images |
+| `generate` | “Generate icons from this brand mark.” | Full icon set (favicons, app icons, OG template) |
+| `og-image` | “Design a share card for this title.” | 1200x630 Open Graph image |
+| `audit` | “Audit this project’s brand assets.” | Missing/inconsistent asset checklist |
+| `social` | “Adapt this mark for a LinkedIn banner.” | Platform-specific profile and banner images |
+
+These are requests to your agent. See [the skill](SKILL.md) for sizing,
+format, and validation guidance.
 
 ## Integration
 

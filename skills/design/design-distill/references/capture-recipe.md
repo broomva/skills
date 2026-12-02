@@ -2,7 +2,8 @@
 
 The load-bearing mechanism of `design-distill`: extract **ground-truth** palette
 and type from live references, and validate the generated specimen — all via the
-`agent-browser` headless CLI. Nothing here infers a colour; everything is measured.
+`agent-browser` headless CLI. Use the computed-style results for values the live page exposes. Label any
+interpretations or newly chosen project values separately.
 
 ## 0. Setup
 
@@ -32,12 +33,14 @@ agent-browser eval '(() => {
 })()'
 ```
 
-Convert `rgb()/rgba()` to hex for the tokens. Record surfaces (cards/panels) by
-sampling representative elements if body doesn't expose them.
+Record the returned CSS value, including alpha and its color space. If the
+project needs a hex fallback, convert and label it as a fallback. Sample
+representative surfaces when the body is transparent, and measure contrast
+after compositing against the background that actually renders.
 
 ## 2. The three site classes (dual-mode capture)
 
-Sites behave in exactly three ways. Detect and handle each:
+These are common theme behaviors. Verify what actually changed on screen.
 
 ### A. Respects `prefers-color-scheme` → capture both modes directly
 ```bash
@@ -64,8 +67,8 @@ agent-browser wait 1000
 agent-browser eval '(()=>getComputedStyle(document.body).backgroundColor)()'   # confirm it flipped
 ```
 ⚠️ Some "toggles" are **dropdown triggers** (open a menu, don't flip directly).
-If bg didn't change, the click opened a menu — the site is effectively class C
-for headless purposes. Don't capture a menu-open screenshot as "light mode".
+Inspect the menu and try the relevant theme item. Confirm the theme on the
+rendered content before capturing it.
 
 ### C. Single-mode (pins its theme) → record as a one-mode anchor
 Symptom: neither `set media` nor a toggle flips it (e.g. marketing sites that
@@ -81,7 +84,8 @@ values as measured.
 
 ## 4. Dogfood validation (P11) — the generated specimen
 
-After generating `design-system.html`, prove it renders in **both** modes:
+After generating `design-system.html`, render each supported mode. For a
+dual-mode specimen with a toggle, for example:
 ```bash
 agent-browser set viewport 1200 1500
 agent-browser open "file://$ABS/design-system.html"; agent-browser wait 1000
