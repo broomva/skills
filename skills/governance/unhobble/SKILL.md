@@ -84,7 +84,7 @@ cost nothing to cut. Deleting an only-carrier section is a real behavioral bet �
 the article does not license it, and neither does this skill.
 
 Two ways to claim the top tier wrongly. A rule that *cites* a mechanism is not
-thereby anchored: `AGENTS.md` existing enforces nothing, which is why the script
+thereby anchored: an agent-instructions file existing enforces nothing, which is why the script
 ignores markdown references. And a mechanism that *exists* is not thereby
 firing — three hooks in the workspace this predicate came from were registered,
 scheduled, independent of the agent, and emitting nothing. A third: a probe
@@ -222,4 +222,3 @@ against.
 - [`references/reversals.md`](references/reversals.md) — the six reversals with before/after.
 - [`references/adjudication.md`](references/adjudication.md) — the tier table, worked, with the keel receipt.
 - [`references/mechanism-probe.md`](references/mechanism-probe.md) — the three-leg probe, with three hooks that existed and were dead.
-- `research/entities/concept/unhobbling-over-constraining.md` — the concept and its provenance.
