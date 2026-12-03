@@ -923,7 +923,17 @@ class OriginalPiece(unittest.TestCase):
         ok = ("The guide: https://broomva.tech/guides/prune-rules",
               'The guide: "https://broomva.tech/guides/prune-rules"',
               "The guide is here: https://broomva.tech/guides/prune-rules!",
-              "Repo: https://github.com/broomva/skills (see the README).")
+              "Repo: https://github.com/broomva/skills (see the README).",
+              'The guide: "https://broomva.tech"',
+              "The guide: https://broomva.tech!",
+              "Demo: https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+              "Guide: https://www.broomva.tech/guides/prune-rules",
+              "Guide: HTTPS://WWW.broomva.tech/guide",
+              "Repo: https://github.com/broomva/www.broomva.tech",
+              "Guide: https://broomva.tech/docs/www.conf",
+              "Guide: https://sub.www.broomva.tech/guide",
+              "Guide (https://broomva.tech/guide).",
+              "Guide: https://broomva.tech/#section")
         for text in ok:
             with self.subTest(text=text):
                 self.assertEqual(xg.self_reply_link_problems(text), [])
@@ -936,7 +946,24 @@ class OriginalPiece(unittest.TestCase):
                "Guide: https://broomva.tech/a and the demo at example.com/demo",
                "The full guide is on the site.",
                "Guide: https://broomva.tech/a,https://evil.com/b",
-               "Guide: https://broomva.tech/ahttps://evil.com/b")
+               "Guide: https://broomva.tech/ahttps://evil.com/b",
+               "Guide: https://broomva.tech/a,www.evil.com",
+               "Guide: https://www.broomva.tech/a,www.evil.com",
+               "Guide: https://broomva.tech/a,://www.evil.com",
+               "Guide: https://broomva.tech/1://www.evil.com",
+               "Guide: (https://broomva.tech/a)://www.evil.com",
+               "Guide: https://broomva.tech/a,://WWW.evil.com",
+               "Guide: https://broomva.tech/a,//www.evil.com",
+               "Guide: https://broomva.tech/a,example.com",
+               'Guide: "https://broomva.tech/a",example.com',
+               "Guide: (https://broomva.tech/a),example.com",
+               "Guide: https://broomva.tech/a,mailto:a@evil.com",
+               "Checkhttps://www.broomva.tech/a",
+               "Guide: https://broomva.tech/a and WWW.evil.com",
+               "Guide: https://broomva.tech/a and ://www.evil.com",
+               "Guide: https://broomva.tech#/evil.com",
+               "Guide: https://broomva.tech:\u0664\u0664\u0663/evil.com",
+               "Guide: https://broomva.tech:443443/a")
         for text in bad:
             with self.subTest(text=text):
                 self.assertTrue(xg.self_reply_link_problems(text))
