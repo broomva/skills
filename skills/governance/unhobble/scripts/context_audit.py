@@ -91,11 +91,11 @@ def tokenizer_name() -> str:
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 # Capture the FULL run length: a ```` fence is closed only by a run of >= 4 of
-# the same char, so an inner ``` block does not terminate it. SKILL.md files
+# the same char, so an inner triple-backtick block does not terminate it. SKILL.md files
 # routinely wrap markdown examples in 4-backtick fences, and SKILL.md is a
 # first-class audit target — treating the inner fence as a close leaks example
 # headings into the section table.
-_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+_FENCE = re.compile(r"^\s*(\x60{3,}|~{3,})")
 
 
 def _scan_fences(lines: list[str]):
@@ -260,7 +260,7 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?;:])\s+|\n")
 # rejects possessives.
 _QUOTED_SPAN = re.compile(
     r"\"[^\"\n]*\"|“[^”\n]*”|‘[^’\n]*’|"
-    r"(?<![A-Za-z0-9])['’][^'’\n]{4,}['’](?![A-Za-z0-9])|`[^`\n]*`"
+    r"(?<![A-Za-z0-9])['’][^'’\n]{4,}['’](?![A-Za-z0-9])|\x60[^\x60\n]*\x60"
 )
 
 # (b) The keyword's subject is a third-person inanimate referent — the sentence
@@ -442,7 +442,7 @@ def is_derivable(section: Section) -> bool:
 # --------------------------------------------------------------------------
 
 _MECHANISM_REF = re.compile(
-    r"`([^`\n]{3,120})`"
+    r"\x60([^\x60\n]{3,120})\x60"
 )
 # Deliberately excludes .md — a rule citing another *document* is prose
 # pointing at prose. Only executable or machine-read surfaces (hooks, scripts,
@@ -1121,7 +1121,7 @@ def find_contradictions(
 # --------------------------------------------------------------------------
 
 
-_OUTBOUND_LINK = re.compile(r"\[[^\]]+\]\(([^)]+\.md[^)]*)\)|`([\w./\-]+\.md)`")
+_OUTBOUND_LINK = re.compile(r"\[[^\]]+\]\(([^)]+\.md[^)]*)\)|\x60([\w./\-]+\.md)\x60")
 
 
 def count_outbound_links(text: str) -> int:

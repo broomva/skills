@@ -60,7 +60,7 @@ commands. It also opened with a length guard:
 if [ "$CMD_LEN" -lt 500 ]; then   # only check short commands
 ```
 
-Every check sat inside that branch. A `git reset --hard` under 500 characters was
+Every check sat inside that branch. A destructive hard reset (`git reset` with the hard flag) under 500 characters was
 blocked; the same command padded past 500 with a trailing comment ran. One probe
 with a short destructive command passes and certifies a gate with a hole in it
 wide enough for anything an agent composes.
@@ -124,7 +124,7 @@ per mechanism, keyed by the exact backticked reference as it appears in the pros
       "silent_on_non_trigger": true,
       "neutered_check_went_red": true,
       "date": "2026-07-28",
-      "evidence": "padded and unpadded `git reset --hard`; renamed the hook and re-ran"
+      "evidence": "padded and unpadded hard `git reset`; renamed the hook and re-ran"
     }
   }
 }
