@@ -1,10 +1,22 @@
-This skill adapts material from agent-browser by Vercel Labs:
+This skill adapts material from the dogfood skill in agent-browser by Vercel
+Labs (Apache License 2.0, Copyright 2025 Vercel Inc.):
 https://github.com/vercel-labs/agent-browser/tree/main/skill-data/dogfood
 
-The issue taxonomy and the report template were adapted from that skill and
-modified for this one. Those portions are licensed under the Apache License 2.0, whose
-full text follows. Everything else in this folder is MIT, like the rest of
-broomva/skills.
+Modified files. Each was adapted from that skill and changed for this one:
+
+- references/exploratory-issue-taxonomy.md: severity levels, issue categories
+  and exploration checklist, from references/issue-taxonomy.md (modified).
+- templates/exploratory-report.md: the issue-by-issue report structure, from
+  templates/dogfood-report-template.md (modified; adds an anti-rationalization
+  receipt section).
+- scripts/dogfood.sh, the web-stack `explore` recipe: the six-phase workflow
+  (initialize, authenticate, orient, explore, document issues, wrap up), from
+  SKILL.md (modified: emitted as a recipe, not executed).
+- SKILL.md, section "Exploratory web QA mode": describes that same workflow.
+
+The adapted portions listed above, with their modifications, are licensed under
+the Apache License 2.0, whose full text follows. The rest of this folder is
+original work under MIT, like the rest of broomva/skills.
 
 ----------------------------------------------------------------------
 
