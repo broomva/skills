@@ -23,7 +23,7 @@ Every substantive PR (`> 200 LOC`, `> 1 file`, public API, always-review path, o
    python3 -I -B scripts/p20_v2_verify.py packet \
      --repo . --base origin/main --head HEAD \
      --intent "<verbatim PR / ticket intent>" \
-     --intent-source issue_description \
+     --intent-source exogenous_ticket \
      --out-dir /tmp/p20-review
    ```
 2. **Dispatch 3 blinded independent vendor reviewers (`majority` quorum `2/3` — Stratum A: OpenAI/Codex, Stratum B: Anthropic/Claude independent context, Stratum C: Google/Gemini or composed independent evaluator; see legacy v1 section below for the older single-vendor B/C fallback):** give each reviewer ONLY `references/p20-review-prompt.v2.1.md`, `/tmp/p20-review/review-packet.txt`, and `packet_sha256` from `review-packet.meta.json`. Save raw JSON replies untouched to `/tmp/p20-review/{openai,anthropic,google}.raw.txt`.
