@@ -39,9 +39,13 @@ world.json ──fork──> A.json   (branch A works here)
 
 ## Setup
 
+Run `npm install` in this skill's folder (installs just-bash + the MCP SDK):
+
 ```bash
-cd skills/compute/forkable-shell && npm install     # just-bash + MCP SDK
+npm install
 ```
+
+just-bash is Apache-2.0; its optional dependency node-liblzma is LGPL-3.0.
 
 Requires **Node ≥ 20.18.1**. Run it under `node`, not `bun` — see Constraints.
 
@@ -67,15 +71,18 @@ node scripts/vbash.mjs drive /tmp/w.json "Summarise /work/data.csv into /work/ou
 node scripts/vbash.mjs cat /tmp/w.json /work/out.json
 ```
 
-It passes `--allowed-tools mcp__vbash__vbash` and denies `Bash,Read,Write,Edit,Glob,
-Grep,WebFetch,WebSearch,Task,NotebookEdit`. To wire it into a session you drive
-yourself, use `mcp-config` and pass the file to `claude --mcp-config`.
+It passes `--strict-mcp-config` (so only the vbash server from the generated config
+loads, not MCP servers from your other Claude settings), `--allowed-tools
+mcp__vbash__vbash`, and denies `Bash,Read,Write,Edit,Glob,Grep,WebFetch,WebSearch,
+Task,NotebookEdit`. To wire it into a session you drive yourself, use `mcp-config` and
+pass the file to `claude --mcp-config` (add `--strict-mcp-config` to exclude your other
+MCP servers).
 
 **What that does and does not establish.** Those flags are permission allow/deny rules.
 What is *tested* here is narrower: commands sent through the vbash MCP server cannot
 reach the host filesystem. This skill does not prove that a launched Claude process
-exposes only vbash — inherited settings, other configured MCP servers, and tools not
-named in the deny list are outside what these tests cover. Treat `drive` as a
+exposes only vbash — inherited settings and tools not named in the deny list are
+outside what these tests cover. Treat `drive` as a
 convenient default, not a proof of confinement.
 
 ## The fork workflow
@@ -95,7 +102,7 @@ turn count, or file list.
 
 ## Constraints worth knowing before you trust it
 
-Measured. The first five have regression tests in this skill; the Bun, turn-budget
+Measured. The first five have regression tests in this skill; the Bun, `diff`, turn-budget
 and custom-backend notes are findings from the session that produced it, recorded here
 because they will bite you, and are **not** covered by these tests:
 
@@ -122,6 +129,9 @@ because they will bite you, and are **not** covered by these tests:
   `DefenseInDepthBox: critical patches failed: Module._resolveFilename` on the first
   `exec()` under Bun. `defenseInDepth: false` fixes the core shell but not `sqlite3`
   (a separate worker guard). Use Node.
+- **Bare `diff` prints normal format, not unified.** Since just-bash 3.6
+  (vercel-labs/just-bash#413), `diff a b` prints `2c2` / `< b` / `> c` like GNU diff.
+  When a caller parses unified output (`---`, `+++`, `@@`), run `diff -u`.
 - **Budget turns generously when driving.** A `--max-turns` cap that is too low produces
   an empty result that looks like a capability failure. The default here is 60.
 - **A custom filesystem backend boots empty.** just-bash seeds `/bin`, `/tmp`, `/dev`,
@@ -145,6 +155,8 @@ not a bounty-grade jail. For arbitrary binaries or hostile input, use a real VM.
 | `scripts/vbash.mjs` | CLI |
 
 ## Tests
+
+Tests live in the source repo (github.com/broomva/skills):
 
 ```bash
 npm test          # node --test tests/unit/*.test.mjs tests/integration/*.test.mjs

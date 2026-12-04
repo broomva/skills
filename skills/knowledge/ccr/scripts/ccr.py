@@ -2,8 +2,8 @@
 """
 ccr.py — reversible payload compression (the Headroom CCR pattern, lifted).
 
-The PAYLOAD-axis counterpart to the kg skill (the RETRIEVAL axis). Where kg
-shrinks *which* entities reach the model, ccr shrinks *each blob* — a tool
+The PAYLOAD-axis counterpart to a knowledge-graph loader (the RETRIEVAL axis).
+Where a loader shrinks *which* entities reach the model, ccr shrinks *each blob* — a tool
 output, a log, a RAG chunk, a file — before it enters context.
 
 The one load-bearing idea (learned from github.com/chopratejas/headroom, the
@@ -15,14 +15,15 @@ The one load-bearing idea (learned from github.com/chopratejas/headroom, the
     it actually needs the bytes back.
 
 So the compact view can be aggressively lossy without losing information — the
-loss is recoverable on demand. This is the exact shape kg uses on the other
-axis: lossy catalog projection -> `kg load` expands to the full entity body.
+loss is recoverable on demand. This is the same shape a retrieval loader uses
+on the other axis: a lossy catalog projection that expands to the full entity.
 
 We lift the *pattern*, not the dependency. No ML model (Headroom's Kompress is
 a HuggingFace model); the compactors here are deterministic, stdlib-only, and
 the value is the reversible-cache architecture, not the compression ratio.
 
-Architectural anchor: BRO-1521. Entity: research/entities/tool/headroom.md.
+Pattern from Headroom (https://github.com/chopratejas/headroom, Apache-2.0);
+this is an independent implementation.
 
 Guarantees (each backed by a test in tests/test_ccr.py):
 
@@ -67,12 +68,16 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Content-addressed cache of originals. Env override mirrors the P7/P8
-# convention (BROOMVA_P7_HOME, BROOMVA_P8_JANITOR_HOME) so CI runners and
-# co-developers on non-standard layouts can relocate it.
-CCR_HOME = Path(
-    os.environ.get("BROOMVA_CCR_HOME", Path.home() / ".cache" / "broomva" / "ccr")
-)
+# Content-addressed cache of originals (plaintext; may hold secrets from tool
+# output -- delete the directory to purge). CCR_HOME relocates it for CI
+# runners and non-standard layouts; BROOMVA_CCR_HOME is the older name and is
+# still honoured. CCR_HOME wins if both are set.
+def _default_ccr_home() -> Path:
+    env = os.environ.get("CCR_HOME") or os.environ.get("BROOMVA_CCR_HOME")
+    return Path(env) if env else Path.home() / ".cache" / "broomva" / "ccr"
+
+
+CCR_HOME = _default_ccr_home()
 
 HANDLE_PREFIX = "ccr://"
 _MIN_PREFIX = 8  # shortest sha prefix accepted by retrieve()
@@ -92,7 +97,7 @@ LINE_CHAR_BUDGET = 2000
 # ---------------------------------------------------------------------------
 # token estimation
 # ---------------------------------------------------------------------------
-# Same chars/4 heuristic `bookkeeping index` uses to size the catalog. It is an
+# A chars/4 heuristic, the common rough token estimate. It is an
 # APPROXIMATION, not a real tokenizer — good enough for a savings signal.
 def approx_tokens(text: str) -> int:
     return math.ceil(len(text) / 4)

@@ -41,7 +41,10 @@ python3 scripts/ccr.py stats
   sha256 and refuses a mismatch; an unusable record is treated as absent, so the
   next `compress` rewrites it; a temp file orphaned by a hard kill is collected
   at the next cache open once it is too old to belong to a live publish.
-- **Private.** Cache dir `0700`, records `0600` — it holds plaintext originals.
+- **Private.** Cache dir `0700`, records `0600` — it holds plaintext originals,
+  possibly secrets from tool output. Delete the cache directory to purge it.
+  `CCR_HOME` (or the older `BROOMVA_CCR_HOME`) relocates it; default
+  `~/.cache/broomva/ccr/`.
 
 See [`SKILL.md`](./SKILL.md) for the full contract.
 

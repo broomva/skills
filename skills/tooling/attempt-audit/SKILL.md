@@ -184,6 +184,8 @@ statement about your absences.
 
 ## Validation
 
+Tests live in the source repo (github.com/broomva/skills):
+
 ```bash
 python3 -m pytest tests/test_attempt_audit.py -q   # unit tests
 ./tests/mutation_proof.sh                          # arms + a breakage sentinel
@@ -199,22 +201,19 @@ red. Two things make its verdicts mean something:
   control before any mutation and called that pairing; replacing the whole script
   with `sys.exit(3)` scored every arm KILLED.
 
+One arm mutates the test file instead of the script: the opt-in
+`ATTEMPT_AUDIT_REFERENCE_CASE` check skips only when the variable is unset, and
+an empty value fails. The arm proves that treating `""` as unset goes red. The
+script is untouched there, so that arm has no sanity probe.
+
 The negative tests assert an empty finding list, which is a one-bit check; the
 positive and dogfood tests assert the function, the guard name and the returned
 value. Where a one-bit assertion is load-bearing, the mutation arm is what gives
 it teeth.
 
-**Dogfood gate:** `test_dogfood_catches_the_reference_case` runs the auditor over
-the real `~/broomva/scripts/video_ingest.py` and requires it to flag
-`load_transcript` naming `allow_whisper`. If that stops holding, the skill is
-broken regardless of the unit tests.
-
 ## Related
 
-- **BRO-2142** — the fix in `video_ingest.py` this tool generalises
-- **BRO-2190** — the skillify tier model; this is the worked **Tier D** example
-- `research/entities/pattern/default-off-channel-reads-as-absent-signal.md`
-- `research/entities/concept/carrier-state-failure.md` — the symptom class
+Motivated by a real bug where a skipped speech-to-text step looked like an empty result.
 
 ## Structured negative conclusions
 
@@ -227,8 +226,10 @@ still reports any findings it encountered while keeping `claim_verdict`
 inconclusive and exit code 2.
 
 The scanner never emits `refuted`: its bounded syntactic search cannot falsify
-the claim that all absence results are properly controlled. Use
-`prove-the-negative --measurement` for controlled target-level falsification,
-with the target observation, same-path positive-control receipt, conditions and
-predeclared criterion. Do not convert a clean scanner exit into refutation of
+the claim that all absence results are properly controlled. For
+controlled target-level falsification, use the optional `prove-the-negative`
+companion skill (`--measurement` mode, installable with
+`npx skills add broomva/skills --skill prove-the-negative`) with the target
+observation, same-path positive-control receipt, conditions and predeclared
+criterion. Do not convert a clean scanner exit into refutation of
 an empirical claim. Existing exit codes retain their meaning.

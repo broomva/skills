@@ -137,3 +137,43 @@ def test_cli_merges_lineage_codex_with_native_provider_once(tmp_path):
         "antigravity": "quota-only", "claude": "native", "codex": "native-lineage",
         "cursor": "native", "gemini": "native",
     }
+
+
+def _scan_all(tmp_path, monkeypatch, extra):
+    sys.path.insert(0, str(SKILL / "scripts"))
+    import audit_harness_usage as ahu
+    import antigravity_quota
+
+    calls = []
+    real_probe = antigravity_quota.probe_local
+
+    def fake_probe(timeout=2.0, **_kwargs):
+        calls.append(timeout)
+        return real_probe(
+            process_reader=lambda timeout: [],
+            port_reader=lambda pid, timeout: [],
+            requester=lambda *a, **k: {},
+        )
+
+    monkeypatch.setattr(ahu.antigravity_quota, "probe_local", fake_probe)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    args = ahu.build_parser().parse_args([
+        "--days", "1", "--format", "json",
+        "--path", f"codex={empty}", "--path", f"claude={empty}",
+        "--path", f"gemini={empty}", "--path", f"cursor={empty}",
+        *extra,
+    ])
+    return ahu.scan(args), calls
+
+
+def test_provider_all_does_not_probe_antigravity_by_default(tmp_path, monkeypatch):
+    report, calls = _scan_all(tmp_path, monkeypatch, [])
+    assert calls == []
+    assert "antigravity" not in report["diagnostics"]["backends"]
+
+
+def test_include_antigravity_opts_in_to_the_local_probe(tmp_path, monkeypatch):
+    report, calls = _scan_all(tmp_path, monkeypatch, ["--include-antigravity"])
+    assert len(calls) == 1
+    assert report["diagnostics"]["backends"]["antigravity"] == "quota-only"

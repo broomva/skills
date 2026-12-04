@@ -42,7 +42,8 @@ fixed-price subscription and a $0 incremental invoice.
 
 ## Quick start
 
-Run the deterministic scanner before interpreting anything:
+Requires Python ≥ 3.10 (standard library only). Run the deterministic scanner
+before interpreting anything:
 
 ```bash
 python3 scripts/audit_harness_usage.py --days 30
@@ -65,9 +66,11 @@ Default discovery is read-only:
   `~/.config/claude/projects`
 - Gemini: `~/.gemini/tmp/**/chats/session-*.json` plus newer JSONL chats
 - Cursor: no default. Supply an Admin API/dashboard export explicitly.
-- Antigravity: probes an already-running app, IDE, or `agy` CLI over its
-  localhost language-server interface; it never starts a process or reads OAuth
-  credentials. An explicit quota-response JSON is also accepted.
+- Antigravity: opt-in. The default `--provider all` run does not touch it.
+  `--provider antigravity` (or `--include-antigravity` with `all`) probes an
+  already-running app, IDE, or `agy` CLI over its localhost language-server
+  interface; it never starts a process or reads OAuth credentials. An explicit
+  quota-response JSON (`--path antigravity=...`) is also accepted.
 
 Use `--path PROVIDER=PATH` to replace one provider's discovery root. Repeat it
 for several roots. Use `--max-files N` only for a quick diagnostic sample; it

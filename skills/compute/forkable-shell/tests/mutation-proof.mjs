@@ -40,7 +40,7 @@ const MUTANTS = [
   ["M7 turns never increment", "scripts/world.mjs", "this.turns += 1;", "this.turns += 0;"],
   ["M8 world saves wrong subtree", "scripts/world.mjs",
     "fs: await snapshot(this.fs, this.prefix),", 'fs: await snapshot(this.fs, "/nowhere"),'],
-  // Mutants for the defects the P20 cross-model review found. Without these the
+  // Mutants for the defects the cross-model review found. Without these the
   // fixes are asserted only by tests written alongside them.
   ["M9 fork reuses an existing dest inode", "scripts/world.mjs",
     "nfs.unlinkSync(destPath);", "void 0;"],
@@ -76,6 +76,8 @@ const MUTANTS = [
     "if (!Number.isInteger(MAX_OUTPUT) || MAX_OUTPUT < MIN_OUTPUT) {", "if (false) {"],
   ["M23 env cannot be cleared", "scripts/persistent-shell.mjs",
     "      this.env = next;", "      if (Object.keys(next).length) this.env = next;"],
+  ["M24 drive loads user MCP servers", "scripts/vbash.mjs",
+    '      "--strict-mcp-config",\n', ""],
 ];
 
 // The MCP suite is included because mutants in the server (M20) are unreachable
