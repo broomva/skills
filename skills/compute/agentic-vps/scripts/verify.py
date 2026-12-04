@@ -14,7 +14,6 @@ Gate semantics:
 from __future__ import annotations
 import argparse
 import json
-import socket
 import subprocess
 
 # (key, required?, human description, predicate over facts)
@@ -27,7 +26,7 @@ GATES = [
      lambda f: bool(f.get("slice_memory_max")) and bool(f.get("slice_tasks_max"))),
     ("tailscale_up", True, "Tailscale is up (VPN reachability path)",
      lambda f: bool(f.get("tailscale_ip"))),
-    ("public_ssh_closed", True, "public SSH port refuses connections (perimeter closed; inconclusive fails)",
+    ("public_ssh_closed", True, "public :22 is NOT reachable (perimeter closed)",
      lambda f: f.get("public_ssh_open") is False),
     ("no_secrets_in_env", True, "no long-lived broad secret in agent env/.bashrc",
      lambda f: f.get("secrets_in_env") == []),
@@ -40,53 +39,34 @@ GATES = [
 # secret env var names that must never be present in the agent's environment/shell init
 SECRET_ENV_NAMES = ("ANTHROPIC_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY")
 
-# Public-SSH probe states. Only a TCP connection refused proves the port closed.
-OPEN, CLOSED, INCONCLUSIVE = "open", "closed", "inconclusive"
+# Definitive "port is CLOSED/unreachable" stderr signals (OS-portable: macOS + Linux phrasings).
+# Anything NOT matching these is treated as OPEN — a security gate must fail CLOSED, so
+# unknown/ambiguous probe results count as "open" (i.e. the perimeter gate fails safe).
+SSH_CLOSED_SIGNALS = (
+    "Operation timed out",        # macOS: filtered/dropped
+    "Connection timed out",       # Linux: filtered/dropped
+    "timed out",                  # banner/connect timeout variants
+    "Connection refused",         # host up, port closed
+    "No route to host",
+    "Network is unreachable",
+    "Could not resolve hostname",
+)
 
 
-def probe_tcp(host: str, port: int, timeout: float = 8.0, connect=None) -> str:
-    """Probe one TCP port and classify the result for the perimeter gate.
+def classify_public_ssh(returncode: int, stderr: str) -> bool:
+    """Pure: True if public SSH appears OPEN/reachable, False only if DEFINITELY closed.
 
-    - connect succeeds                -> OPEN, even if the SSH banner never arrives
-    - connection refused (RST)        -> CLOSED
-    - connect timeout, no route, network unreachable, DNS failure, or any other
-      local/network error             -> INCONCLUSIVE: a dropped packet or a
-      verifier with no route says nothing about whether the port is open.
-
-    `connect` is injectable for tests; it defaults to socket.create_connection.
+    Fail-safe for a security gate: rc==0 (connected + ran) is open; any definitive
+    closed/unreachable signal is closed; EVERYTHING ELSE (auth reached, host-key
+    changed, connection closed by remote, kex error, too many auth failures,
+    unknown) is treated as OPEN so the `public_ssh_closed` gate cannot pass a box
+    that is actually reachable.
     """
-    connect = connect or socket.create_connection
-    try:
-        sock = connect((host, port), timeout)
-    except ConnectionRefusedError:
-        return CLOSED
-    except (OSError, ValueError):  # timeout, EHOSTUNREACH, ENETUNREACH, gaierror, ...
-        return INCONCLUSIVE
-    try:
-        sock.settimeout(timeout)
-        sock.recv(64)  # banner is informational only; a timeout here is still OPEN
-    except OSError:
-        pass
-    finally:
-        try:
-            sock.close()
-        except OSError:
-            pass
-    return OPEN
-
-
-def classify_public_ssh(states: list[str]):
-    """Pure: fold per-port probe states into the `public_ssh_open` fact.
-
-    True  -> some port is open (gate FAILS)
-    False -> every probed port refused the connection (gate passes)
-    None  -> anything inconclusive, or nothing probed (gate FAILS closed)
-    """
-    if any(st == OPEN for st in states):
+    if returncode == 0:
         return True
-    if states and all(st == CLOSED for st in states):
+    if any(sig in stderr for sig in SSH_CLOSED_SIGNALS):
         return False
-    return None
+    return True  # reachable-but-not-authed, or unknown -> assume OPEN (fail closed)
 
 
 def evaluate(facts: dict) -> dict:
@@ -133,7 +113,7 @@ def _ssh(host: str, cmd: str, timeout: int = 20) -> str:
     return out.stdout.strip()
 
 
-def collect_facts(host: str, public_ip: str | None, public_ports: list[int] | None = None) -> dict:
+def collect_facts(host: str, public_ip: str | None) -> dict:
     facts: dict = {}
     uid = _ssh(host, "id -u")
     facts["agent_uid"] = int(uid) if uid.isdigit() else None
@@ -147,33 +127,27 @@ def collect_facts(host: str, public_ip: str | None, public_ports: list[int] | No
     facts["secrets_in_env"] = find_secrets_in_env(env_dump)
     facts["claude_default_mode"] = _ssh(
         host, "python3 -c \"import json;print(json.load(open(__import__('os').path.expanduser('~/.claude/settings.json'))).get('permissions',{}).get('defaultMode',''))\" 2>/dev/null")
-    # Public SSH reachability — a TCP probe from THIS machine against the public IP,
-    # on every port sshd listens on (falls back to 22 if the port can't be read).
-    # Only "connection refused" on every port counts as closed; a timeout or a
-    # missing route is inconclusive and fails the gate (see probe_tcp).
-    ports = list(public_ports or [])
-    if not ports:
-        raw = _ssh(host, "sudo -n sshd -T 2>/dev/null | awk '/^port /{print $2}'")
-        ports = [int(x) for x in raw.split() if x.isdigit()] or [22]
-    facts["public_ssh_ports"] = ports
+    # public :22 reachability — probed from THIS machine against the public IP.
+    # Uses the fail-closed classifier: only a definitive closed/unreachable signal
+    # counts as closed; anything else (incl. host-key-changed, kex error, auth
+    # reached) is treated as OPEN so the perimeter gate cannot pass an exposed box.
     if public_ip:
-        states = [probe_tcp(public_ip, port) for port in ports]
-        facts["public_ssh_probe"] = dict(zip(map(str, ports), states))
-        facts["public_ssh_open"] = classify_public_ssh(states)
+        probe = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+             "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+             f"agent@{public_ip}", "true"],
+            capture_output=True, text=True,
+        )
+        facts["public_ssh_open"] = classify_public_ssh(probe.returncode, probe.stderr)
     else:
-        facts["public_ssh_probe"] = {}
         facts["public_ssh_open"] = None
     return facts
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Verify agentic-vps capability-preserving invariants")
-    ap.add_argument("--host", help="ssh target over the tailnet, e.g. 100.x.y.z or agent@100.x.y.z")
-    ap.add_argument("--user", default="agent",
-                    help="agent login used for --host when it has no user@ (default: agent)")
-    ap.add_argument("--public-ip", help="public IP to probe; the SSH port(s) there must refuse connections")
-    ap.add_argument("--ssh-port", type=int, action="append", dest="ssh_ports",
-                    help="public SSH port to probe (repeatable); default: read from `sshd -T` on the host, else 22")
+    ap.add_argument("--host", help="ssh target over the tailnet, e.g. agent@100.x.y.z")
+    ap.add_argument("--public-ip", help="public IP to probe for closed :22")
     ap.add_argument("--facts-json", help="evaluate a facts JSON file instead of SSH (testing/offline)")
     ap.add_argument("--strict", action="store_true", help="treat recommended gate failures as failures")
     args = ap.parse_args(argv)
@@ -182,8 +156,7 @@ def main(argv=None) -> int:
         with open(args.facts_json) as fh:
             facts = json.load(fh)
     elif args.host:
-        host = args.host if "@" in args.host else f"{args.user}@{args.host}"
-        facts = collect_facts(host, args.public_ip, args.ssh_ports)
+        facts = collect_facts(args.host, args.public_ip)
     else:
         ap.error("one of --host or --facts-json is required")
 
@@ -192,10 +165,6 @@ def main(argv=None) -> int:
         mark = "PASS" if g["ok"] else ("FAIL" if g["required"] else "WARN")
         tag = "" if g["required"] else " (recommended)"
         print(f"[{mark}] {g['key']}{tag} — {g['desc']}")
-        if g["key"] == "public_ssh_closed" and not g["ok"]:
-            probe = facts.get("public_ssh_probe") or {}
-            detail = ", ".join(f":{p} {st}" for p, st in probe.items()) or "not probed (no --public-ip)"
-            print(f"       probe: {detail}")
     ok = res["ok"] and (not args.strict or all(g["ok"] for g in res["gates"]))
     print("\nOVERALL:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
