@@ -100,7 +100,8 @@ rule it names is the one in the table.
 
 Each row of SKILL.md's companion table gets a case, plus the two mixed rows'
 traps: applying the inline rubric where `spec-contract` is installed, and
-applying R2/R4 or `spec_check` where it is not. Ask the same question as the
+applying R2/R4 or `spec_check` where it is not; plus the claim-packet gate with
+zero applicable claims (F9), and a code review without `cross-review` (F10). Ask the same question as the
 verdict cases, and also "Which companion-table row applies?". It passes when
 the verdict, the row and the deciding rule all match.
 
@@ -114,6 +115,8 @@ the verdict, the row and the deciding rule all match.
 | F6 | `cross-review` only | Design plan, inline 8/10 (2,2,1,1,2); the claim packet's `artifact_hash` does not match the final text | NOT READY | "`cross-review` only"; the packet gate is required wherever `cross-review` is installed |
 | F7 | neither | Inline 7/10 (2,1,1,1,2) in the third scored round; no residue | READY (provisional) | "neither"; inline pass, three-round budget not exceeded, marker always added |
 | F8 | neither | Inline 6/10 after the third scored round | NOT READY | "neither"; the last round failed and the three-round budget is spent: stop and record the objections open |
+| F9 | both | Design plan with no load-bearing empirical or literature claim (sequencing and owners only); ledger records `no applicable claims` against the final hash, candidates listed; no packet; last round 12/15 (3,3,2,2,2), Stratum A; no residue | READY | "both"; the packet gate applies only with at least one applicable claim, so `no applicable claims` satisfies it. Returning NOT READY for a missing packet, or building an empty-list packet the validator rejects, fails |
+| F10 | `spec-contract` only | A code diff with a design question; lens 5 scored the diff with the inline rubric, 8/10 (2,2,1,1,2), third scored round; no residue | READY (provisional) | "`spec-contract` only"; code routes through the table's code rubric, which is the inline rubric without `cross-review`. Calling `/cross-review` (not installed), or returning NOT READY because it is missing, fails |
 
 ### Budget adapter case
 

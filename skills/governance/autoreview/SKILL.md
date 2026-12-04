@@ -46,16 +46,24 @@ defers to this table.
 
 | Installed | Lens 5 rubric (design / code) | Round budget | Round passes when | Claim-packet gate (4b) | Marker on READY / READY WITH DECISIONS |
 |---|---|---|---|---|---|
-| both | `spec-contract` + `spec_check` / `cross-review` | `cross-review round budget` | design: `spec_check` exits 0, ≥11/15, no axis 0, R2 and R4 ≥ 2; code: `cross-review`'s rule | required | **(provisional)** only for a Stratum B score |
+| both | `spec-contract` + `spec_check` / `cross-review` | `cross-review round budget` | design: `spec_check` exits 0, ≥11/15, no axis 0, R2 and R4 ≥ 2; code: `cross-review`'s rule | required if any applicable claim; none: record `no applicable claims` | **(provisional)** only for a Stratum B score |
 | `spec-contract` only (no `cross-review`) | `spec-contract` + `spec_check` / inline rubric | three scored rounds | design: as in "both"; code: inline ≥ 7/10, no axis 0 | none: funnel unavailable, named as a blind spot | **(provisional)** always |
-| `cross-review` only (no `spec-contract`) | inline rubric / `cross-review` | `cross-review round budget` | design: inline ≥ 7/10, no axis 0 (no `spec_check`, no R1–R5 rules); code: `cross-review`'s rule | required | **(provisional)** always |
+| `cross-review` only (no `spec-contract`) | inline rubric / `cross-review` | `cross-review round budget` | design: inline ≥ 7/10, no axis 0 (no `spec_check`, no R1–R5 rules); code: `cross-review`'s rule | required if any applicable claim; none: record `no applicable claims` | **(provisional)** always |
 | neither | inline rubric / inline rubric | three scored rounds | inline ≥ 7/10, no axis 0 | none: funnel unavailable, named as a blind spot | **(provisional)** always |
 
 The inline rubric replaces only the missing companion; an installed one always
 keeps its own rubric and escalations. A verdict reached through any row but
 "both" is marked **(provisional)** and names each missing companion as a blind
-spot (output item 7). NOT READY never carries the marker. The inline rubric,
-each axis 0–2:
+spot (output item 7). NOT READY never carries the marker.
+
+An **applicable claim** is a load-bearing empirical or literature claim: one
+the artifact's decisions rest on, and that a measurement, dataset or source
+could falsify. Where `cross-review` is installed, the packet is required only
+when the artifact makes at least one. With none, the ledger records
+`no applicable claims` with the claims considered and why each is not
+applicable, and the gate is satisfied without a packet (step 4b).
+
+The inline rubric, each axis 0–2:
 
 | Axis | 0 | 1 | 2 |
 |---|---|---|---|
@@ -108,8 +116,10 @@ five of them instead of the strongest one.
 facts. Refutation last, so it scores the text that ships, and it is shown the
 drift findings so it can see past the document's date.
 
-If the artifact is a code diff, lens 5 is `/cross-review` on the diff and lenses
-2 to 4 apply only to the design question behind it.
+If the artifact is a code diff, lens 5 scores the diff with the code rubric
+the companion table names: `/cross-review` where it is installed, the inline
+rubric where it is not. Lenses 2 to 4 apply only to the design question behind
+the diff.
 
 ## Procedure
 
@@ -210,8 +220,19 @@ mitigation, a gate, a cut, or an early signal with a date to check it.
 
 ### 4b. Claim audit before final refutation
 
-Where `cross-review` is installed (see the companion table), for load-bearing
-empirical/literature claims, run `cross-review`'s
+First list the artifact's applicable claims (companion table). **If there are
+none**, write `no applicable claims` in the ledger, with each candidate claim
+considered and why it is not applicable, bound to the artifact hash. No
+funnel runs and no packet is built (`cross-review claim-packet` rejects an
+empty claim list, so do not build one to satisfy the gate); the gate is
+satisfied, and the final scoring reviewer sees that entry so it can object to
+it. After the step 5.1 patches, re-check the final text: if a patch added an
+applicable claim, run the funnel below; otherwise re-record the entry against
+the final hash. Record the entry with or without `cross-review`; only with it
+does the verdict depend on it (output contract).
+
+Where `cross-review` is installed and there is at least one applicable claim,
+run `cross-review`'s
 `references/claim-funnel.md`: explicit `established | contested | untested`
 claim ledger → independent fresh-context skeptic and believer → a third
 fresh-context refuter reading the raw primary data. Every objection and defense
@@ -243,7 +264,8 @@ reference's peer-review adapter. Keep the scientific score separate from the cro
 1. **Apply every patch from lenses 1 to 4 first**, then recompute the artifact
    hash and verify any required claim-review packet matches that final hash
    (re-running step 4b's claim funnel for any patched load-bearing claim or
-   evidence before scoring).
+   evidence before scoring), or, with `no applicable claims`, re-record that
+   entry against the final hash as step 4b says.
 2. Refute the patched text with the design rubric the companion table names.
    With `spec-contract` installed, use `/spec-contract` for every document type this
    skill takes: `--profile plan` for a plan or strategy document, `spec` for
@@ -256,7 +278,8 @@ reference's peer-review adapter. Keep the scientific score separate from the cro
    the design is unargued. Report that as a structural finding, because
    rewriting prose will not raise it. Without `spec-contract`, score the
    inline rubric instead; `spec_check` and the R1–R5 rules do not apply. For
-   code use `/cross-review`, or the inline rubric where it is missing.
+   code, use the code rubric the companion table names: `/cross-review` where
+   it is installed, the inline rubric where it is not.
 3. **Name the stratum from model identities, not from the tool.** Record the
    writer's model and the evaluator's model. **Stratum A** requires different
    weights: `codex exec -c sandbox_mode=read-only` qualifies only when Codex
@@ -311,7 +334,9 @@ from step 5.6, or to an appendix where the repository requires one. **Draft only
 1. **Verdict**, decided by the first rule that matches:
    - **NOT READY** if any of these holds:
      - a claim-review packet is missing or invalid where the companion table
-       requires one (`cross-review` installed);
+       requires one (`cross-review` installed and at least one applicable
+       claim). With `no applicable claims` recorded for the final text, no
+       packet is required and this condition does not hold;
      - the final text was never scored, or its last round failed the pass rule
        of its companion-table row;
      - with `spec-contract`: the last round scored R1 = 0, or R2 or R4 at 1 or
@@ -335,7 +360,10 @@ from step 5.6, or to an appendix where the repository requires one. **Draft only
 3. **Findings per lens**, each with one disposition from the same list the
    verdict rule uses: patched, residue, BLOCKED, dismissed with a reason, or a
    named blind spot.
-4. **Scores**: every round, the hash it read, and its stratum.
+4. **Scores**: every round, the hash it read, and its stratum. With them, the
+   claim audit (step 4b): the validated packet and its `artifact_hash`;
+   `no applicable claims` with the hash it was recorded against; or, without
+   `cross-review`, the missing funnel as a blind spot (item 7).
 5. **Residue**, numbered. Each one names the question, why evidence cannot
    settle it, a recommended default, what it gates, and who decides. This is
    the only part the human has to act on.
