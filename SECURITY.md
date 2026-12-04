@@ -5,7 +5,8 @@
 **Do not open a public issue for security vulnerabilities.**
 
 Report privately via GitHub's [private vulnerability reporting](https://github.com/broomva/skills/security/advisories/new)
-(Security → Report a vulnerability).
+(Security and quality → Report a vulnerability), or email carlosdavidescobar@gmail.com with subject
+`SECURITY: broomva/skills`.
 
 Please include: the affected skill, a description, reproduction steps, and the
 impact. We aim to acknowledge within **72 hours** and to ship a fix or mitigation
