@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """agentic-vps lockout-safety staging checker.
 
-The single hardest-won lesson from the srv1692698 session: you can lock yourself
+The single hardest-won lesson from a production hardening session: you can lock yourself
 (and the agent) out of a box by closing public SSH before the VPN path is proven.
 This encodes the safe ordering as a PURE function over a planned step sequence,
 so a plan that would cause lockout fails deterministically — before it runs.

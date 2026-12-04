@@ -106,6 +106,32 @@ arm "mutant5 unreadable reporting" test_unreadable_files_are_reported_not_silent
   'orig = s
 s = s.replace("            unreadable.append({\"file\": str(p), \"reason\": f\"{type(exc).__name__}: {exc}\"})", "            pass")'
 
+arm "mutant6 guard naming" test_dogfood_catches_the_bundled_reference_shape \
+  'orig = s
+s = s.replace("                \"guard\": next(iter(gnames)),", "                \"guard\": \"\",")'
+
+# --- arm 7: the opt-in reference lookup lives in the TEST file, not the script,
+# so this arm mutates the staged test copy. Reverting to a falsy check (`not ref`)
+# would let ATTEMPT_AUDIT_REFERENCE_CASE="" skip the real-world check silently.
+stage
+python3 - "$TMP/s/tests/test_attempt_audit.py" <<'PY'
+import sys, pathlib
+p = pathlib.Path(sys.argv[1]); s = p.read_text(); orig = s
+s = s.replace("    if ref is None:\n        return None\n    if not ref:\n        raise ValueError(", "    if not ref:\n        return None\n    if False:\n        raise ValueError(")
+assert s != orig, "MUTATION DID NOT APPLY"
+p.write_text(s)
+PY
+if [ $? -ne 0 ]; then
+  echo "FAIL  mutant7 empty-value skip: mutation did not apply -- stale anchor, result meaningless"; fail=1
+else
+  out=$(runtest test_reference_lookup_fails_on_an_empty_value)
+  if echo "$out" | grep -q "1 failed"; then
+    echo "PASS  mutant7 empty-value skip: treating \"\" as unset turns test_reference_lookup_fails_on_an_empty_value RED"
+  else
+    echo "FAIL  mutant7 empty-value skip: test stayed green ($out)"; fail=1
+  fi
+fi
+
 echo
 # Deliberately not "every behaviour is covered": these arms show that each named
 # behaviour has a test which goes red when that behaviour is removed. A mutant

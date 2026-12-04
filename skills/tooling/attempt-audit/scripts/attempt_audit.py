@@ -6,7 +6,7 @@ machine-detectable form of that: a function that returns an empty sentinel when
 a guard was SKIPPED, using the same value it returns when the work RAN and found
 nothing. The caller cannot tell those apart.
 
-The reference case (scripts/video_ingest.py in broomva/workspace):
+The reference case (a video-ingest script):
 
     def load_transcript(info, allow_whisper, outdir):
         ...
