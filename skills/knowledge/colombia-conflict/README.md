@@ -50,6 +50,21 @@ query engine**. See `SKILL.md` § Architecture.
 
 ## Provenance
 
-Source: comisiondelaverdad.co — CC BY-NC-SA 4.0. This skill encodes **collective**
+Source: Comisión para el Esclarecimiento de la Verdad, la Convivencia y la No
+Repetición (2022), *Hay futuro si hay verdad: Informe Final* (ISBN obra completa
+978-958-53874-3-0 impreso, 978-628-7590-18-2 digital), comisiondelaverdad.co.
+The report declares itself a work in the **public domain** and authorizes
+reproduction and distribution, in part or in full, when used in context and
+crediting the Comisión de la Verdad as corporate author and those named in each
+volume's credits.
+
+Licensing: the skill's code is MIT; the bundled report text and digests are the
+Commission's work under its terms above. The catalog build bundles 8 core
+volumes; run scripts/fetch_sources.sh for the rest (sha256-verified source PDFs).
+
+`align` measures consistency with the Commission's recommendations, not policy
+correctness; the report's conclusions are politically contested.
+
+This skill encodes **collective**
 (ethical-political) responsibility as the CEV framed it, not individual criminal
 guilt (the JEP's domain). The source PDFs are not bundled.

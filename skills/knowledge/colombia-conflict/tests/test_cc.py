@@ -181,10 +181,25 @@ def test_all_datasets_are_valid_json():
 
 
 def test_fulltext_corpus_present():
+    # A full checkout carries all 24 volumes; the catalog build bundles a core
+    # subset. Either way at least one volume must be present, and none may be
+    # an unexpected extra.
     gz = list((ROOT / "references" / "fulltext").glob("*.txt.gz"))
-    assert len(gz) == 24, "expected 24 gzipped volume texts"
+    assert 1 <= len(gz) <= 24, "expected between 1 and 24 gzipped volume texts"
 
 
+def test_search_fulltext_tolerates_missing_volumes(tmp_path, monkeypatch):
+    # A volume listed in the manifest but absent locally is simply not searched.
+    monkeypatch.setattr(cc, "FULLTEXT", tmp_path)
+    assert cc.search_fulltext("Marquetalia", limit=5) == []
+    monkeypatch.setattr(cc, "FULLTEXT", tmp_path / "does-not-exist")
+    assert cc.search_fulltext("Marquetalia", limit=5) == []
+
+
+@pytest.mark.skipif(
+    not (ROOT / "references" / "fulltext" / "03-No-mataras-narrativa-historica.txt.gz").is_file(),
+    reason="historical-narrative volume not bundled in this build",
+)
 def test_search_fulltext_finds_known_term():
     # 'Marquetalia' (FARC founding myth) is verbatim in the historical narrative.
     hits = cc.search_fulltext("Marquetalia", limit=5)
