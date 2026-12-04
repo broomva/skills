@@ -228,6 +228,22 @@ def test_every_codex_balance_outcome_is_logged_with_its_reason(cx, monkeypatch):
     assert len(_events("codex.balance.decision")) == 2
 
 
+def test_a_dead_standby_without_an_arc_space_is_not_a_relogin_candidate(cx, monkeypatch):
+    """The dry run must not promise a switch the real login cannot make: with Arc usable and no
+    Arc space configured for the dead standby, the real login raises, so both hold instead."""
+    import pm_codex_login
+    write_pm_config(pm.CONFIG_PATH, codexArcSpace=None, codexAccounts={})
+    monkeypatch.setattr(pm_codex_login, "arc_usable", lambda timeout=3.0: (True, "ok"))
+    cx.save_copy(DEV_ID, DEV, cx.tokens(DEV, "rt-dev-1"))
+    cx.login(CARLOS, "rt-carlos-1")
+    cx.revoked.add("rt-dev-1")
+    cx.limit_type["rt-carlos-1"] = "usage_limit_reached"
+    for dry in (True, False):
+        res = pm.evaluate_codex_balance(dry_run=dry)
+        assert res["action"] == "hold" and res["code"] == "relogin_space_unset", res
+        assert "codexArcSpace" in res["reason"]
+
+
 def test_usage_says_why_a_standby_is_not_a_candidate(cx, capsys, monkeypatch):
     cx.save_copy(DEV_ID, DEV, cx.tokens(DEV, "rt-dev-1"))
     cx.login(CARLOS, "rt-carlos-1")

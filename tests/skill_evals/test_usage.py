@@ -69,7 +69,7 @@ def test_only_uuid_named_transcripts_count_as_sessions():
     Including them inflated a long tail of ~34 skills to a uniform
     '4 invocations / 3 sessions' — a completely fictitious ranking.
     """
-    assert U.is_session_transcript("2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl")
+    assert U.is_session_transcript("11111111-2222-4333-8444-555555555555.jsonl")
     assert U.is_session_transcript("00000000-0000-0000-0000-000000000000.jsonl")
 
     for artifact in ("agent-a918613d766d16172.jsonl", "journal.jsonl",
@@ -79,10 +79,10 @@ def test_only_uuid_named_transcripts_count_as_sessions():
 
 def test_session_predicate_requires_the_full_uuid_shape():
     """A loose predicate re-admits the artifacts this exists to exclude."""
-    for bad in ("2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.json",   # wrong extension
-                "2772651f-25f3-4aee-8b5d.jsonl",                # truncated
-                "2772651f25f34aee8b5db44a9cd2dbfb.jsonl",       # no hyphens
-                "x2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl",  # prefixed
+    for bad in ("11111111-2222-4333-8444-555555555555.json",   # wrong extension
+                "11111111-2222-4333-8444.jsonl",                # truncated
+                "11111111222243338444555555555555.jsonl",       # no hyphens
+                "x11111111-2222-4333-8444-555555555555.jsonl",  # prefixed
                 "2772651F-25F3-4AEE-8B5D-B44A9CD2DBFB.jsonl"):  # uppercase
         assert not U.is_session_transcript(bad), bad
 
@@ -92,7 +92,7 @@ def test_scan_ignores_workflow_artifacts_end_to_end(tmp_path):
     root = tmp_path / "projects" / "proj"
     root.mkdir(parents=True)
     payload = calls("autonomous")
-    (root / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_bytes(payload)
+    (root / "11111111-2222-4333-8444-555555555555.jsonl").write_bytes(payload)
     (root / "agent-deadbeef.jsonl").write_bytes(calls(*["autonomous"] * 5))
     (root / "journal.jsonl").write_bytes(calls(*["autonomous"] * 5))
 
@@ -163,7 +163,7 @@ def test_coverage_is_invocation_weighted_not_skill_counted(tmp_path):
 
     tr = tmp_path / "projects" / "p"
     tr.mkdir(parents=True)
-    (tr / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_bytes(
+    (tr / "11111111-2222-4333-8444-555555555555.jsonl").write_bytes(
         calls(*["autonomous"] * 99, "checkit"))
 
     rep = U.build_report(tmp_path / "projects", sr)
@@ -182,7 +182,7 @@ def test_vendored_skills_are_reported_separately_never_ranked(tmp_path):
     _skill(sr, "orchestration", "autonomous")
     tr = tmp_path / "projects" / "p"
     tr.mkdir(parents=True)
-    (tr / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_bytes(
+    (tr / "11111111-2222-4333-8444-555555555555.jsonl").write_bytes(
         calls("autonomous", "impeccable", "claude-api"))
 
     rep = U.build_report(tmp_path / "projects", sr)
@@ -197,7 +197,7 @@ def test_ranking_is_ordered_by_invocations(tmp_path):
         _skill(sr, b, n)
     tr = tmp_path / "projects" / "p"
     tr.mkdir(parents=True)
-    (tr / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_bytes(
+    (tr / "11111111-2222-4333-8444-555555555555.jsonl").write_bytes(
         calls(*["kg"] * 2, *["autonomous"] * 9, *["handoff"] * 5))
     rep = U.build_report(tmp_path / "projects", sr)
     assert [r["skill"] for r in rep["ranked"]] == ["autonomous", "handoff", "kg"]
@@ -217,7 +217,7 @@ def test_json_mode_emits_parseable_output(tmp_path, capsys):
     _skill(sr, "orchestration", "autonomous")
     tr = tmp_path / "projects" / "p"
     tr.mkdir(parents=True)
-    (tr / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_bytes(calls("autonomous"))
+    (tr / "11111111-2222-4333-8444-555555555555.jsonl").write_bytes(calls("autonomous"))
     assert U.main(["--transcripts", str(tmp_path / "projects"),
                    "--skills-root", str(sr), "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
@@ -331,7 +331,7 @@ def test_the_report_carries_who_chose_it_and_the_median_cost(tmp_path):
     _skill(sr, "research", "checkit")
     tr = tmp_path / "projects" / "p"
     tr.mkdir(parents=True)
-    (tr / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_bytes(lines(
+    (tr / "11111111-2222-4333-8444-555555555555.jsonl").write_bytes(lines(
         typed("checkit"), resp("m1", [{"type": "text", "text": "x"}], usage=(1, 0, 0, 30)),
         prompt(), skill_call("m2", "t2", "checkit"),
         resp("m3", [{"type": "text", "text": "y"}], usage=(1, 0, 0, 50)),
@@ -348,7 +348,7 @@ def test_the_report_carries_who_chose_it_and_the_median_cost(tmp_path):
 def test_scan_keeps_its_three_value_contract(tmp_path):
     """listing.py unpacks three values; the records live in scan_records()."""
     (tmp_path / "p").mkdir()
-    (tmp_path / "p" / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_bytes(calls("kg"))
+    (tmp_path / "p" / "11111111-2222-4333-8444-555555555555.jsonl").write_bytes(calls("kg"))
     out = U.scan(tmp_path)
     assert len(out) == 3 and out[0]["kg"] == 1
 
@@ -442,7 +442,7 @@ def test_a_transcript_written_with_json_spacing_is_still_read(tmp_path):
     (tmp_path / "p").mkdir()
     row = {"type": "assistant", "message": {"id": "m0", "usage": {"output_tokens": 1},
            "content": [{"type": "tool_use", "id": "t0", "name": "Skill", "input": {"skill": "kg"}}]}}
-    (tmp_path / "p" / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_text(
+    (tmp_path / "p" / "11111111-2222-4333-8444-555555555555.jsonl").write_text(
         json.dumps(row, separators=(", ", ": ")) + "\n")
     assert U.scan(tmp_path)[0]["kg"] == 1
 
@@ -517,7 +517,7 @@ def test_ranking_ties_are_broken_by_name(tmp_path):
         _skill(sr, "x", n)
     tr = tmp_path / "projects" / "p"
     tr.mkdir(parents=True)
-    (tr / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_bytes(calls("beta", "alpha"))
+    (tr / "11111111-2222-4333-8444-555555555555.jsonl").write_bytes(calls("beta", "alpha"))
     assert [r["skill"] for r in U.build_report(tmp_path / "projects", sr)["ranked"]] == ["alpha", "beta"]
 
 
@@ -578,7 +578,7 @@ def test_the_footer_does_not_call_a_missing_baseline_an_unmeasured_window(tmp_pa
     _skill(sr, "research", "checkit")
     tr = tmp_path / "projects" / "p"
     tr.mkdir(parents=True)
-    (tr / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_bytes(lines(
+    (tr / "11111111-2222-4333-8444-555555555555.jsonl").write_bytes(lines(
         typed("checkit"), resp("m1", [{"type": "text", "text": "x"}], usage=(1, 0, 0, 11))))
     assert U.main(["--transcripts", str(tmp_path / "projects"), "--skills-root", str(sr)]) == 0
     assert "no response before the load" in capsys.readouterr().out

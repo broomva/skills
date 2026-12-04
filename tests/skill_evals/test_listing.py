@@ -596,7 +596,7 @@ def test_proposal_runs_against_the_real_scan(tmp_path):
         {"type": "assistant", "message": {"id": "m0", "usage": {"input_tokens": 1, "output_tokens": 1},
          "content": [{"type": "tool_use", "id": "t0", "name": "Skill", "input": {"skill": "used"}}]}},
     ]
-    (tr / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_text(
+    (tr / "11111111-2222-4333-8444-555555555555.jsonl").write_text(
         "".join(_json.dumps(r) + "\n" for r in rows))
     lst = L.Listing(names=("used", "unused"), content="- used: described.\n- unused\n",
                     source="t.jsonl", is_initial=True)

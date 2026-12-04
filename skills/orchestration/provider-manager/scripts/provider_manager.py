@@ -2419,7 +2419,15 @@ def _evaluate_codex_locked(threshold: Optional[float], dry_run: bool) -> Dict[st
             return dict(base, action="hold", code="no_candidate",
                         reason=f"{switch_reason}, but no standby is a candidate: " +
                                "; ".join("%s: %s" % (e, r) for e, r in standbys.items()))
-        best = relogin[0]
+        # A browser re-login needs an Arc space for that account; one without it would pass the dry
+        # run and then fail in the real login, so it is not a candidate.
+        placeable = [s for s in relogin if codex_arc_space(s.get("email"))]
+        if not placeable:
+            return dict(base, action="hold", code="relogin_space_unset",
+                        reason=f"{switch_reason}; {relogin[0].get('email')} needs a re-login but no Arc "
+                               "space is configured for it: set codexAccounts.<email>.arcSpace or "
+                               "codexArcSpace in provider-manager.json")
+        best = placeable[0]
         last_try = float((state.get("codexLoginAttempts") or {}).get(best.get("email"), 0) or 0)
         retry_gap = cfg.get("cooldownMinutes", 30.0) * 60.0
         if now - last_try < retry_gap:
@@ -2432,7 +2440,7 @@ def _evaluate_codex_locked(threshold: Optional[float], dry_run: bool) -> Dict[st
         if not usable:
             return dict(base, action="hold", code="relogin_unavailable",
                         reason=f"{switch_reason}; {best.get('email')} needs a re-login and Arc is unusable: {detail}")
-        standby_space = codex_arc_space(best.get('email')) or "(unset)"
+        standby_space = codex_arc_space(best.get('email'))
         switch_reason += f" (standby {best.get('email')} will re-auth via Arc space '{standby_space}')"
 
     if dry_run or not cfg.get("autoBalance", True):
