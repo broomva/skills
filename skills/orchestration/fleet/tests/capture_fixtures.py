@@ -83,6 +83,14 @@ def check_scope_mapping(scope_ids):
     return others
 
 
+def event_log_scopes(scope_ids):
+    """Scopes whose event logs are captured: broomva, and the client only when it is actually
+    registered (never on the variable alone). An extra scope's log would need its own repo
+    template and payload scrub, and no fixture uses one."""
+    others = check_scope_mapping(scope_ids)
+    return ["broomva"] + [s for s in others if s == CLIENT_SCOPE]
+
+
 class Anon:
     def __init__(self) -> None:
         self.sids, self.paths, self.names = {}, {}, {}
@@ -324,12 +332,7 @@ def capture(out: Path) -> None:
         else:
             repo_tpl[common_dir] = "{HOME}/broomva/.git"
     branches = {}
-    check_scope_mapping(a.scopes.values())
-    # Only broomva's and the client's event logs are captured, as before: an extra scope's log
-    # would need its own repo template and payload scrub, and no fixture uses one.
-    for scope in ("broomva", CLIENT_SCOPE):
-        if not scope:
-            continue
+    for scope in event_log_scopes(a.scopes.values()):
         log = ctx.state_root() / scope / "events.jsonl"
         if not log.is_file():
             continue
