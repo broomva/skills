@@ -183,8 +183,8 @@ def parse_ts(ts: str) -> float:
 #     broomva:
 #       - ~/broomva         # a repo root, or its .git
 #       - ~/broomva/skills
-#     sri:
-#       - ~/broomva/work/stimulus/sri
+#     acme:
+#       - ~/broomva/work/acme
 
 def _strip_comment(line: str) -> str:
     out, quote = [], None

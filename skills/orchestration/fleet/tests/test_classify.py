@@ -42,7 +42,7 @@ def bg(**kw):
 
 
 def oos(**kw):
-    kw.setdefault("scope", "sri")
+    kw.setdefault("scope", "acme")
     return S(**kw)
 
 
@@ -329,8 +329,8 @@ def test_the_count_check_reports_records_with_no_process_and_unmanaged_sessions(
              "last_status": "idle", "scope": "broomva", "placement": "cwd"},
             {"agent_id": "p3", "session_id": None, "title": "no id", "last_status": "idle", "scope": "broomva",
              "placement": "cwd"},
-            {"agent_id": "p4", "session_id": "f" * 8 + "-0000-4000-8000-000000000004", "title": "sri",
-             "last_status": "idle", "scope": "sri", "placement": "cwd"}]
+            {"agent_id": "p4", "session_id": "f" * 8 + "-0000-4000-8000-000000000004", "title": "acme",
+             "last_status": "idle", "scope": "acme", "placement": "cwd"}]
     out = classify.count_check(_snap([live, managed], paseo_open=recs))
     assert [r["agent_id"] for r in out["records_without_process"]] == ["p2", "p3"]
     assert [u["session_id"] for u in out["unmanaged"]] == [live["session_id"]]

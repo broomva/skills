@@ -517,7 +517,7 @@ def test_a_t3_wait_reaches_the_ledger_at_once_having_lasted_its_own_threshold(ri
     c.close()
     rig.world.write_config(ask_raise_after_min=50)
     # An inherited GIT_DIR (here, the other scope's repo) must not place every thread in that repo.
-    extra = {"GIT_DIR": os.path.realpath(str(rig.world.home / "client" / "sri" / ".git"))} if inherited_git_dir else {}
+    extra = {"GIT_DIR": os.path.realpath(str(rig.world.home / "client" / "acme" / ".git"))} if inherited_git_dir else {}
     r = rig.tick(FLEET_T3_STATE=str(db), **extra)
     asks = rig.asks()
     assert r.returncode == 0 and "4 waiting" in rig.log(), rig.log()

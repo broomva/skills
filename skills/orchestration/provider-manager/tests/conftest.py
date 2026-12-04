@@ -4,7 +4,8 @@
 - PATH starts with a guard dir whose `security`, `claude`, `node`, `codex`, `osascript` and `pgrep`
   refuse (exit 99) and whose `ps` shows nothing, unless the test builds a `world`, whose fakes replace
   them. No test can reach the real Arc or the real Codex CLI.
-- HOME and every module path constant point into tmp, ~/.codex/auth.json included.
+- HOME and every module path constant point into tmp, ~/.codex/auth.json included; the scratch
+  provider-manager.json holds a synthetic Codex roster (world.SYNTH_PM_CONFIG).
 - urllib is blocked unless a `world` routes it to the Anthropic stub.
 
 PM_IMPL_DIR=<dir> runs the suite against another copy of the scripts, for example origin/main's.
@@ -30,7 +31,7 @@ sys.path.insert(0, str(IMPL_DIR))
 
 import fake_net  # noqa: E402
 import provider_manager as pm  # noqa: E402
-from world import World, default_paths  # noqa: E402
+from world import SYNTH_PM_CONFIG, World, default_paths, write_pm_config  # noqa: E402
 
 
 def pytest_configure(config):
@@ -76,6 +77,9 @@ def hermetic(tmp_path, monkeypatch):
     for mod in (pm, sys.modules.get("pm_store")):
         if mod is not None and hasattr(mod, "CODEX_AUTH_PATH"):
             monkeypatch.setattr(mod, "CODEX_AUTH_PATH", codex_auth)
+    # The tool ships no Codex roster, login account or Arc space: tests read synthetic ones from the
+    # scratch HOME's provider-manager.json, as the tool reads the owner's.
+    write_pm_config(default_paths(home)["CONFIG_PATH"], **SYNTH_PM_CONFIG)
     yield
 
 

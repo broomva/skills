@@ -279,8 +279,8 @@ def test_a_real_address_after_an_escaped_newline_keeps_the_escape():
     """The other direction, and the sharper one: eating the `n` leaves `\\REDACTED`,
     which is not a legal JSON escape — the line stops parsing and replay scores the
     trial ERROR on a fixture the scrubber "cleaned"."""
-    out, _ = S.scrub_text(r'{"r": "authors:\ndevteam@acme.co"}')
-    assert "devteam@acme.co" not in out
+    out, _ = S.scrub_text(r'{"r": "authors:\nops@acme.co"}')
+    assert "ops@acme.co" not in out
     assert r"\nREDACTED@REDACTED.invalid" in out
     assert json.loads(out)["r"] == "authors:\nREDACTED@REDACTED.invalid"
 

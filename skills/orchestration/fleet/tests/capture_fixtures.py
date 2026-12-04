@@ -13,7 +13,7 @@ repo is public, so everything is anonymized before it is written:
   text verbatim;
 - replaced: session ids (fixed fake UUIDs), names, titles, job details and
   questions, prompts, run outputs, label values, and paths. A path is replaced
-  by a template ({HOME}/broomva, {HOME}/client/sri, {HOME}/wt/<scope>-<n>,
+  by a template ({HOME}/broomva, {HOME}/client/acme, {HOME}/wt/<scope>-<n>,
   {HOME}/gone/<n>, {HOME}/other/<n>) chosen by the scope the path was in at
   capture time; tests/conftest.py builds matching repos in a scratch HOME;
 - never copied: a Paseo record's persistence.metadata (the MCP bearer lives
@@ -45,6 +45,50 @@ from fleetlib import parsers, sources  # noqa: E402
 FAKE_BEARER = "Bearer FIXTURE-FAKE-BEARER-NOT-A-SECRET"
 HOME = str(Path.home())
 LIMIT_CANON = "You've hit your session limit · resets 10am (America/Bogota)"
+
+
+#: The client scope's real id is local knowledge, never code: FLEET_CAPTURE_CLIENT_SCOPE names
+#: it on the capturing machine, and every fixture shows it only as the public alias "acme".
+CLIENT_SCOPE = os.environ.get("FLEET_CAPTURE_CLIENT_SCOPE", "")
+CLIENT_ALIAS = "acme"
+
+
+_OPAQUE = {}
+
+
+def public_scope(scope):
+    """broomva stays broomva, the client scope becomes "acme", any other scope an opaque
+    "scope-<n>": no registered scope id reaches a fixture."""
+    if not scope or scope == "broomva":
+        return scope
+    if scope == CLIENT_SCOPE:
+        return CLIENT_ALIAS
+    return _OPAQUE.setdefault(scope, "scope-%d" % (len(_OPAQUE) + 1))
+
+
+class ScopeMappingError(SystemExit):
+    pass
+
+
+def check_scope_mapping(scope_ids):
+    """Refuse to capture when scopes besides broomva are registered and the client one is not
+    named: the fixtures expect the client tree at {HOME}/client/acme, and silently dropping its
+    event log (or guessing which scope it is) would ship a wrong or leaking fixture."""
+    others = sorted({s for s in scope_ids if s and s != "broomva"})
+    if others and CLIENT_SCOPE not in others:
+        raise ScopeMappingError(
+            "capture: %d registered scope(s) besides broomva, and FLEET_CAPTURE_CLIENT_SCOPE is %s; "
+            "set it to the client scope's id so it is written as %r"
+            % (len(others), "unset" if not CLIENT_SCOPE else "not one of them", CLIENT_ALIAS))
+    return others
+
+
+def event_log_scopes(scope_ids):
+    """Scopes whose event logs are captured: broomva, and the client only when it is actually
+    registered (never on the variable alone). An extra scope's log would need its own repo
+    template and payload scrub, and no fixture uses one."""
+    others = check_scope_mapping(scope_ids)
+    return ["broomva"] + [s for s in others if s == CLIENT_SCOPE]
 
 
 class Anon:
@@ -84,10 +128,11 @@ class Anon:
                 out = "{HOME}/broomva" + ("" if real == w.toplevel else "/sub")
             elif scope == "broomva" and main:
                 out = "{HOME}/broomva/skills"
-            elif scope == "sri" and main:
-                out = "{HOME}/client/sri"
+            elif scope and scope == CLIENT_SCOPE and main:
+                out = "{HOME}/client/acme"
             elif scope:
-                out = "{HOME}/wt/%s-%d" % (scope, self.n("wt-" + scope))
+                alias = public_scope(scope)
+                out = "{HOME}/wt/%s-%d" % (alias, self.n("wt-" + alias))
             else:
                 out = "{HOME}/other/%d" % self.n("other")
         self.paths[real] = out
@@ -114,6 +159,7 @@ def free(text: str, label: str, a: Anon) -> str:
 
 def capture(out: Path) -> None:
     a = Anon()
+    check_scope_mapping(a.scopes.values())   # before anything is written
     now = time.time()
     version = subprocess.run(["claude", "--version"], capture_output=True, text=True, check=True).stdout.strip()
     listing = json.loads(subprocess.run(["claude", "agents", "--json", "--all"], capture_output=True, text=True,
@@ -279,14 +325,14 @@ def capture(out: Path) -> None:
     repo_tpl = {}
     for common_dir, scope in a.scopes.items():
         top = os.path.dirname(common_dir)
-        if scope == "sri":
-            repo_tpl[common_dir] = "{HOME}/client/sri/.git"
+        if scope and scope == CLIENT_SCOPE:
+            repo_tpl[common_dir] = "{HOME}/client/acme/.git"
         elif top == os.path.realpath(os.path.join(HOME, "broomva", "skills")):
             repo_tpl[common_dir] = "{HOME}/broomva/skills/.git"
         else:
             repo_tpl[common_dir] = "{HOME}/broomva/.git"
     branches = {}
-    for scope in ("broomva", "sri"):
+    for scope in event_log_scopes(a.scopes.values()):
         log = ctx.state_root() / scope / "events.jsonl"
         if not log.is_file():
             continue
@@ -307,7 +353,7 @@ def capture(out: Path) -> None:
                 ev["paseo_agent_id"] = "agent-x"
             ev.get("payload", {}).pop("arc_line", None)
             out_lines.append(json.dumps(ev, sort_keys=True, separators=(",", ":")))
-        files["ctx/%s/events.jsonl" % scope] = "\n".join(out_lines) + "\n"
+        files["ctx/%s/events.jsonl" % public_scope(scope)] = "\n".join(out_lines) + "\n"
 
     meta = {"captured_at": now, "claude_version": parsers.cc_version(version),
             "note": "anonymized by tests/capture_fixtures.py; see its docstring"}

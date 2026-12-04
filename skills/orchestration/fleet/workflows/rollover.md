@@ -41,7 +41,7 @@ creation of the last main-thread turn, in thousands):
    seeded with the overlay, the base, `state.yaml` and memory, and nothing
    else, plus the cutover steps: its own heartbeat under the same name, one
    verified tick, `loop.rollover.completed`, check its own parent label,
-   archive the predecessor, `loops-live.ts`, tell the SRI coordinator.
+   archive the predecessor, `loops-live.ts`, tell the ACME coordinator.
 3. At once, `update_agent` the successor's `paseo.parent-agent-id` to `""`
    and re-read its registry file. Otherwise archiving the predecessor
    cascades and kills the successor.

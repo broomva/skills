@@ -80,7 +80,7 @@ export const realWorldProofs = [
     detail: "AI procurement agent — thousands of vendor requests",
   },
   {
-    label: "Stimulus",
+    label: "Enterprise work",
     detail: "Enterprise AI solutions at scale",
   },
   {

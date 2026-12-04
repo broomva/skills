@@ -5,7 +5,7 @@ fixture's path templates expect (tests/capture_fixtures.py):
 
     {HOME}/broomva            scope broomva (with a nested repo, skills)
     {HOME}/broomva/skills     scope broomva
-    {HOME}/client/sri         scope sri
+    {HOME}/client/acme         scope acme
     {HOME}/wt/<scope>-<n>     git worktrees of the scope's main repo
     {HOME}/other/<n>          repos in no scope
     {HOME}/gone/<n>           never created (worktrees removed after merge)
@@ -79,7 +79,7 @@ class World:
         cfg = {"v": 1, "scopes": {
             "broomva": {"dispatch_enabled": 1, "dry_run": 1, "mode": "report",
                         "state_dir": str(self.state["broomva"])},
-            "sri": {"dispatch_enabled": 1, "dry_run": 1, "mode": "report", "state_dir": str(self.state["sri"])},
+            "acme": {"dispatch_enabled": 1, "dry_run": 1, "mode": "report", "state_dir": str(self.state["acme"])},
         }}
         for key, value in overrides.items():
             cfg["scopes"]["broomva"][key] = value
@@ -104,15 +104,15 @@ def build_world(root: Path, home: Optional[Path] = None) -> World:
         return _fork_world(root, home)
     home = root / "home"
     home.mkdir()
-    broomva, skills, sri = home / "broomva", home / "broomva" / "skills", home / "client" / "sri"
-    for r in (broomva, skills, sri):
+    broomva, skills, acme = home / "broomva", home / "broomva" / "skills", home / "client" / "acme"
+    for r in (broomva, skills, acme):
         _repo(r)
     (broomva / ".gitignore").write_text("skills/\nsub/\n")
     (broomva / "sub").mkdir()
     tpl = _templates(FIXTURE)
     for sub in sorted(tpl.get("wt", ())):
         name = sub.lstrip("/")
-        main = sri if name.startswith("sri-") else broomva
+        main = acme if name.startswith("acme-") else broomva
         (home / "wt").mkdir(exist_ok=True)
         _git("worktree", "add", "-q", "--detach", str(home / "wt" / name), cwd=main)
     for sub in sorted(tpl.get("other", ())):
@@ -120,7 +120,7 @@ def build_world(root: Path, home: Optional[Path] = None) -> World:
     cfg = home / ".config" / "ctx"
     cfg.mkdir(parents=True)
     (cfg / "scopes.yaml").write_text("version: 1\nscopes:\n  broomva:\n    - ~/broomva\n    - ~/broomva/skills\n"
-                                     "  sri:\n    - ~/client/sri\n")
+                                     "  acme:\n    - ~/client/acme\n")
     real_home = os.path.realpath(str(home))
     fixture = root / "fixture"
     for p in FIXTURE.rglob("*"):
@@ -131,7 +131,7 @@ def build_world(root: Path, home: Optional[Path] = None) -> World:
     # The world runs the pinned Claude Code: the scenario capture's listing and
     # job files read the same on it (test_parsers checks the pinned capture).
     shutil.copy(PINNED_FIXTURE / "claude" / "version.txt", fixture / "claude" / "version.txt")
-    for scope in ("broomva", "sri"):
+    for scope in ("broomva", "acme"):
         src = fixture / "ctx" / scope / "events.jsonl"
         if src.is_file():
             store = home / ".local" / "state" / "ctx" / scope
@@ -140,12 +140,12 @@ def build_world(root: Path, home: Optional[Path] = None) -> World:
     remotes = {
         os.path.realpath(str(broomva / ".git")): "https://github.com/broomva/workspace.git",
         os.path.realpath(str(skills / ".git")): "git@github.com:broomva/skills.git",
-        os.path.realpath(str(sri / ".git")): "https://example.invalid/client/sri.git",
+        os.path.realpath(str(acme / ".git")): "https://example.invalid/client/acme.git",
     }
     (fixture / "git").mkdir(exist_ok=True)
     (fixture / "git" / "remotes.json").write_text(json.dumps(remotes))
     w = World(home=home, fixture=fixture, config=cfg / "fleet.json")
-    w.state = {s: home / ".local" / "state" / "fleet-reconcile" / s for s in ("broomva", "sri")}
+    w.state = {s: home / ".local" / "state" / "fleet-reconcile" / s for s in ("broomva", "acme")}
     w.write_config()
     return w
 
@@ -155,7 +155,7 @@ def _fork_world(root: Path, home: Path) -> World:
     fixture = root / "fixture"
     shutil.copytree(str(base / "fixture"), str(fixture))
     w = World(home=home, fixture=fixture, config=root / "fleet.json")
-    w.state = {s: root / "state" / s for s in ("broomva", "sri")}
+    w.state = {s: root / "state" / s for s in ("broomva", "acme")}
     w.write_config()
     return w
 

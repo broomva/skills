@@ -45,7 +45,7 @@ Exclusions, applied at the source, before anything is indexed:
     (PCE OQ6; spec workspace#840 §6.4);
   - fork PRs (a public repo takes PR titles from anyone);
   - anything outside the scope: only the scope's repos, their memory dirs and
-    their PRs are read, so sri (Stimulus) builds its own cache from its own repo.
+    their PRs are read, so a client scope builds its own cache from its own repo.
 
 The ranker is an interface (`Ranker`): `fit(items)` then `postings()`, a map
 from key to scored items. BM25 is the v1 ranker and the default. An ontology

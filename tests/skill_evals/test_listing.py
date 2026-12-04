@@ -128,7 +128,7 @@ def _write_transcript(path: Path, names, content, extra_lines=()):
 
 
 def test_listing_is_found_at_any_nesting_depth(tmp_path):
-    f = tmp_path / "0dbdfde7-7b47-47e0-82b5-0dbdfde70000.jsonl"
+    f = tmp_path / "22222222-3333-4444-8555-666666666666.jsonl"
     _write_transcript(f, ["alpha"], "- alpha: described.\n")
     found = L.listings_in(f)
     assert len(found) == 1
@@ -139,7 +139,7 @@ def test_listing_is_found_at_any_nesting_depth(tmp_path):
 def test_only_real_session_transcripts_are_read(tmp_path):
     """Workflow subagent artifacts sit in the same tree and carry the same records.
     Reuses usage.is_session_transcript rather than re-implementing the predicate."""
-    real = tmp_path / "0dbdfde7-7b47-47e0-82b5-0dbdfde70000.jsonl"
+    real = tmp_path / "22222222-3333-4444-8555-666666666666.jsonl"
     fake = tmp_path / "agent-a05c676ceffa8bbe3.jsonl"
     journal = tmp_path / "journal.jsonl"
     for p in (real, fake, journal):
@@ -596,7 +596,7 @@ def test_proposal_runs_against_the_real_scan(tmp_path):
         {"type": "assistant", "message": {"id": "m0", "usage": {"input_tokens": 1, "output_tokens": 1},
          "content": [{"type": "tool_use", "id": "t0", "name": "Skill", "input": {"skill": "used"}}]}},
     ]
-    (tr / "2772651f-25f3-4aee-8b5d-b44a9cd2dbfb.jsonl").write_text(
+    (tr / "11111111-2222-4333-8444-555555555555.jsonl").write_text(
         "".join(_json.dumps(r) + "\n" for r in rows))
     lst = L.Listing(names=("used", "unused"), content="- used: described.\n- unused\n",
                     source="t.jsonl", is_initial=True)

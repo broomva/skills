@@ -75,7 +75,7 @@ class TestDefaultAndEnv:
 
 class TestConfigBlock:
     def test_block_relocates_to_docs_research(self, tmp_path):
-        # The SRI opt-in shape: entities + catalog under docs/research.
+        # The ACME opt-in shape: entities + catalog under docs/research.
         repo = tmp_path / "repo"
         _write_policy(repo,
                       "knowledge:\n"

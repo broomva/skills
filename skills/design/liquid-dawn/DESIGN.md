@@ -186,7 +186,7 @@ ASCII shader runs on the film itself:
   spreads like water and half the frame is type at d = .5. `cellDissolve(d, th)` softens each cell's turn.
 - `filmType(cx, frame, {d, thresholds, paper, ink, lens, back})` draws the glyphs in the frame's own colours pulled
   toward ink. Give it a CSS-blurred `back` canvas and the photograph frosts into paper before the type sharpens.
-- **The film keeps its own grade in both modes** (as the SRI landing does): a dawn-graded film under Dusk paper
+- **The film keeps its own grade in both modes** (as a client landing does): a dawn-graded film under Dusk paper
   fails. Either generate a dusk-graded film for Dusk, or hold the cinema section in Dawn.
 
 ### 6.7 Paper: photographs in print (owner references, 2026-10-28)

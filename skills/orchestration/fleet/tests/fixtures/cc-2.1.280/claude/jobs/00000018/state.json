@@ -4,7 +4,7 @@
  "tempo": "idle",
  "sessionId": "00000018-f1ee-4000-8000-000000000018",
  "resumeSessionId": "00000018-f1ee-4000-8000-000000000018",
- "cwd": "{HOME}/client/sri",
+ "cwd": "{HOME}/client/acme",
  "createdAt": "2026-09-08T15:05:06.691Z",
  "updatedAt": "2026-09-08T17:16:42.798Z",
  "cliVersion": "2.1.258",

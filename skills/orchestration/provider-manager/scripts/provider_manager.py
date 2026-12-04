@@ -165,6 +165,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "verifiedClaudeVersions": [],  # versions measured since (added to MEASURED_CLAUDE_VERSIONS)
     "staleNumbersMinutes": 30.0,  # older usage numbers: only StopFailure reports (probe-confirmed) can fail over
     "codexAccounts": {},          # per Codex account email: {"arcSpace": "<Arc space for its re-login>"}
+    "codexRoster": [],            # Codex accounts to manage: [{"id", "email", "organizationName", "authMethod"}]
+    "codexDefaultLoginEmail": None,  # the account `login-headless --provider codex` logs in without --email
+    "codexArcSpace": None,        # the Arc space for a Codex re-login when codexAccounts names none
 }
 
 
@@ -1277,7 +1280,7 @@ def readout_numbers(active: Dict[str, Any], cfg: Dict[str, Any], now: float) -> 
     """BRO-3405: the usage endpoint can refuse the active account for hours. Every Claude Code session
     on it calls the same endpoint with the same account (2.1.306 does, on several paths), so the
     per-account budget is spent before our one call per Retry-After window lands; measured
-    2026-10-23: team@ got 429 + Retry-After 3600 at 00:48, 01:52, 02:53, 03:54, 04:57 and 05:57Z.
+    2026-10-23: user3@ got 429 + Retry-After 3600 at 00:48, 01:52, 02:53, 03:54, 04:57 and 05:57Z.
     The probe's real response carries the same two windows (see _probe_readout), so when the active
     account's numbers are half staleNumbersMinutes old, one probe (run under the balancer lock, so one
     per interval machine-wide) refreshes them. Marked numbersSource=probe; never for a standby, never
@@ -1596,10 +1599,13 @@ def login_headless(email: Optional[str] = None, browser: str = "arc", profile: O
 def login_codex_headless(email: Optional[str] = None, space: Optional[str] = None,
                          repair_home: Optional[str] = None) -> Dict[str, Any]:
     """Log a Codex account in from an Arc browser session, with the account chooser forced
-    (`prompt=login`), in the account's Arc space (`codexAccounts.<email>.arcSpace`, else "Stimulus"),
+    (`prompt=login`), in the account's Arc space (`codexAccounts.<email>.arcSpace`, else `codexArcSpace`),
     and publish a new home generation. Existing sessions retain their home. A login of the selected
-    account selects its new generation; a standby login leaves selection alone."""
-    target_email = (email or "devcarlosdavidescobar@gmail.com").strip().lower()
+    account selects its new generation; a standby login leaves selection alone. Without `email` it
+    logs in `codexDefaultLoginEmail` from provider-manager.json."""
+    target_email = (email or load_config().get("codexDefaultLoginEmail") or "").strip().lower()
+    if not target_email:
+        raise StoreError(f"No Codex account to log in: pass --email or set codexDefaultLoginEmail in {CONFIG_PATH}")
     space = space or codex_arc_space(target_email)
     with pm_state.trace(), pm_state.balancer_lock(BALANCER_LOCK_PATH, blocking=True, timeout=60.0,
                                                   holder="codex-login") as held:
@@ -1660,13 +1666,16 @@ def _codex_account_id(ctx: Dict[str, Any], email: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, email))
 
 
-def _login_codex_copy(acc_id: str, email: str, space: str, *, publish: bool = True) -> Tuple[Dict[str, Any], str]:
+def _login_codex_copy(acc_id: str, email: str, space: Optional[str], *, publish: bool = True) -> Tuple[Dict[str, Any], str]:
     """Log `email` in through Arc inside an empty scratch CODEX_HOME and save the new tokens as its
     copy. `codex login` revokes whatever account its home holds; here that home is empty, so no seat
     and no saved copy is revoked, and ~/.codex/auth.json is never read or written. The scratch home
     (it held tokens) is removed whatever happens. Returns (tokens, message)."""
     import pm_codex_login
 
+    if not space:
+        raise StoreError(f"No Arc space for the Codex login of {email}: pass --space, or set codexArcSpace or "
+                         f"codexAccounts.<email>.arcSpace in {CONFIG_PATH}")
     update_state(lambda s: s.setdefault("codexLoginAttempts", {}).__setitem__(email, time.time()))
     home = Path(tempfile.mkdtemp(prefix="pm-codex-login-"))
     try:
@@ -1699,28 +1708,21 @@ def _login_codex_copy(acc_id: str, email: str, space: str, *, publish: bool = Tr
 
 # -- OpenAI Codex provider implementation ---------------------------------------------------------
 
-DEFAULT_CODEX_ROSTER = [
-    {
-        "id": "d24aa235-8a59-5d76-852d-c66136a9c2fc",
-        "email": "devcarlosdavidescobar@gmail.com",
-        "organizationName": "Stimulus (devteam)",
-        "authMethod": "chatgpt",
-    },
-    {
-        "id": "dc906358-ff8c-5ad9-8e71-86e423b49425",
-        "email": "carlosdavidescobar@gmail.com",
-        "organizationName": "Stimulus (carlos)",
-        "authMethod": "chatgpt",
-    },
-    # A ChatGPT Pro seat in its own workspace (BRO-3222). The id is uuid5(NAMESPACE_DNS, email),
-    # the key the active-seat fallback in codex_roster gave it, so its saved copy keeps its name.
-    {
-        "id": "85d13ea4-eb2b-58e3-acf9-e31e60aeb26e",
-        "email": "carlosdavidescobar@gmail.com",
-        "organizationName": "Stimulus (team, Pro)",
-        "authMethod": "chatgpt",
-    },
-]
+def configured_codex_roster() -> List[Dict[str, Any]]:
+    """The Codex accounts named by `codexRoster` in provider-manager.json, each with an id (uuid5 of
+    the email when the entry gives none, as codex_roster names an unknown active seat) and an
+    authMethod. Malformed entries are skipped. No default roster ships with the tool."""
+    import uuid
+    out = []
+    for entry in load_config().get("codexRoster") or []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("email"), str) or not entry["email"].strip():
+            continue
+        acc = dict(entry)
+        acc["email"] = acc["email"].strip()
+        acc.setdefault("id", str(uuid.uuid5(uuid.NAMESPACE_DNS, acc["email"].lower())))
+        acc.setdefault("authMethod", "chatgpt")
+        out.append(acc)
+    return out
 
 
 def codex_roster() -> List[Dict[str, Any]]:
@@ -1728,7 +1730,7 @@ def codex_roster() -> List[Dict[str, Any]]:
     roster_accounts = list(orca.get("settings", {}).get("codexManagedAccounts", []) or [])
     known_emails = {a.get("email", "").lower() for a in roster_accounts if a.get("email")}
 
-    for default_acc in DEFAULT_CODEX_ROSTER:
+    for default_acc in configured_codex_roster():
         if default_acc["email"].lower() not in known_emails:
             roster_accounts.append(dict(default_acc))
             known_emails.add(default_acc["email"].lower())
@@ -1940,14 +1942,15 @@ def _codex_dead_status(code: str) -> str:
     return "revoked" if any(w in code for w in ("revoked", "reused", "invalidated")) else "needs_login"
 
 
-def codex_arc_space(email: str) -> str:
+def codex_arc_space(email: str) -> Optional[str]:
     """The Arc space whose OpenAI web session re-logs this account in: `codexAccounts.<email>.arcSpace`
-    in provider-manager.json, else "Stimulus"."""
-    accounts = load_config().get("codexAccounts") or {}
+    in provider-manager.json, else `codexArcSpace`, else None (a login then refuses with a message)."""
+    cfg = load_config()
+    accounts = cfg.get("codexAccounts") or {}
     for key, conf in accounts.items() if isinstance(accounts, dict) else []:
         if str(key).lower() == (email or "").lower() and isinstance(conf, dict) and conf.get("arcSpace"):
             return str(conf["arcSpace"])
-    return "Stimulus"
+    return str(cfg["codexArcSpace"]) if cfg.get("codexArcSpace") else None
 
 
 def snapshot_codex_auth(ctx: Dict[str, Any]) -> Optional[str]:
@@ -2416,7 +2419,15 @@ def _evaluate_codex_locked(threshold: Optional[float], dry_run: bool) -> Dict[st
             return dict(base, action="hold", code="no_candidate",
                         reason=f"{switch_reason}, but no standby is a candidate: " +
                                "; ".join("%s: %s" % (e, r) for e, r in standbys.items()))
-        best = relogin[0]
+        # A browser re-login needs an Arc space for that account; one without it would pass the dry
+        # run and then fail in the real login, so it is not a candidate.
+        placeable = [s for s in relogin if codex_arc_space(s.get("email"))]
+        if not placeable:
+            return dict(base, action="hold", code="relogin_space_unset",
+                        reason=f"{switch_reason}; {relogin[0].get('email')} needs a re-login but no Arc "
+                               "space is configured for it: set codexAccounts.<email>.arcSpace or "
+                               "codexArcSpace in provider-manager.json")
+        best = placeable[0]
         last_try = float((state.get("codexLoginAttempts") or {}).get(best.get("email"), 0) or 0)
         retry_gap = cfg.get("cooldownMinutes", 30.0) * 60.0
         if now - last_try < retry_gap:
@@ -2429,7 +2440,8 @@ def _evaluate_codex_locked(threshold: Optional[float], dry_run: bool) -> Dict[st
         if not usable:
             return dict(base, action="hold", code="relogin_unavailable",
                         reason=f"{switch_reason}; {best.get('email')} needs a re-login and Arc is unusable: {detail}")
-        switch_reason += f" (standby {best.get('email')} will re-auth via Arc space '{codex_arc_space(best.get('email'))}')"
+        standby_space = codex_arc_space(best.get('email'))
+        switch_reason += f" (standby {best.get('email')} will re-auth via Arc space '{standby_space}')"
 
     if dry_run or not cfg.get("autoBalance", True):
         return dict(base, action="would_switch", code="would_switch", previous=active_email, target=best["email"],

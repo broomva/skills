@@ -73,7 +73,7 @@
  },
  {
   "id": "00000009",
-  "cwd": "{HOME}/client/sri",
+  "cwd": "{HOME}/client/acme",
   "kind": "background",
   "startedAt": 1788879904915,
   "sessionId": "00000009-f1ee-4000-8000-000000000009",
@@ -325,7 +325,7 @@
  },
  {
   "pid": 10036,
-  "cwd": "{HOME}/wt/sri-1",
+  "cwd": "{HOME}/wt/acme-1",
   "kind": "interactive",
   "startedAt": 1791487859050,
   "sessionId": "00000037-f1ee-4000-8000-000000000037",
@@ -370,7 +370,7 @@
  },
  {
   "pid": 10041,
-  "cwd": "{HOME}/wt/sri-2",
+  "cwd": "{HOME}/wt/acme-2",
   "kind": "interactive",
   "startedAt": 1791506359311,
   "sessionId": "00000042-f1ee-4000-8000-000000000042",
@@ -406,7 +406,7 @@
  },
  {
   "pid": 10045,
-  "cwd": "{HOME}/wt/sri-3",
+  "cwd": "{HOME}/wt/acme-3",
   "kind": "interactive",
   "startedAt": 1791523060866,
   "sessionId": "00000046-f1ee-4000-8000-000000000046",
@@ -415,7 +415,7 @@
  },
  {
   "pid": 10046,
-  "cwd": "{HOME}/wt/sri-4",
+  "cwd": "{HOME}/wt/acme-4",
   "kind": "interactive",
   "startedAt": 1791523069486,
   "sessionId": "00000047-f1ee-4000-8000-000000000047",

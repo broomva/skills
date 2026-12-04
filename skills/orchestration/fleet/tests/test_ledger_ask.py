@@ -17,7 +17,7 @@ from fleetlib import ledger_ask
 @pytest.fixture
 def sec(tmp_path, monkeypatch):
     monkeypatch.setenv(ledger_ask.LOCK_ROOT_ENV, str(tmp_path / "locks"))
-    return {"scope": "sri", "state_dir": str(tmp_path / "state")}
+    return {"scope": "acme", "state_dir": str(tmp_path / "state")}
 
 
 def _open(key, cls="observe", q=None, of="b1", tick=7, ask_id="a1"):
@@ -56,7 +56,7 @@ def test_each_open_ask_is_one_entry_kept_from_tick_to_tick_and_a_prompt_blocks(s
 def test_an_open_question_is_refreshed_and_one_no_longer_open_withdrawn_but_an_answer_is_never_touched(sec):
     both = {**_open("k1"), **_open("k2", ask_id="a2")}
     ledger_ask.sync(sec, both, _all(both))
-    u1, u2 = ledger_ask.uid("sri", "k1", "b1"), ledger_ask.uid("sri", "k2", "b1")
+    u1, u2 = ledger_ask.uid("acme", "k1", "b1"), ledger_ask.uid("acme", "k2", "b1")
     answer_as_maestro(sec, u2, option="ack", note="seen")
     # Still open, reworded: refreshed. k2 is no longer open, but it was answered: untouched.
     assert ledger_ask.sync(sec, _open("k1", q="Reworded?"), _all(_open("k1"))) == (0, 0)
@@ -79,7 +79,7 @@ def test_an_occurrence_left_open_by_a_skipped_step_is_withdrawn_when_its_conditi
 
 def test_a_condition_that_ends_and_comes_back_is_a_new_entry_beside_the_old_answer(sec):
     ledger_ask.sync(sec, _open("k1", of="b1"), _all(_open("k1", of="b1")))
-    answer_as_maestro(sec, ledger_ask.uid("sri", "k1", "b1"), option="ack")
+    answer_as_maestro(sec, ledger_ask.uid("acme", "k1", "b1"), option="ack")
     again = _open("k1", of="b9", tick=12)
     ledger_ask.sync(sec, again, _all(again))
     entries = ledger_ask.read(ledger_ask.path(sec))["asks"]
@@ -91,7 +91,7 @@ def test_answers_come_back_with_their_batch_and_ask_and_alerts_are_not_asks(sec)
     ledger_ask.sync(sec, one, _all(one))
     ledger_ask.alert(sec, "tick-observe", "tick 9 failed at observe")
     assert ledger_ask.answers(sec) == []
-    answer_as_maestro(sec, ledger_ask.uid("sri", "k1", "b1"), option="ack", note="on it")
+    answer_as_maestro(sec, ledger_ask.uid("acme", "k1", "b1"), option="ack", note="on it")
     alert = next(e for e in ledger_ask.read(ledger_ask.path(sec))["asks"] if e["class"] == "alert")
     answer_as_maestro(sec, alert["uid"], option="ack")
     (got,) = ledger_ask.answers(sec)
@@ -114,8 +114,8 @@ def test_a_line_outside_the_subset_fails_loudly_and_nothing_is_written_over_it(s
     p = ledger_ask.path(sec)
     p.parent.mkdir(parents=True)
     # A hand edit in plain YAML (an unquoted string) and a block scalar: each fails the read, and the file stays.
-    for text in ("arc: fleet-sri\nasks:\n  - id: x\n    headline: Plain words, unquoted\n",
-                 "arc: fleet-sri\nasks:\n  - id: x\n    note: |\n      block scalar\n"):
+    for text in ("arc: fleet-acme\nasks:\n  - id: x\n    headline: Plain words, unquoted\n",
+                 "arc: fleet-acme\nasks:\n  - id: x\n    note: |\n      block scalar\n"):
         p.write_text(text)
         with pytest.raises(ledger_ask.LedgerError):
             ledger_ask.sync(sec, _open("k1"), _all(_open("k1")))
@@ -180,13 +180,13 @@ def test_an_answer_holding_a_raw_line_separator_reads_back(sec):
 def test_a_lock_taken_over_before_the_write_writes_nothing(sec):
     p = ledger_ask.path(sec)
     p.parent.mkdir(parents=True)
-    p.write_text("arc: \"fleet-sri\"\nasks:\n")
+    p.write_text("arc: \"fleet-acme\"\nasks:\n")
     with ledger_ask.locked(p) as still_ours:
         held = Path(os.environ[ledger_ask.LOCK_ROOT_ENV]) / ("%s.d" % ledger_ask.lock_key(p))
         (held / "token").write_text("another writer\n")
         with pytest.raises(ledger_ask.LedgerError):
-            ledger_ask._write(p, {"asks": [{"id": "x"}]}, "sri", still_ours)
-    assert p.read_text() == "arc: \"fleet-sri\"\nasks:\n" and held.exists()  # and theirs is left alone
+            ledger_ask._write(p, {"asks": [{"id": "x"}]}, "acme", still_ours)
+    assert p.read_text() == "arc: \"fleet-acme\"\nasks:\n" and held.exists()  # and theirs is left alone
 
 
 def _stale_lock(sec, pid_line):

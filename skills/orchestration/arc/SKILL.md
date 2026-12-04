@@ -46,7 +46,7 @@ destructive operations before this prose is ever read. The fleet protocol is
 defined by bstack's Snapshot (P15) and Fanout (P5), given a mechanism by
 `bstack fleet` in 0.40.0, and written out as `/autonomous` steps 1, 1c and 1d
 in this workspace (BRO-2455) and as §Locate yourself in the fleet of the
-`autonomous-maintainer` skill in Acme/app (STI-2669). Invoking this
+`autonomous-maintainer` skill in a client repo. Invoking this
 skill loads neither of them, so sections 2 and 3 below carry the protocol
 themselves. What remains here is the part nothing else carried.
 

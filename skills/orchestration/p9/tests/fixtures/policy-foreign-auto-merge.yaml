@@ -22,7 +22,7 @@ ci_heal:
     linear_label: ci-heal-escalation
     notify_hook: skills/p9/scripts/p9-escalate-notify.sh
 
-# Another repo's auto_merge block (BRO-2957): the exact key set the SRI repo
+# Another repo's auto_merge block (BRO-2957): the exact key set a client repo
 # carries. The five keys p9 does not know are consumed by that repo's own
 # tooling, not by p9. Values are representative; only the key names matter.
 auto_merge:

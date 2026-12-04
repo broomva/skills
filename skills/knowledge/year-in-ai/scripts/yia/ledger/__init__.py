@@ -52,7 +52,7 @@ HARNESS_INJECTED = (
 #: Matched case-insensitively at the very start of the prompt. These are
 #: anchored because a person also writes "you are right" mid-sentence.
 AUTOMATION_OPENINGS = (
-    "[fleet coordinator", "[coordinator", "[sri coordinator", "respond in one", "follow the heartbeat",
+    "[fleet coordinator", "[coordinator", "respond in one", "follow the heartbeat",
     "previous ai response", "[image: ", "**workflow authoring", "you are the ", "you are an ",
     "you are a ", "you are fleet", "# ", "## ", "authentication successful", "resume. a paseo",
     "run the shell command", "act as the ", "delegated task ",
@@ -60,7 +60,7 @@ AUTOMATION_OPENINGS = (
 
 #: Phrases that mark a prompt as scripted wherever they appear in its first 200 characters.
 AUTOMATION_PHRASES = (
-    "execute it to completion", "run_n=", "from the sri coordinator",
+    "execute it to completion", "run_n=",
 )
 
 _COMMAND = re.compile(

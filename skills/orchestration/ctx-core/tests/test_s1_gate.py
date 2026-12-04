@@ -309,10 +309,10 @@ def test_claims_are_statements_not_instructions(gate):
     assert 'Memory rule gate-rule records: "' in text  # a memory rule is quoted, as data
 
 
-def test_a_sri_session_never_reads_broomvas_cache(gate):
-    r = S.run_s1("pre-edit", S.edit("s34", gate.sri, gate.sri / "scripts" / "gate.py"), gate.params)
+def test_an_acme_session_never_reads_broomvas_cache(gate):
+    r = S.run_s1("pre-edit", S.edit("s34", gate.acme, gate.acme / "scripts" / "gate.py"), gate.params)
     assert r.stdout == ""
-    assert S.decisions(gate, "sri")[-1]["reason"] == "no-cache"
+    assert S.decisions(gate, "acme")[-1]["reason"] == "no-cache"
     assert all(d.get("session") != "s34" for d in S.decisions(gate, "broomva"))
 
 

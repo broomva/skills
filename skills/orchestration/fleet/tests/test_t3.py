@@ -16,7 +16,7 @@ from fleetlib.sources import FixtureSources, SourceError
 NOW = 1790812547.24685  # the scenario capture's captured_at
 BROOMVA_ORCH = "mcp:aaaa1111-0000-4000-8000-000000000001"
 META = "mcp:bbbb2222-0000-4000-8000-000000000002"
-SRI_ORCH = "mcp:cccc3333-0000-4000-8000-000000000003"
+ACME_ORCH = "mcp:cccc3333-0000-4000-8000-000000000003"
 INTERACTIVE = "dddd4444-0000-4000-8000-000000000004"
 
 
@@ -198,7 +198,7 @@ def test_more_open_user_inputs_than_the_cap_fail_the_surface(tmp_path, monkeypat
 
 #: The scenario capture's T3 threads are healthy, so the other tests' ask counts hold. These two
 #: conditions are added per test: the Broomva orchestrator's run waiting 75 min on a user input with two
-#: schedule fires queued behind it, and the SRI orchestrator's last two runs failed.
+#: schedule fires queued behind it, and the ACME orchestrator's last two runs failed.
 def _conditions(world):
     p = world.fixture / "t3" / "state.json"
     st = json.loads(p.read_text())
@@ -206,7 +206,7 @@ def _conditions(world):
                            "status": "pending", "created_at": "2026-09-30T22:40:47.000Z"})
     st["active"][BROOMVA_ORCH] = 1
     st["queued"][BROOMVA_ORCH] = 2
-    st["runs"][SRI_ORCH][0]["status"] = "failed"
+    st["runs"][ACME_ORCH][0]["status"] = "failed"
     p.write_text(json.dumps(st))
 
 
@@ -226,8 +226,8 @@ def test_t3_threads_are_read_and_placed_by_scope(world):
     rep = _rep(world)
     assert rep["surfaces"]["t3"]["ok"], rep["surfaces"]["t3"]
     by = {r["thread_id"]: r for r in rep["t3_threads"]}
-    assert set(by) == {BROOMVA_ORCH, META, SRI_ORCH, INTERACTIVE}  # the idle, unscheduled thread is not listed
-    assert by[BROOMVA_ORCH]["scope"] == "broomva" and by[SRI_ORCH]["scope"] == "sri"
+    assert set(by) == {BROOMVA_ORCH, META, ACME_ORCH, INTERACTIVE}  # the idle, unscheduled thread is not listed
+    assert by[BROOMVA_ORCH]["scope"] == "broomva" and by[ACME_ORCH]["scope"] == "acme"
     assert by[BROOMVA_ORCH]["waiting"]["age_s"] == 75 * 60 and by[BROOMVA_ORCH]["queued"] == 2
     assert by[META]["waiting"] is None
     md = report.render_md(rep)
@@ -267,14 +267,14 @@ def test_a_failing_ask_says_when_a_retry_is_already_queued(world):
     _conditions(world)
     p = world.fixture / "t3" / "state.json"
     st = json.loads(p.read_text())
-    st["queued"][SRI_ORCH] = 1
+    st["queued"][ACME_ORCH] = 1
     p.write_text(json.dumps(st))
-    q = _keys(_rep(world, "sri", healthy=True))["t3-failing:%s" % SRI_ORCH][1]
+    q = _keys(_rep(world, "acme", healthy=True))["t3-failing:%s" % ACME_ORCH][1]
     assert "A retry is running or queued" in q and "No retry" not in q
 
 
 def test_a_failing_ask_with_no_retry_says_the_loop_is_stopped(world):
-    assert "No retry is running or queued" in _keys(_rep(world, "sri"))["t3-failing:%s" % SRI_ORCH][1]
+    assert "No retry is running or queued" in _keys(_rep(world, "acme"))["t3-failing:%s" % ACME_ORCH][1]
 
 
 def test_a_scheduled_thread_waiting_past_the_threshold_is_a_blocking_ask(world):
@@ -293,9 +293,9 @@ def test_a_wait_under_the_threshold_is_not_an_ask(world):
 def test_another_scopes_thread_is_listed_never_asked_about(world):
     broomva = _keys(_rep(world, "broomva"))
     assert not any(k.startswith("t3-failing:") for k in broomva)
-    sri = _keys(_rep(world, "sri"))
-    assert set(k for k in sri if k.startswith("t3-")) == {"t3-failing:%s" % SRI_ORCH}
-    assert "last 2 finished runs failed" in sri["t3-failing:%s" % SRI_ORCH][1]
+    acme = _keys(_rep(world, "acme"))
+    assert set(k for k in acme if k.startswith("t3-")) == {"t3-failing:%s" % ACME_ORCH}
+    assert "last 2 finished runs failed" in acme["t3-failing:%s" % ACME_ORCH][1]
 
 
 def test_an_unread_t3_surface_raises_its_own_ask_and_resolves_no_t3_key(world):
@@ -304,7 +304,7 @@ def test_an_unread_t3_surface_raises_its_own_ask_and_resolves_no_t3_key(world):
     keys = _keys(rep)
     assert "surface:t3" in keys and not any(k.startswith("t3-wait:") for k in keys)
     assert not report.observed("t3-wait:%s:x" % BROOMVA_ORCH, rep)
-    assert not report.observed("t3-failing:%s" % SRI_ORCH, rep)
+    assert not report.observed("t3-failing:%s" % ACME_ORCH, rep)
 
 
 def test_the_scenario_capture_alone_raises_no_t3_ask(world):
@@ -313,7 +313,7 @@ def test_the_scenario_capture_alone_raises_no_t3_ask(world):
 
 def _unplaced(rep):
     for r in rep["t3_threads"]:
-        if r["thread_id"] in (BROOMVA_ORCH, SRI_ORCH):
+        if r["thread_id"] in (BROOMVA_ORCH, ACME_ORCH):
             r["scope"] = None  # its worktree and project root unreadable this tick: placement unknown
     return {r["thread_id"]: r for r in rep["t3_threads"]}
 
@@ -321,7 +321,7 @@ def _unplaced(rep):
 def test_an_unplaced_thread_whose_condition_still_holds_keeps_its_asks_open(world):
     rep = _rep(world)
     key = next(k for k in _keys(rep) if k.startswith("t3-wait:%s:" % BROOMVA_ORCH))
-    failing = "t3-failing:%s" % SRI_ORCH
+    failing = "t3-failing:%s" % ACME_ORCH
     _unplaced(rep)
     assert not report.observed(key, rep) and not report.observed(failing, rep)
     assert key not in report.resolved_keys([], [], rep)
@@ -334,14 +334,14 @@ def test_an_unplaced_thread_whose_condition_ended_resolves_its_asks(world):
     # it over, it resolves, so an acked occurrence can't suppress the next one (round-4 finding).
     rep = _rep(world)
     key = next(k for k in _keys(rep) if k.startswith("t3-wait:%s:" % BROOMVA_ORCH))
-    failing = "t3-failing:%s" % SRI_ORCH
+    failing = "t3-failing:%s" % ACME_ORCH
     by = _unplaced(rep)
     by[BROOMVA_ORCH]["waiting"] = None  # the request was answered
-    by[SRI_ORCH]["failing_streak"] = 0  # a run completed
+    by[ACME_ORCH]["failing_streak"] = 0  # a run completed
     assert report.observed(key, rep) and report.observed(failing, rep)
     by[BROOMVA_ORCH]["waiting"] = {"request_id": "a-later-request", "age_s": 60}  # a new wait is a new key
     assert report.observed(key, rep)
-    by[SRI_ORCH]["failing_streak"], by[SRI_ORCH]["schedule"] = 2, None  # its schedule was turned off
+    by[ACME_ORCH]["failing_streak"], by[ACME_ORCH]["schedule"] = 2, None  # its schedule was turned off
     assert report.observed(failing, rep)
 
 

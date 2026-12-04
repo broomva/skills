@@ -301,7 +301,7 @@
   },
   "skill.legal-readiness": {
    "positive": [
-    "we launch getstimulus next week, are we legally ready?",
+    "we launch acme next week, are we legally ready?",
     "audit the app for gdpr / privacy / terms gaps before launch",
     "compliance check before we go live: cookies, ToS, data retention, all of it"
    ],
