@@ -22,8 +22,9 @@ description: >-
   "rewrite this ticket", "sharpen this AC", "review this requirement",
   "simplified technical english", "STE", "controlled language". NOT FOR:
   prose style or tone editing (this makes text precise, not pleasant),
-  formatting a design doc (use make-spec), deciding what belongs IN one
-  (use spec-contract), or deciding *what* to build (this
+  formatting a design doc (use the optional make-spec companion skill),
+  deciding what belongs IN one (use the optional spec-contract companion
+  skill), or deciding *what* to build (this
   sharpens a decision already made, it does not make it).
 ---
 
@@ -266,6 +267,9 @@ boundary.
 
 ## Validation
 
+The tests live in the source repo (github.com/broomva/skills). The checker
+commands run from this folder.
+
 ```bash
 python3 -m pytest tests/ -q            # 154 tests
 python3 tests/mutation_proof.py        # each fix is proven load-bearing
@@ -284,10 +288,10 @@ silent on the clean rewrite.
 Distilled from **ASD-STE100 Issue 9 (January 2025)**, © ASD, Brussels. The
 standard is free to download from [asd-ste100.org](https://www.asd-ste100.org)
 and is the authority. This skill is a reading of it, not a copy. ASD grants
-reproduction rights to a defined set of organizations, so **no dictionary
-entries and no rule text are redistributed here.** What ships is the distilled
-principle set, an original detector implementation, and short example sentences
-used as test fixtures.
+reproduction rights to a defined set of organizations, so **no ASD-STE100
+rule text and no dictionary entries are redistributed here.** What ships is the
+distilled principle set and an original detector implementation. Short example
+sentences are quoted for commentary and used as test fixtures.
 
 Rule references (`3.6`, `GR-4`, `5.2`) point into the standard so a reader can
 check the source. STE proper is a controlled language with an approved

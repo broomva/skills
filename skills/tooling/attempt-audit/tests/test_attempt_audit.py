@@ -108,15 +108,68 @@ def test_plain_output_says_a_clean_scan_is_not_a_guarantee(tmp_path):
 
 # --- integration: the case that motivated the tool -------------------------
 
-def test_dogfood_catches_the_reference_case():
-    real = Path.home() / "broomva" / "scripts" / "video_ingest.py"
-    if not real.exists():
-        import pytest
-        pytest.skip("video_ingest.py not present in this checkout")
-    f = run(real)[1]["findings"]
+REFERENCE_ENV = "ATTEMPT_AUDIT_REFERENCE_CASE"
+
+
+def reference_case_path(environ=None) -> Path | None:
+    """The opt-in real reference file: None only when unset; an error otherwise.
+
+    Set-but-empty and set-but-missing must FAIL, not skip: an empty expansion
+    (`ATTEMPT_AUDIT_REFERENCE_CASE=$UNSET_VAR`) or a typo in the path would
+    otherwise turn the one real-world check into a silent skip.
+    """
+    import os
+    ref = (os.environ if environ is None else environ).get(REFERENCE_ENV)
+    if ref is None:
+        return None
+    if not ref:
+        raise ValueError(f"{REFERENCE_ENV} is set but empty; unset it to skip")
+    path = Path(ref)
+    if not path.is_file():
+        raise FileNotFoundError(f"{REFERENCE_ENV}={ref} is set but is not a file")
+    return path
+
+
+def _assert_reference_hit(path: Path) -> None:
+    f = run(path)[1]["findings"]
     hits = [x for x in f if x["function"] == "load_transcript"]
     assert hits, "must flag load_transcript -- the defect this tool exists for"
     assert hits[0]["guard"] == "allow_whisper"
+    assert hits[0]["returns"] == "('', [])"
+
+
+def test_dogfood_catches_the_bundled_reference_shape():
+    """Always runs: a synthetic copy of the reference shape ships with the tests."""
+    _assert_reference_hit(FIXTURES / "reference_case.py")
+
+
+def test_dogfood_catches_the_real_reference_case():
+    # Opt-in: point ATTEMPT_AUDIT_REFERENCE_CASE at a copy of the original
+    # (unfixed) video-ingest script. Skipped ONLY when the variable is unset;
+    # an empty value fails.
+    real = reference_case_path()
+    if real is None:
+        import pytest
+        pytest.skip(f"{REFERENCE_ENV} not set (the bundled fixture covers the shape)")
+    _assert_reference_hit(real)
+
+
+def test_reference_lookup_reads_the_variable():
+    ref = FIXTURES / "reference_case.py"
+    assert reference_case_path({"ATTEMPT_AUDIT_REFERENCE_CASE": str(ref)}) == ref
+    assert reference_case_path({}) is None
+
+
+def test_reference_lookup_fails_on_an_empty_value():
+    import pytest
+    with pytest.raises(ValueError, match="is set but empty"):
+        reference_case_path({"ATTEMPT_AUDIT_REFERENCE_CASE": ""})
+
+
+def test_reference_lookup_fails_on_a_missing_path(tmp_path):
+    import pytest
+    with pytest.raises(FileNotFoundError, match="is set but is not a file"):
+        reference_case_path({"ATTEMPT_AUDIT_REFERENCE_CASE": str(tmp_path / "nope.py")})
 
 
 def test_an_incomplete_scan_never_exits_zero(tmp_path):

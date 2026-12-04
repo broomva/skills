@@ -43,3 +43,32 @@ test("REGRESSION: the CLI warns when shell state was not captured", () => {
   catch (e) { stderr = String(e.stderr ?? ""); }
   assert.match(stderr, /NOT captured/, "a discarded cd/export was not reported to the user");
 });
+
+// `drive` launches Claude Code. A stub `claude` first on PATH records its argv, so
+// the containment flags are asserted without running a model.
+test("REGRESSION: drive passes --strict-mcp-config and denies host tools", () => {
+  const d = nfs.mkdtempSync(path.join(os.tmpdir(), "cli-drive-"));
+  const bin = path.join(d, "bin"), argvOut = path.join(d, "argv.json");
+  const cfgOut = path.join(d, "mcp.json"), world = path.join(d, "w.json");
+  nfs.mkdirSync(bin);
+  nfs.writeFileSync(path.join(bin, "claude"),
+    `#!${process.execPath}\n` +
+    `const fs = require("node:fs"); const a = process.argv.slice(2);\n` +
+    `fs.writeFileSync(${JSON.stringify(argvOut)}, JSON.stringify(a));\n` +
+    `fs.copyFileSync(a[a.indexOf("--mcp-config") + 1], ${JSON.stringify(cfgOut)});\n`,
+    { mode: 0o755 });
+  run("init", world);
+  execFileSync(process.execPath, [CLI, "drive", world, "list", "files"], {
+    cwd: ROOT, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+  });
+  const argv = JSON.parse(nfs.readFileSync(argvOut, "utf8"));
+  assert.ok(argv.includes("--strict-mcp-config"),
+    "without --strict-mcp-config Claude also loads the user's/project's MCP servers");
+  assert.equal(argv[argv.indexOf("-p") + 1], "list files");
+  assert.equal(argv[argv.indexOf("--allowed-tools") + 1], "mcp__vbash__vbash");
+  const denied = argv[argv.indexOf("--disallowed-tools") + 1].split(",");
+  for (const t of ["Bash", "Read", "Write", "Edit", "WebFetch"]) assert.ok(denied.includes(t), `${t} not denied`);
+  const cfg = JSON.parse(nfs.readFileSync(cfgOut, "utf8"));
+  assert.deepEqual(Object.keys(cfg.mcpServers), ["vbash"]);
+  assert.equal(cfg.mcpServers.vbash.env.JB_WORLD, path.resolve(world));
+});

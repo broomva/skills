@@ -13,7 +13,7 @@ def _good_facts():
         "agent_passwordless_sudo": True,
         "slice_memory_max": "7516192768",
         "slice_tasks_max": "8192",
-        "tailscale_ip": "100.82.195.109",
+        "tailscale_ip": "100.64.0.1",
         "public_ssh_open": False,
         "secrets_in_env": [],
         "snapshot_exists": True,

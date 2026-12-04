@@ -109,6 +109,8 @@ switch (cmd) {
     const r = spawnSync("claude", [
       "-p", prompt,
       "--mcp-config", cfg,
+      // Load only the vbash server from cfg, not MCP servers from user/project settings.
+      "--strict-mcp-config",
       "--allowed-tools", "mcp__vbash__vbash",
       // Deny every host-touching tool: the virtual FS must be the agent's only world.
       "--disallowed-tools", "Bash,Read,Write,Edit,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit",

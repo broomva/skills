@@ -125,8 +125,8 @@ CodexBar remains an optional development oracle. The checked-in
 against `codexbar cost` on an explicit `--codex-home` snapshot and emits a JSON
 receipt. It is not part of normal execution or CI: production scanning has no
 CodexBar binary, cache, subprocess, or Swift dependency. The implementation-time
-30-day snapshot comparison matched exactly; that one-time result is recorded in
-the repository plan and is not presented as a continuously enforced guarantee.
+30-day snapshot comparison matched exactly; that was a one-time result and is
+not presented as a continuously enforced guarantee.
 
 ## Cursor boundary
 
@@ -181,7 +181,7 @@ and [CodexBar's Antigravity documentation](https://github.com/steipete/CodexBar/
 1. checking models.dev and the provider's primary pricing page;
 2. changing `as_of` and affected rates/aliases;
 3. adding a fixture for new matching or threshold behavior; and
-4. rerunning the complete test and skillify gates.
+4. rerunning the complete test suite.
 
 Historical traces priced with today's card are a counterfactual at today's
 rates, not necessarily the price effective when the request occurred. Preserve

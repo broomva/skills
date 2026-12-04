@@ -217,10 +217,10 @@ def test_effects_carry_a_source():
 # ── regressions found by dogfooding the skill on real drafts ─────────────────
 
 def test_headline_skips_specificity_density():
-    """A 192-char headline carrying no digits is not a defect. Requiring one
+    """A 136-char headline carrying no digits is not a defect. Requiring one
     produced a false FAIL on a perfectly good headline."""
     hl = ("I build the control layer that makes coding agents safe to run "
-          "unattended, Lead AI at Stimulus, control theory for autonomous software")
+          "unattended, Lead AI at a B2B SaaS, control theory for autonomous software")
     assert statuses(hl, surface="headline")["technical-specificity"] == "SKIP"
 
 
