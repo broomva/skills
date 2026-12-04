@@ -44,3 +44,4 @@ def test_capture_proceeds_with_the_client_named_or_with_only_broomva(monkeypatch
     assert cf.check_scope_mapping(["broomva", "realclient"]) == ["realclient"]
     cf = _load(monkeypatch, None)
     assert cf.check_scope_mapping(["broomva"]) == []
+

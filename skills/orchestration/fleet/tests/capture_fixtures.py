@@ -324,7 +324,12 @@ def capture(out: Path) -> None:
         else:
             repo_tpl[common_dir] = "{HOME}/broomva/.git"
     branches = {}
-    for scope in ["broomva"] + check_scope_mapping(a.scopes.values()):
+    check_scope_mapping(a.scopes.values())
+    # Only broomva's and the client's event logs are captured, as before: an extra scope's log
+    # would need its own repo template and payload scrub, and no fixture uses one.
+    for scope in ("broomva", CLIENT_SCOPE):
+        if not scope:
+            continue
         log = ctx.state_root() / scope / "events.jsonl"
         if not log.is_file():
             continue
