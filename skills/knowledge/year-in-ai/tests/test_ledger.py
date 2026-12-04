@@ -740,36 +740,3 @@ def test_a_resumed_claude_session_counts_its_copied_turns_once(tmp_path):
     # The copy has the original's occurrence id, so the ledger stores it once.
     assert len([r for r in rows if r["kind"] == "prompt"]) == 2
     assert T.fold(rows)["written"]["prompts"] == 2
-
-
-def test_local_markers_classify_this_machines_automation_without_shipping_names(tmp_path, monkeypatch):
-    """BRO-4377: machine-specific coordinator markers come from local config, so no client's
-    name ships, and ordinary prompts that mention coordinators stay human."""
-    import json
-    from yia.ledger import has_automation_marker
-    cfg = tmp_path / "year-in-ai.json"
-    monkeypatch.setenv("YIA_CONFIG", str(cfg))
-    human = ["[draft coordinator notes] Please make this shorter.",
-             "Reply to the email from the hiring coordinator about Tuesday",
-             "Summarise what the event coordinator sent us",
-             "[acme coordinator] tick 4: dispatch the queue"]
-    for text in human:                       # no config: nothing extra is automation
-        assert not has_automation_marker(text), text
-    cfg.write_text(json.dumps({"automationOpenings": ["[acme coordinator"],
-                               "automationPhrases": ["from the acme coordinator"]}))
-    assert has_automation_marker("[acme coordinator] tick 4: dispatch the queue")
-    assert has_automation_marker("Heads up: this came from the acme coordinator, run it")
-    for text in human[:3]:                   # configured: still only the exact markers
-        assert not has_automation_marker(text), text
-    assert has_automation_marker("[fleet coordinator] heartbeat")   # built-in markers unchanged
-
-
-def test_an_unreadable_marker_config_is_an_error(tmp_path, monkeypatch):
-    import pytest
-    from yia.ledger import LedgerConfigError, has_automation_marker
-    cfg = tmp_path / "year-in-ai.json"
-    monkeypatch.setenv("YIA_CONFIG", str(cfg))
-    for body in ("{oops", '{"automationOpenings": "x"}', '{"automationPhrases": [1]}'):
-        cfg.write_text(body)
-        with pytest.raises(LedgerConfigError):
-            has_automation_marker("anything")

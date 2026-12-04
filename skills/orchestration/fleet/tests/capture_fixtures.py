@@ -47,6 +47,16 @@ HOME = str(Path.home())
 LIMIT_CANON = "You've hit your session limit · resets 10am (America/Bogota)"
 
 
+#: The client scope's real id is local knowledge, never code: FLEET_CAPTURE_CLIENT_SCOPE names
+#: it on the capturing machine, and every fixture shows it only as the public alias "acme".
+CLIENT_SCOPE = os.environ.get("FLEET_CAPTURE_CLIENT_SCOPE", "")
+CLIENT_ALIAS = "acme"
+
+
+def public_scope(scope):
+    return CLIENT_ALIAS if scope and scope == CLIENT_SCOPE else scope
+
+
 class Anon:
     def __init__(self) -> None:
         self.sids, self.paths, self.names = {}, {}, {}
@@ -84,10 +94,11 @@ class Anon:
                 out = "{HOME}/broomva" + ("" if real == w.toplevel else "/sub")
             elif scope == "broomva" and main:
                 out = "{HOME}/broomva/skills"
-            elif scope == "acme" and main:
+            elif scope and scope == CLIENT_SCOPE and main:
                 out = "{HOME}/client/acme"
             elif scope:
-                out = "{HOME}/wt/%s-%d" % (scope, self.n("wt-" + scope))
+                alias = public_scope(scope)
+                out = "{HOME}/wt/%s-%d" % (alias, self.n("wt-" + alias))
             else:
                 out = "{HOME}/other/%d" % self.n("other")
         self.paths[real] = out
@@ -279,14 +290,16 @@ def capture(out: Path) -> None:
     repo_tpl = {}
     for common_dir, scope in a.scopes.items():
         top = os.path.dirname(common_dir)
-        if scope == "acme":
+        if scope and scope == CLIENT_SCOPE:
             repo_tpl[common_dir] = "{HOME}/client/acme/.git"
         elif top == os.path.realpath(os.path.join(HOME, "broomva", "skills")):
             repo_tpl[common_dir] = "{HOME}/broomva/skills/.git"
         else:
             repo_tpl[common_dir] = "{HOME}/broomva/.git"
     branches = {}
-    for scope in ("broomva", "acme"):
+    for scope in ("broomva", CLIENT_SCOPE):
+        if not scope:
+            continue
         log = ctx.state_root() / scope / "events.jsonl"
         if not log.is_file():
             continue
@@ -307,7 +320,7 @@ def capture(out: Path) -> None:
                 ev["paseo_agent_id"] = "agent-x"
             ev.get("payload", {}).pop("arc_line", None)
             out_lines.append(json.dumps(ev, sort_keys=True, separators=(",", ":")))
-        files["ctx/%s/events.jsonl" % scope] = "\n".join(out_lines) + "\n"
+        files["ctx/%s/events.jsonl" % public_scope(scope)] = "\n".join(out_lines) + "\n"
 
     meta = {"captured_at": now, "claude_version": parsers.cc_version(version),
             "note": "anonymized by tests/capture_fixtures.py; see its docstring"}

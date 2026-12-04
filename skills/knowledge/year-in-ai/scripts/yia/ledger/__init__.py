@@ -63,52 +63,6 @@ AUTOMATION_PHRASES = (
     "execute it to completion", "run_n=",
 )
 
-#: Extra markers for one machine's own automation (a named coordinator, say) live in local
-#: config, never here: naming them in code would publish who runs which fleet. Read from
-#: ~/.config/broomva/year-in-ai.json ({"automationOpenings": [...], "automationPhrases": [...]})
-#: or the file YIA_CONFIG names. Missing file: no extras. Unreadable or mistyped: an error.
-class LedgerConfigError(ValueError):
-    pass
-
-
-_MARKER_CACHE = {}
-
-
-def _local_markers():
-    """Read once per (path, mtime): this runs for every prompt in a year of transcripts."""
-    import os
-    path = os.path.expanduser(os.environ.get("YIA_CONFIG", "~/.config/broomva/year-in-ai.json"))
-    try:
-        stamp = os.stat(path).st_mtime_ns
-    except FileNotFoundError:
-        return (), ()
-    except OSError as exc:
-        raise LedgerConfigError(f"{path}: {exc}") from exc
-    key = (path, stamp)
-    if key not in _MARKER_CACHE:
-        _MARKER_CACHE.clear()
-        _MARKER_CACHE[key] = _read_markers(path)
-    return _MARKER_CACHE[key]
-
-
-def _read_markers(path):
-    import json
-    try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-    except FileNotFoundError:
-        return (), ()
-    except (OSError, ValueError) as exc:
-        raise LedgerConfigError(f"{path}: {exc}") from exc
-    out = []
-    for key in ("automationOpenings", "automationPhrases"):
-        vals = data.get(key, []) if isinstance(data, dict) else None
-        if not isinstance(vals, list) or not all(isinstance(v, str) for v in vals):
-            raise LedgerConfigError(f"{path}: {key} must be a list of strings")
-        out.append(tuple(v.lower() for v in vals if v))
-    return out[0], out[1]
-
-
 _COMMAND = re.compile(
     r"<command-name>(?P<name>[^<]*)</command-name>(?:.*?<command-args>(?P<args>.*?)</command-args>)?",
     re.S,
@@ -246,9 +200,7 @@ def is_injected(text: str) -> bool:
 
 def has_automation_marker(text: str) -> bool:
     head = text.strip().lower()[:200]
-    openings, phrases = _local_markers()
-    return (head.startswith(AUTOMATION_OPENINGS + openings)
-            or any(p in head for p in AUTOMATION_PHRASES + phrases))
+    return head.startswith(AUTOMATION_OPENINGS) or any(p in head for p in AUTOMATION_PHRASES)
 
 
 class exclusive_lock:
