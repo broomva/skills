@@ -9,7 +9,7 @@ Detects:
 - MUISCA page structure changes (missing expected elements)
 - Parser confidence scoring (how many fields extracted vs expected)
 
-Outputs improvement signals to .control/improvement-log.jsonl for agent action.
+Outputs improvement signals to ~/.finance-substrate/improvement-log.jsonl for agent action.
 
 Usage:
     python3 self_heal.py --year 2024                    # Full validation
@@ -38,7 +38,8 @@ from pathlib import Path
 
 DATA_DIR = Path.home() / ".finance-substrate"
 SKILL_DIR = Path(__file__).parent.parent
-CONTROL_DIR = SKILL_DIR / ".control"
+# The log lives with the user's data, never inside the installed skill directory.
+CONTROL_DIR = DATA_DIR
 IMPROVEMENT_LOG = CONTROL_DIR / "improvement-log.jsonl"
 
 

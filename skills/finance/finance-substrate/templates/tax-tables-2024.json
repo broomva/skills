@@ -1,7 +1,7 @@
 {
   "year": 2024,
   "uvt_value": 47065,
-  "uvt_note": "UVT 2024: $47,065 COP — DIAN Resolución 001264 de 2023. Applies to año gravable 2024.",
+  "uvt_note": "UVT 2024: $47,065 COP — DIAN Resolución 000187 de 2023. Applies to año gravable 2024.",
   "brackets_renta": [
     {
       "from_uvt": 0,
@@ -61,8 +61,8 @@
   "deductions": {
     "renta_exenta_25pct": {
       "rate": 0.25,
-      "cap_uvt_monthly": 790,
-      "note": "25% exempt income on rentas de trabajo, capped at 790 UVT/month"
+      "cap_uvt_annual": 790,
+      "note": "25% exempt income on rentas de trabajo, capped at 790 UVT per year (ET Art. 206 Num. 10, Ley 2277/2022 Art. 2)"
     },
     "dependientes": {
       "rate": 0.10,
@@ -71,7 +71,7 @@
     },
     "total_deductions_cap_uvt": 1340,
     "total_deductions_cap_pct": 0.40,
-    "note": "Total deductions + exemptions capped at 40% of gross income or 5,040 UVT"
+    "note": "Rentas exentas + deducciones capped at 40% of (ingresos - INCR) or 1,340 UVT per year, whichever is lower (ET Art. 336 Num. 3, Ley 2277/2022 Art. 7)"
   },
   "filing_calendar": {
     "note": "Renta persona natural año gravable 2024. Dates by last 2 digits of NIT/CC.",

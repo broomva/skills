@@ -447,11 +447,11 @@ export interface DeliveryAddress {
   postalCode?: string;
   city?: string;
   state?: string;
-  /** Street line, e.g. `Cra 13 # 172a-51`. */
+  /** Street line, e.g. `Calle 1 # 2-3`. */
   street?: string;
   /** House/building number, when it is not already in `street`. */
   number?: string;
-  /** Tower + apartment, e.g. `Torre 1 Apto 2102`. */
+  /** Tower + apartment, e.g. `Torre A Apto 101`. */
   complement?: string;
   neighborhood?: string;
   /** Free-text landmark or conjunto name for the courier. */
@@ -497,7 +497,7 @@ export async function setDeliveryPoint(
             state: opts.state,
             street: opts.street,
             number: opts.number,
-            // Where an apartment actually goes. Cramming "T1-2102" into
+            // Where an apartment actually goes. Cramming "TA-101" into
             // `street` puts it on the address line, but couriers and D1's own
             // checkout read `complement` for the unit — without it a delivery
             // reaches the building and stops.
