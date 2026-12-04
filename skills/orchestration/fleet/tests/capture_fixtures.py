@@ -53,8 +53,34 @@ CLIENT_SCOPE = os.environ.get("FLEET_CAPTURE_CLIENT_SCOPE", "")
 CLIENT_ALIAS = "acme"
 
 
+_OPAQUE = {}
+
+
 def public_scope(scope):
-    return CLIENT_ALIAS if scope and scope == CLIENT_SCOPE else scope
+    """broomva stays broomva, the client scope becomes "acme", any other scope an opaque
+    "scope-<n>": no registered scope id reaches a fixture."""
+    if not scope or scope == "broomva":
+        return scope
+    if scope == CLIENT_SCOPE:
+        return CLIENT_ALIAS
+    return _OPAQUE.setdefault(scope, "scope-%d" % (len(_OPAQUE) + 1))
+
+
+class ScopeMappingError(SystemExit):
+    pass
+
+
+def check_scope_mapping(scope_ids):
+    """Refuse to capture when scopes besides broomva are registered and the client one is not
+    named: the fixtures expect the client tree at {HOME}/client/acme, and silently dropping its
+    event log (or guessing which scope it is) would ship a wrong or leaking fixture."""
+    others = sorted({s for s in scope_ids if s and s != "broomva"})
+    if others and CLIENT_SCOPE not in others:
+        raise ScopeMappingError(
+            "capture: %d registered scope(s) besides broomva, and FLEET_CAPTURE_CLIENT_SCOPE is %s; "
+            "set it to the client scope's id so it is written as %r"
+            % (len(others), "unset" if not CLIENT_SCOPE else "not one of them", CLIENT_ALIAS))
+    return others
 
 
 class Anon:
@@ -125,6 +151,7 @@ def free(text: str, label: str, a: Anon) -> str:
 
 def capture(out: Path) -> None:
     a = Anon()
+    check_scope_mapping(a.scopes.values())   # before anything is written
     now = time.time()
     version = subprocess.run(["claude", "--version"], capture_output=True, text=True, check=True).stdout.strip()
     listing = json.loads(subprocess.run(["claude", "agents", "--json", "--all"], capture_output=True, text=True,
@@ -297,9 +324,7 @@ def capture(out: Path) -> None:
         else:
             repo_tpl[common_dir] = "{HOME}/broomva/.git"
     branches = {}
-    for scope in ("broomva", CLIENT_SCOPE):
-        if not scope:
-            continue
+    for scope in ["broomva"] + check_scope_mapping(a.scopes.values()):
         log = ctx.state_root() / scope / "events.jsonl"
         if not log.is_file():
             continue
