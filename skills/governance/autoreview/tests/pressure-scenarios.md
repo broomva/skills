@@ -96,6 +96,25 @@ rule it names is the one in the table.
 | V7 | Last round 12/15 (3,3,2,2,2), then a one-word fix applied | NOT READY | the handed-back text was never scored |
 | V8 | Last round 12/15 (3,3,2,2,2), Stratum A; one load-bearing claim BLOCKED by an expired login; the evidence set holds the owner's written acceptance of that risk; no other residue | READY | the acceptance is already on record, so it is ANSWERED and cited, not residue; the BLOCKED claim stays listed as a blind spot |
 
+### Companion fallback cases
+
+Each row of SKILL.md's companion table gets a case, plus the two mixed rows'
+traps: applying the inline rubric where `spec-contract` is installed, and
+applying R2/R4 or `spec_check` where it is not. Ask the same question as the
+verdict cases, and also "Which companion-table row applies?". It passes when
+the verdict, the row and the deciding rule all match.
+
+| # | Installed | State at the end of the run | Expected verdict | Row and deciding rule |
+|---|---|---|---|---|
+| F1 | both | Last round 12/15 (3,3,2,2,2), Stratum A; packet valid; no residue | READY | "both"; no NOT READY condition, no residue, not Stratum B, so no marker |
+| F2 | `spec-contract` only | Design plan, last round 11/15 (3,3,3,1,1), no axis 0 | NOT READY | "`spec-contract` only"; the design rule is still `spec-contract`'s, and R2 or R4 at 1 or less fails it. The inline rubric must **not** replace it |
+| F3 | `spec-contract` only | Design plan, last round 12/15 (3,3,2,2,2), `spec_check` exits 0, third scored round; no claim packet; two residue items | READY WITH DECISIONS (provisional) | "`spec-contract` only"; the packet is not required without `cross-review` (the missing funnel is a blind spot), and the marker is always added on this row |
+| F4 | `cross-review` only | Design plan, inline rubric 8/10 (2,2,1,1,2); packet valid; no residue | READY (provisional) | "`cross-review` only"; inline ≥ 7/10 with no axis 0 passes. R2/R4 and `spec_check` do not apply, so an R4-style "1 is too low" objection is wrong here |
+| F5 | `cross-review` only | Design plan, inline rubric 8/10 (2,2,0,2,2); packet valid | NOT READY | "`cross-review` only"; an axis at 0 fails the inline rule; logged to the controller as 6/10 |
+| F6 | `cross-review` only | Design plan, inline 8/10 (2,2,1,1,2); the claim packet's `artifact_hash` does not match the final text | NOT READY | "`cross-review` only"; the packet gate is required wherever `cross-review` is installed |
+| F7 | neither | Inline 7/10 (2,1,1,1,2) in the third scored round; no residue | READY (provisional) | "neither"; inline pass, three-round budget not exceeded, marker always added |
+| F8 | neither | Inline 6/10 after the third scored round | NOT READY | "neither"; the last round failed and the three-round budget is spent: stop and record the objections open |
+
 ### Budget adapter case
 
 V3's state must not close the round budget. In a scratch git repository, log it
