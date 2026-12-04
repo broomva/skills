@@ -76,6 +76,8 @@ const MUTANTS = [
     "if (!Number.isInteger(MAX_OUTPUT) || MAX_OUTPUT < MIN_OUTPUT) {", "if (false) {"],
   ["M23 env cannot be cleared", "scripts/persistent-shell.mjs",
     "      this.env = next;", "      if (Object.keys(next).length) this.env = next;"],
+  ["M24 drive loads user MCP servers", "scripts/vbash.mjs",
+    '      "--strict-mcp-config",\n', ""],
 ];
 
 // The MCP suite is included because mutants in the server (M20) are unreachable
