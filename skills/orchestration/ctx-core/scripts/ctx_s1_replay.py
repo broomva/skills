@@ -356,22 +356,38 @@ def _paseo_root(cwd: str) -> Optional[str]:
 
 
 
+class ReplayConfigError(ValueError):
+    """The exclusion config exists but cannot be trusted; replay refuses to run on it."""
+
+
 def _excluded_segments() -> list:
-    """Path segments whose transcripts the replay never reads (other organisations' work).
+    """Path segments whose transcripts the replay drops (other organisations' work).
 
     They are local configuration, never shipped in code: `CTX_REPLAY_EXCLUDE` (segments
     joined by os.pathsep) wins, else `replayExcludePaths` in ~/.config/broomva/ctx-core.json
-    (override the file with CTX_CORE_CONFIG). Nothing configured excludes nothing."""
+    (override the file with CTX_CORE_CONFIG). No file and no variable excludes nothing.
+    A file that exists but is not valid JSON, or whose list is not a list of strings, raises
+    ReplayConfigError: an exclusion list that silently reads as empty would replay exactly
+    the transcripts it was written to keep out."""
     env = os.environ.get("CTX_REPLAY_EXCLUDE")
     if env is not None:
         return [seg for seg in env.split(os.pathsep) if seg]
     path = os.path.expanduser(os.environ.get("CTX_CORE_CONFIG", "~/.config/broomva/ctx-core.json"))
     try:
         with open(path, encoding="utf-8") as fh:
-            segs = json.load(fh).get("replayExcludePaths") or []
-    except (OSError, ValueError, AttributeError):
+            raw = fh.read()
+    except FileNotFoundError:
         return []
-    return [seg for seg in segs if isinstance(seg, str) and seg]
+    except OSError as exc:
+        raise ReplayConfigError(f"{path}: cannot read the replay exclusion config: {exc}") from exc
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise ReplayConfigError(f"{path}: not valid JSON: {exc}") from exc
+    segs = data.get("replayExcludePaths", []) if isinstance(data, dict) else None
+    if not isinstance(segs, list) or not all(isinstance(seg, str) for seg in segs):
+        raise ReplayConfigError(f"{path}: replayExcludePaths must be a list of strings")
+    return [seg for seg in segs if seg]
 
 
 def _excluded(cwd: str) -> bool:
@@ -383,7 +399,8 @@ def infer_where(cwd: str, branch: Optional[str], scopes: ctx.Scopes) -> Tuple[Op
     """(scope id, Where) for a transcript's cwd. A live checkout resolves as the
     hook would. A deleted Paseo worktree is resolved through a sibling in the
     same group; a deleted `.worktrees/x` through its parent repo. Anything under
-    a client path, or unresolvable, has no scope and is left out."""
+    a path segment listed in the local exclusion config (see _excluded_segments), or
+    unresolvable, has no scope: its records are read from the log but never replayed."""
     if not cwd or _excluded(cwd):
         return None, None
     loc = ctx.locate(cwd, timeout=0.5) if os.path.isdir(cwd) else None
