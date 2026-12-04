@@ -106,6 +106,10 @@ arm "mutant5 unreadable reporting" test_unreadable_files_are_reported_not_silent
   'orig = s
 s = s.replace("            unreadable.append({\"file\": str(p), \"reason\": f\"{type(exc).__name__}: {exc}\"})", "            pass")'
 
+arm "mutant6 guard naming" test_dogfood_catches_the_bundled_reference_shape \
+  'orig = s
+s = s.replace("                \"guard\": next(iter(gnames)),", "                \"guard\": \"\",")'
+
 echo
 # Deliberately not "every behaviour is covered": these arms show that each named
 # behaviour has a test which goes red when that behaviour is removed. A mutant
