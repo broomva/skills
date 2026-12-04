@@ -11,11 +11,16 @@ Skill para estimar tiempo de espera optimo en la promo de Alkosto usando dos met
 - Sabado, domingo y festivo: cada 50 clientes.
 - Alkosto no publica un tiempo promedio oficial; este skill entrega un estimado operativo.
 
+> **No oficial.** Este skill no está afiliado ni respaldado por Alkosto. Los
+> términos de la promoción pueden cambiar en cualquier momento: verifícalos en la
+> tienda antes de confiar en un estimado. (Unofficial, not affiliated with
+> Alkosto; promotion terms may change — check in store.)
+
 ## Estructura
 
 - `SKILL.md`: skill instalable por `npx skills add`.
-- `scripts/calc_wait.py`: calculadora deterministica para ejecutar por terminal.
-- `skill.json` + `index.ts`: implementacion TypeScript para runtimes compatibles con ese formato.
+- `scripts/calc_wait.py`: calculadora deterministica para ejecutar por terminal (punto de entrada principal).
+- `skill.json` + `index.ts`: implementacion TypeScript alternativa (sin pruebas) para runtimes compatibles con ese formato.
 
 ## Ejemplo 1: por flujo de compras
 

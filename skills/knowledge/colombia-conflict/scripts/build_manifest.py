@@ -98,7 +98,7 @@ def main(argv=None) -> int:
         "_meta": {
             "source": "Comisión para el Esclarecimiento de la Verdad (CEV) — Informe Final 'Hay Futuro Si Hay Verdad' (2022)",
             "base_url": BASE,
-            "license": "CC BY-NC-SA 4.0",
+            "license": "Public domain (obra de dominio público) per the report's credits page; reproduction authorized with contextualized use and attribution to the Comisión de la Verdad as corporate author and to each volume's credited contributors",
             "note": "11 downloadable units = 10 Spanish digital-edition PDFs + the Colombia-adentro ZIP (extracts to 14 territorial books). Other editions (print, French/English, Indigenous-language) exist on comisiondelaverdad.co. Full text is bundled gzipped under references/fulltext/; these PDFs are the provenance binaries, fetched on demand via scripts/fetch_sources.sh.",
             "units": len(downloads),
         },

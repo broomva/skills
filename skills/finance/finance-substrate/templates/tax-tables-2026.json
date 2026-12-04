@@ -1,7 +1,7 @@
 {
   "year": 2026,
-  "uvt_value": 49799,
-  "uvt_note": "UVT 2026 projected — verify against DIAN Resolution when published (typically late Dec of prior year). 2025 UVT was 47,065.",
+  "uvt_value": 52374,
+  "uvt_note": "UVT 2026: $52,374 COP — DIAN Resolución 000238 de 2025. Applies to año gravable 2026.",
   "brackets_renta": [
     {
       "from_uvt": 0,
@@ -61,17 +61,17 @@
   "deductions": {
     "renta_exenta_25pct": {
       "rate": 0.25,
-      "cap_uvt_monthly": 790,
-      "note": "25% exempt income on rentas de trabajo, capped at 790 UVT/month"
+      "cap_uvt_annual": 790,
+      "note": "25% exempt income on rentas de trabajo, capped at 790 UVT per year (ET Art. 206 Num. 10, Ley 2277/2022 Art. 2)"
     },
     "dependientes": {
       "rate": 0.10,
       "cap_uvt_monthly": 32,
       "note": "10% deduction for dependents, capped at 32 UVT/month"
     },
-    "total_deductions_cap_uvt": 5040,
+    "total_deductions_cap_uvt": 1340,
     "total_deductions_cap_pct": 0.40,
-    "note": "Total deductions + exemptions capped at 40% of gross income or 5,040 UVT (whichever is lower)"
+    "note": "Rentas exentas + deducciones capped at 40% of (ingresos - INCR) or 1,340 UVT per year, whichever is lower (ET Art. 336 Num. 3, Ley 2277/2022 Art. 7)"
   },
   "filing_calendar": {
     "note": "Filing dates for renta persona natural, year 2026 (gravable 2025). Dates based on last 2 digits of NIT/CC.",

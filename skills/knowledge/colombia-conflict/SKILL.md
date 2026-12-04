@@ -19,7 +19,7 @@ the report describes** — above all, the goal of **no repetición** (non-repeti
 
 ## Architecture (kg / LLM-wiki)
 
-Mirrors the workspace's `kg` LLM-as-index pattern:
+Follows an LLM-as-index (knowledge-graph / LLM-wiki) pattern:
 
 - **Substrate (canonical)** — `references/`: the 12 per-volume digests +
   `synthesis.md` (master consolidation) + `lexicon.md`. These are the knowledge
@@ -27,7 +27,12 @@ Mirrors the workspace's `kg` LLM-as-index pattern:
 - **Full-text grounding** — `references/fulltext/*.txt.gz`: the complete
   extracted text of all 24 volumes (~3.67M words, gzipped ~7.7 MB). `cc.py
   source` greps this for **verbatim** source passages — the digests summarize,
-  the full text lets you quote the report exactly.
+  the full text lets you quote the report exactly. The catalog build bundles 8
+  core volumes; `source` searches whichever volumes are present. For all 24,
+  clone https://github.com/broomva/skills (it carries every volume under
+  `skills/knowledge/colombia-conflict/references/fulltext/`).
+  `scripts/fetch_sources.sh` downloads the source PDFs for provenance only; it
+  does not add searchable text.
 - **Source binaries (on demand)** — `sources/MANIFEST.json` lists the 11
   downloadable units (10 digital PDFs + the Colombia-adentro ZIP, each with
   sha256). `scripts/fetch_sources.sh` pulls + verifies the 385 MB of PDFs when
@@ -75,6 +80,8 @@ python3 scripts/cc.py concept --search "cuerpo-territorio"
 # align is LEXICAL overlap + a curated anti-pattern (contrary-stance) check —
 # it flags proposals that CONTRADICT a block (e.g. "increase fumigation"), but it
 # is not a full stance model: reason about polarity and gaps yourself.
+# align measures consistency with the Commission's recommendations, not policy
+# correctness; the report's conclusions are politically contested.
 python3 scripts/cc.py align "a program to legalize coca cultivation and support campesinos cocaleros"
 
 # Verbatim grounding — grep the full source text for exact passages
@@ -123,14 +130,26 @@ python3 scripts/build_manifest.py      # regenerate the manifest from a local co
 
 ## Provenance & honesty
 
-- Source: comisiondelaverdad.co, CC BY-NC-SA 4.0. Statistics carry their
+- Source: Comisión para el Esclarecimiento de la Verdad, la Convivencia y la No
+  Repetición (2022), *Hay futuro si hay verdad: Informe Final* (Bogotá: Comisión
+  de la Verdad; ISBN obra completa 978-958-53874-3-0 impreso, 978-628-7590-18-2
+  digital), comisiondelaverdad.co. The report's credits page states it is a
+  work in the **public domain** (*"obra de dominio público"*) and authorizes
+  anyone to reproduce, communicate and distribute it, in part or in full, when
+  used in context and crediting the Comisión de la Verdad as corporate author
+  and those named in each volume's credits.
+- Licensing: this skill's **code** is MIT. The bundled report text
+  (`references/fulltext/`) and the digests derived from it are the Commission's
+  work, under the Commission's terms above — not MIT.
+- Statistics carry their
   registry (RUV / CNMH / JEP-CEV-HRDAG) and both figures where the report prints
   two. `recommendations.json` is encoded at block granularity (faithful to the
   synthesis, not a verbatim transcription of all 67 articles).
 - This is **collective** (ethical-political) responsibility as the CEV framed it
   — not individual criminal guilt (the JEP's domain).
 - The **full extracted text** (all 24 volumes, gzipped) **is** bundled under
-  `references/fulltext/` for verbatim grounding. The 385 MB of source **PDFs**
+  `references/fulltext/` in the repository for verbatim grounding (the catalog
+  build carries 8 of them). The 385 MB of source **PDFs**
   are not committed — they are fetched + sha256-verified on demand via
   `scripts/fetch_sources.sh` (`sources/MANIFEST.json`).
 
