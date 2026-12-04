@@ -2432,7 +2432,8 @@ def _evaluate_codex_locked(threshold: Optional[float], dry_run: bool) -> Dict[st
         if not usable:
             return dict(base, action="hold", code="relogin_unavailable",
                         reason=f"{switch_reason}; {best.get('email')} needs a re-login and Arc is unusable: {detail}")
-        switch_reason += f" (standby {best.get('email')} will re-auth via Arc space '{codex_arc_space(best.get('email')) or "(unset)"}')"
+        standby_space = codex_arc_space(best.get('email')) or "(unset)"
+        switch_reason += f" (standby {best.get('email')} will re-auth via Arc space '{standby_space}')"
 
     if dry_run or not cfg.get("autoBalance", True):
         return dict(base, action="would_switch", code="would_switch", previous=active_email, target=best["email"],
