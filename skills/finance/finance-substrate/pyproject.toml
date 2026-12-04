@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Personal finance and Colombian tax management — import bank transactions, track withholdings, fetch TRM rates, project taxes, issue DIAN e-invoices. Zero paid dependencies."
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "broomva" }]
+authors = [{ name = "Broomva", email = "carlosdavidescobar@gmail.com" }]
 
 # Note: this is a script-collection skill, not a Python package. The
 # entrypoints live in `scripts/*.py` and are invoked directly via
