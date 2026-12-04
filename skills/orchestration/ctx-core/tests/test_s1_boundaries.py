@@ -16,11 +16,11 @@ NOW = 1_790_000_000.0
 
 
 def test_a_path_in_a_nested_repo_of_another_scope_is_not_keyed(world):
-    """sri is its own repo inside broomva's tree and its own scope: a broomva
+    """acme is its own repo inside broomva's tree and its own scope: a broomva
     session reading it keys nothing, so nothing of it reaches broomva's log."""
     S.write_corpus(world)
     where = ctx_s1.ctx.resolve_scope(str(world.broomva)).where
-    plan = world.sri / "plan.md"
+    plan = world.acme / "plan.md"
     plan.write_text("x")
     keys, self_obj, path_key, _ = ctx_s1.extract_keys(
         "post-read", {"tool_input": {"file_path": str(plan)}}, where, "broomva", "broomva")

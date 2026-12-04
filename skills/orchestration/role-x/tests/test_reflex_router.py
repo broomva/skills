@@ -1266,7 +1266,7 @@ def test_change_work_s_bar_needs_40_positives_and_is_not_rounded_up():
 def test_the_sealed_held_out_files_are_the_ones_that_were_sealed():
     import hashlib
     for name, digest in (
-            ("reflex-routing-heldout.json", "3628de8859624ac6f7f6d3fc01211cb9524f64fcd547c3fc5fe54f86bb3089d9"),
+            ("reflex-routing-heldout.json", "46e1779bb7535b504715bc7ac5a3bb34f6c86489201d01e6085a097b122e6622"),
             ("reflex-routing-heldout-v2.json", "74d40b5edf11e5f01db405b3e4cb5b4702d7286813ccf7ebaa4282852d4bd39a")):
         assert hashlib.sha256((SKILL_DIR / "evals" / name).read_bytes()).hexdigest() == digest, name
 

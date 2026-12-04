@@ -359,7 +359,7 @@ def infer_where(cwd: str, branch: Optional[str], scopes: ctx.Scopes) -> Tuple[Op
     """(scope id, Where) for a transcript's cwd. A live checkout resolves as the
     hook would. A deleted Paseo worktree is resolved through a sibling in the
     same group; a deleted `.worktrees/x` through its parent repo. Anything under
-    a Stimulus path, or unresolvable, has no scope and is left out."""
+    a client path, or unresolvable, has no scope and is left out."""
     if not cwd or "/stimulus/" in cwd or re.search(r"/sri(/|$)", cwd):
         return None, None
     loc = ctx.locate(cwd, timeout=0.5) if os.path.isdir(cwd) else None

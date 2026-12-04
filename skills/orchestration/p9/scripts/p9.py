@@ -434,7 +434,7 @@ def rubric_md_path() -> Path:
 #
 # A PR is identified by the composite ``(repo, pr_number)``. Keying on the
 # bare number let a foreign repo's PR consume the concurrency slot AND shadow
-# another repo's lifecycle state (`p9 merge-ready 256` read GetStimulus/sri#256
+# another repo's lifecycle state (`p9 merge-ready 256` read Acme/app#256
 # = ABANDONED for a freshly-green broomva/workspace#256, wedging
 # watch → merge-ready → auto-merge). Everything below exists so that ONE
 # resolution answer is used for both the write key and the read key inside a
@@ -515,7 +515,7 @@ def repo_key(raw: str | None) -> str:
     """The comparison key for ``(repo, pr)`` identity.
 
     Case-folded because GitHub owner/name are case-insensitive: a row written
-    as ``GetStimulus/sri`` and a lookup for ``getstimulus/sri`` are the same
+    as ``Acme/app`` and a lookup for ``acme/app`` are the same
     logical repo, and treating them as different would strand state under a
     key nothing reads. Unresolvable/absent repo folds to "" (the legacy key).
     """
@@ -5434,7 +5434,7 @@ def cmd_merge_ready(args: argparse.Namespace) -> int:
     # BRO-1988: resolve the repo FIRST and qualify the state read with it.
     # Reading bare-number here is the reproduced defect — `p9 merge-ready 256`
     # answered "not GREEN (current=ABANDONED)" for a freshly-green
-    # broomva/workspace#256 because GetStimulus/sri#256 owned that key.
+    # broomva/workspace#256 because Acme/app#256 owned that key.
     repo = resolve_repo(args.repo)
     # Read the owner alongside the state: the merge-ready decision straddles a
     # network call, which is the widest read-then-append window in this file.

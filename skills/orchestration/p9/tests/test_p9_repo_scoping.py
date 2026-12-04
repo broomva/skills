@@ -5,12 +5,12 @@ Reproduced live 2026-07-26 against the real state store:
   1. **Foreign-repo PR consumed the global concurrency slot.**
      `p9 watch 50 --repo broomva/skills --background` refused with
      `max_concurrent_prs=1 already in flight` because an open PR in
-     `GetStimulus/sri` held the only slot.
+     `Acme/app` held the only slot.
 
   2. **Lifecycle state shadowed across repos.**
      `p9 merge-ready 256` answered `PR #256 not GREEN (current=ABANDONED)`
      for `broomva/workspace#256` — freshly created, 3/3 checks green,
-     MERGEABLE/CLEAN — because `GetStimulus/sri#256` (ABANDONED) owned that
+     MERGEABLE/CLEAN — because `Acme/app#256` (ABANDONED) owned that
      state key. Since `watch` is the only transition into GREEN and (1)
      blocked it, `watch → merge-ready → auto-merge` became unreachable.
 
@@ -40,7 +40,7 @@ _FIXTURES = _HERE / "fixtures"
 sys.path.insert(0, str(_SCRIPTS))
 
 # The two repos from the live reproduction.
-SRI = "GetStimulus/sri"
+ACME = "Acme/app"
 WORKSPACE = "broomva/workspace"
 SKILLS = "broomva/skills"
 
@@ -106,7 +106,7 @@ def _raw_rows(p9):
 # ─────────────────────────────────────────────────────────────────────────────
 class TestRepoResolution:
     def test_explicit_flag_beats_everything(self, p9, monkeypatch):
-        monkeypatch.setenv("BROOMVA_P9_REPO", SRI)
+        monkeypatch.setenv("BROOMVA_P9_REPO", ACME)
         assert p9.resolve_repo(WORKSPACE) == WORKSPACE
 
     def test_env_pins_resolution(self, p9, monkeypatch):
@@ -234,8 +234,8 @@ class TestRepoResolution:
         assert "does not reduce to OWNER/REPO" in capsys.readouterr().err
 
     def test_repo_key_is_case_insensitive(self, p9):
-        assert p9.repo_key("GetStimulus/SRI") == p9.repo_key("getstimulus/sri")
-        assert p9.repo_key(SRI) != p9.repo_key(WORKSPACE)
+        assert p9.repo_key("Acme/APP") == p9.repo_key("acme/app")
+        assert p9.repo_key(ACME) != p9.repo_key(WORKSPACE)
 
     def test_state_rows_are_stored_canonical(self, p9):
         """Normalize on write, not just on compare: `row["repo"]` is handed
@@ -246,8 +246,8 @@ class TestRepoResolution:
     def test_case_variant_reads_the_same_state(self, p9):
         """GitHub owner/name are case-insensitive; two spellings must not
         split one logical repo into two keys (that would strand state)."""
-        _watching(p9, 42, "GetStimulus/sri")
-        assert p9.current_pr_state(42, "getstimulus/SRI") == p9.PRState.WATCHING
+        _watching(p9, 42, "Acme/app")
+        assert p9.current_pr_state(42, "acme/APP") == p9.PRState.WATCHING
 
     def test_detection_falls_back_to_git_remote(self, p9, monkeypatch):
         monkeypatch.delenv("BROOMVA_P9_REPO", raising=False)
@@ -295,7 +295,7 @@ class TestRepoResolution:
 class TestCrossRepoConcurrency:
     def test_foreign_repo_row_does_not_hold_the_slot(self, p9):
         cfg = p9.load_policy(_FIXTURES / "policy-good.yaml")  # max=1
-        _watching(p9, 307, SRI, session_id="A")
+        _watching(p9, 307, ACME, session_id="A")
         # Same session, different repo → must not raise.
         p9.enforce_concurrency_ceiling(cfg, session_id="A", repo=SKILLS)
 
@@ -307,16 +307,16 @@ class TestCrossRepoConcurrency:
             p9.enforce_concurrency_ceiling(cfg, session_id="A", repo=SKILLS)
 
     def test_watch_cli_not_blocked_by_other_repo(self, p9, monkeypatch):
-        """The exact refusal from the live repro: an open GetStimulus/sri PR
+        """The exact refusal from the live repro: an open Acme/app PR
         must not refuse `p9 watch 50 --repo broomva/skills`."""
         monkeypatch.setenv("BROOMVA_P9_SESSION", "A")
-        _watching(p9, 307, SRI, session_id="A")
+        _watching(p9, 307, ACME, session_id="A")
         rc = p9.main(["watch", "50", "--repo", SKILLS, "--dry-run"])
         assert rc == p9.EXIT_OK
         assert p9.current_pr_state(50, SKILLS) == p9.PRState.WATCHING
         # Both are in flight, under their own keys.
         assert {(r["repo"], r["pr"]) for r in p9.open_prs()} == {
-            (SRI, 307), (SKILLS, 50)}
+            (ACME, 307), (SKILLS, 50)}
 
     def test_watch_cli_still_blocked_within_a_repo(self, p9, monkeypatch):
         monkeypatch.setenv("BROOMVA_P9_SESSION", "A")
@@ -329,14 +329,14 @@ class TestCrossRepoConcurrency:
         the cross-repo count, not vanish."""
         monkeypatch.setenv("BROOMVA_P9_SESSION", "A")
         monkeypatch.setenv("BROOMVA_P9_REPO", p9.REPO_NONE_SENTINEL)
-        _watching(p9, 307, SRI, session_id="A")
+        _watching(p9, 307, ACME, session_id="A")
         assert p9.main(["watch", "50", "--dry-run"]) == p9.EXIT_CONCURRENCY_CEILING
 
     def test_same_number_two_repos_both_watchable(self, p9, monkeypatch):
         """Two same-numbered PRs in different repos: watching one does not
         block watching the other."""
         monkeypatch.setenv("BROOMVA_P9_SESSION", "A")
-        assert p9.main(["watch", "256", "--repo", SRI, "--dry-run"]) == p9.EXIT_OK
+        assert p9.main(["watch", "256", "--repo", ACME, "--dry-run"]) == p9.EXIT_OK
         assert p9.main(
             ["watch", "256", "--repo", WORKSPACE, "--dry-run"]) == p9.EXIT_OK
         assert len(p9.open_prs()) == 2
@@ -345,7 +345,7 @@ class TestCrossRepoConcurrency:
         """A live watcher on repo A's #42 must not refuse repo B's #42."""
         import os
         monkeypatch.setenv("BROOMVA_P9_SESSION", "A")
-        _watching(p9, 42, SRI, session_id="A", pid=os.getpid())  # alive
+        _watching(p9, 42, ACME, session_id="A", pid=os.getpid())  # alive
         assert p9.main(
             ["watch", "42", "--repo", WORKSPACE, "--dry-run"]) == p9.EXIT_OK
 
@@ -354,26 +354,26 @@ class TestCrossRepoConcurrency:
 # Effect 2 — lifecycle state must not be shadowed across repos
 # ─────────────────────────────────────────────────────────────────────────────
 def _seed_shadow(p9):
-    """The live shape: workspace#256 is freshly GREEN, and `GetStimulus/sri`
+    """The live shape: workspace#256 is freshly GREEN, and `Acme/app`
     #256 walked to ABANDONED.
 
     Row ORDER is load-bearing, and getting it wrong makes every assertion
     below vacuous: a bare-number read returns the *last* row for that number,
     so the foreign repo's terminal events must land last — exactly as they did
-    live, where sri#256 was driven to ABANDONED while workspace#256 sat green
+    live, where app#256 was driven to ABANDONED while workspace#256 sat green
     and unwatchable. Seed the shadow first and a bare read accidentally
     answers correctly.
     """
     _green(p9, 256, WORKSPACE)
-    _green(p9, 256, SRI)
-    _event(p9, 256, SRI, p9.PRState.GREEN, p9.PRState.MERGE_READY)
-    _event(p9, 256, SRI, p9.PRState.MERGE_READY, p9.PRState.ABANDONED)
+    _green(p9, 256, ACME)
+    _event(p9, 256, ACME, p9.PRState.GREEN, p9.PRState.MERGE_READY)
+    _event(p9, 256, ACME, p9.PRState.MERGE_READY, p9.PRState.ABANDONED)
 
 
 class TestCrossRepoLifecycle:
     def test_state_reads_are_repo_scoped(self, p9):
         _seed_shadow(p9)
-        assert p9.current_pr_state(256, SRI) == p9.PRState.ABANDONED
+        assert p9.current_pr_state(256, ACME) == p9.PRState.ABANDONED
         assert p9.current_pr_state(256, WORKSPACE) == p9.PRState.GREEN
 
     def test_merge_ready_not_shadowed_by_foreign_repo(self, p9):
@@ -384,7 +384,7 @@ class TestCrossRepoLifecycle:
         assert rc == p9.EXIT_OK
         assert p9.current_pr_state(256, WORKSPACE) == p9.PRState.MERGE_READY
         # The foreign repo's terminal state is untouched.
-        assert p9.current_pr_state(256, SRI) == p9.PRState.ABANDONED
+        assert p9.current_pr_state(256, ACME) == p9.PRState.ABANDONED
 
     def test_merge_ready_without_flag_uses_resolved_repo(self, p9, monkeypatch):
         """No `--repo`: resolution must be deterministic and still repo-scoped."""
@@ -397,7 +397,7 @@ class TestCrossRepoLifecycle:
         _seed_shadow(p9)
         p9.main(["merge-ready", "256", "--repo", WORKSPACE, "--no-verify"])
         promoted = [r for r in _raw_rows(p9) if r["to_state"] == "MERGE_READY"]
-        assert [r["repo"] for r in promoted] == [SRI, WORKSPACE]
+        assert [r["repo"] for r in promoted] == [ACME, WORKSPACE]
 
     def test_merge_ready_still_refuses_a_non_green_pr(self, p9):
         """Scoping must not turn the gate off."""
@@ -408,26 +408,26 @@ class TestCrossRepoLifecycle:
     def test_merge_ready_refuses_a_pr_it_has_no_state_for(self, p9):
         """The other direction of the same shadow: a foreign repo's GREEN
         #256 must never promote a PR this repo has never watched."""
-        _green(p9, 256, SRI)
+        _green(p9, 256, ACME)
         rc = p9.main(["merge-ready", "256", "--repo", WORKSPACE, "--no-verify"])
         assert rc == p9.EXIT_DEGRADED
         assert p9.current_pr_state(256, WORKSPACE) is None
-        assert p9.current_pr_state(256, SRI) == p9.PRState.GREEN
+        assert p9.current_pr_state(256, ACME) == p9.PRState.GREEN
 
     def test_abandon_is_repo_scoped(self, p9):
         _seed_shadow(p9)
         assert p9.main(["abandon", "256", "--repo", WORKSPACE]) == p9.EXIT_OK
         assert p9.current_pr_state(256, WORKSPACE) == p9.PRState.ABANDONED
-        # sri#256 was already terminal and gained no new row.
+        # app#256 was already terminal and gained no new row.
         assert len([r for r in _raw_rows(p9)
-                    if r["repo"] == SRI and r["to_state"] == "ABANDONED"]) == 1
+                    if r["repo"] == ACME and r["to_state"] == "ABANDONED"]) == 1
 
     def test_abandon_never_writes_an_orphan_row(self, p9, monkeypatch):
         """Read key and write key must be the same. Reading bare-number while
         writing repo-qualified folded a terminal row under a key nothing
         tracks and left the real row open forever."""
         _watching(p9, 600, WORKSPACE)
-        monkeypatch.setenv("BROOMVA_P9_REPO", SRI)  # resolution says elsewhere
+        monkeypatch.setenv("BROOMVA_P9_REPO", ACME)  # resolution says elsewhere
         assert p9.main(["abandon", "600"]) == p9.EXIT_DEGRADED
         # No row was written under the wrong repo, and #600 is still in flight.
         assert [r["repo"] for r in _raw_rows(p9)] == [WORKSPACE]
@@ -439,8 +439,8 @@ class TestCrossRepoLifecycle:
         monkeypatch.setenv("BROOMVA_P9_POLICY",
                            str(_FIXTURES / "policy-with-auto-merge.yaml"))
         _watching(p9, 300, WORKSPACE)  # same number, NOT merge-ready
-        _green(p9, 300, SRI)
-        _event(p9, 300, SRI, p9.PRState.GREEN, p9.PRState.MERGE_READY)
+        _green(p9, 300, ACME)
+        _event(p9, 300, ACME, p9.PRState.GREEN, p9.PRState.MERGE_READY)
 
         calls = []
         monkeypatch.setattr(p9.subprocess, "run",
@@ -448,7 +448,7 @@ class TestCrossRepoLifecycle:
         rc = p9.main(["auto-merge", "300", "--repo", WORKSPACE])
         assert rc == p9.EXIT_DEGRADED
         assert not [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
-        assert p9.current_pr_state(300, SRI) == p9.PRState.MERGE_READY
+        assert p9.current_pr_state(300, ACME) == p9.PRState.MERGE_READY
 
     def test_auto_merge_proceeds_on_its_own_merge_ready(self, p9, monkeypatch):
         """And the converse: a foreign repo's terminal #300 must not veto a
@@ -457,8 +457,8 @@ class TestCrossRepoLifecycle:
                            str(_FIXTURES / "policy-with-auto-merge.yaml"))
         _green(p9, 300, WORKSPACE)
         _event(p9, 300, WORKSPACE, p9.PRState.GREEN, p9.PRState.MERGE_READY)
-        _green(p9, 300, SRI)
-        _event(p9, 300, SRI, p9.PRState.GREEN, p9.PRState.ABANDONED)  # lands last
+        _green(p9, 300, ACME)
+        _event(p9, 300, ACME, p9.PRState.GREEN, p9.PRState.ABANDONED)  # lands last
 
         calls = []
 
@@ -744,15 +744,15 @@ class TestStuckScan:
         """M-S2. Same PR number in two repos must not share one stall-dedup
         marker, or the second repo's stall is silently swallowed."""
         self._live_row(p9, 42, WORKSPACE)
-        self._live_row(p9, 42, SRI)
+        self._live_row(p9, 42, ACME)
         p9.main(["stuck-scan", "--threshold-min", "1", "--json"])
         stuck = json.loads(capsys.readouterr().out)["stuck"]
-        assert sorted(s["repo"] for s in stuck) == sorted([WORKSPACE, SRI])
+        assert sorted(s["repo"] for s in stuck) == sorted([WORKSPACE, ACME])
         assert all(s["notified"] for s in stuck)
         markers = sorted(x.name for x in p9.stuck_markers_dir().iterdir())
         assert len(markers) == 2, markers
 
-    @pytest.mark.parametrize("spelling", ["GetStimulus/sri", "getstimulus/SRI"])
+    @pytest.mark.parametrize("spelling", ["Acme/app", "acme/APP"])
     def test_marker_id_is_case_folded_at_the_call_site(
             self, p9, monkeypatch, spelling):
         """One logical repo must not produce two stall-dedup markers.
@@ -773,7 +773,7 @@ class TestStuckScan:
                             lambda kind, ident: idents.append((kind, ident)) or real(kind, ident))
         self._live_row(p9, 42, spelling)
         p9.main(["stuck-scan", "--threshold-min", "1", "--json"])
-        assert idents == [("pr-watch", "getstimulus/sri-42")]
+        assert idents == [("pr-watch", "acme/app-42")]
 
 
 class TestCeilingScopePolicy:
@@ -798,7 +798,7 @@ class TestCeilingScopePolicy:
         monkeypatch.setenv("BROOMVA_P9_SESSION", "A")
         monkeypatch.setenv("BROOMVA_P9_POLICY",
                            str(self._policy(tmp_path, "global")))
-        _watching(p9, 307, SRI, session_id="A")
+        _watching(p9, 307, ACME, session_id="A")
         assert p9.main(["watch", "50", "--repo", SKILLS,
                         "--dry-run"]) == p9.EXIT_CONCURRENCY_CEILING
 
@@ -806,7 +806,7 @@ class TestCeilingScopePolicy:
         monkeypatch.setenv("BROOMVA_P9_SESSION", "A")
         monkeypatch.setenv("BROOMVA_P9_POLICY",
                            str(self._policy(tmp_path, "repo")))
-        _watching(p9, 307, SRI, session_id="A")
+        _watching(p9, 307, ACME, session_id="A")
         assert p9.main(["watch", "50", "--repo", SKILLS,
                         "--dry-run"]) == p9.EXIT_OK
 

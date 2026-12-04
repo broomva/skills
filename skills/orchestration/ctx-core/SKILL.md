@@ -142,8 +142,8 @@ Invariants, each pinned by a test:
   listed in two scopes; the ambiguous repo has no scope, and the other repos
   are unaffected. A malformed `scopes.yaml` disables every scope. `ctx doctor`
   reports that from any directory and exits 1.
-- **Scopes never cross.** The `sri` and `broomva` stores are separate
-  directories. A test audits every `open()`, `io.open()` and `os.open()` an sri
+- **Scopes never cross.** The `acme` and `broomva` stores are separate
+  directories. A test audits every `open()`, `io.open()` and `os.open()` an acme
   session makes, and finds none under broomva's store.
 - **A hook never blocks a session:**
   - The lock covers the append and nothing else.
@@ -269,10 +269,10 @@ can't be read, is refused until it is moved aside, once per scope. The loop
 moves only such a file and never overwrites an earlier move:
 
 ```bash
-for s in broomva sri; do f=~/.local/state/ctx/$s/compare.jsonl
+for s in broomva acme; do f=~/.local/state/ctx/$s/compare.jsonl
   [ -f "$f" ] && ! head -1 "$f" | grep -q -e '"neither"' -e '"error"' && mv -n "$f" "${f%.jsonl}.prototype.jsonl"; done
 cd ~/broomva && python3 <ctx-core>/scripts/ctx.py doctor --compare --registered <UTC time the hooks were registered>
-cd ~/broomva/work/stimulus/sri && python3 <ctx-core>/scripts/ctx.py doctor --compare --registered <same, or sri's own>
+cd ~/broomva/work/acme && python3 <ctx-core>/scripts/ctx.py doctor --compare --registered <same, or acme's own>
 ```
 
 ## Registration (owner step; an agent does not apply it)
@@ -293,8 +293,8 @@ scopes:
     - ~/broomva/skills       # broomva/skills
     - ~/broomva/bstack       # broomva/bstack
     - ~/broomva/broomva.tech
-  sri:
-    - ~/broomva/work/stimulus/sri
+  acme:
+    - ~/broomva/work/acme
 ```
 
 `ctx doctor --unscoped` then lists every repo that has sessions and is not in
@@ -426,7 +426,7 @@ python3 tests/mutation_check_s1.py   # the System 1 / System 2 / E1 protections,
 | File | Pins |
 |---|---|
 | `test_guard.py` | Every needle at a token start, the boundaries, the guard before the cut, free text rejected end to end and on read, and linear time at 10 KB and 1 MB |
-| `test_scope_isolation.py` | Unscoped is a silent no-op. A worktree shares its main checkout's scope. The filesystem resolver agrees with `git rev-parse`. sri never reads broomva. Per-repo ambiguity. Malformed configs. crm/ and token-shaped cwds. `doctor --unscoped` |
+| `test_scope_isolation.py` | Unscoped is a silent no-op. A worktree shares its main checkout's scope. The filesystem resolver agrees with `git rev-parse`. acme never reads broomva. Per-repo ambiguity. Malformed configs. crm/ and token-shaped cwds. `doctor --unscoped` |
 | `test_lock_contention.py` | A held lock: the hook returns under 200 ms, skips the append, and records the skip. Two concurrent writers: neither blocks, and no line tears. The lock is held under 5 ms with a 10,000-session board |
 | `test_rebuild_determinism.py` | Cache plus tail equals a full rebuild. Any split of the log folds the same. Hooks never write the board under the lock. A torn line is healed. A hand edit is detected and replaced. A replaced log is detected. SessionStart never reads the whole log, and catches a stale cache up across runs |
 | `test_fail_open.py` | A ctx module that fails to import, raises, prints, hangs, gets SIGTERM or exits non-zero: exit 0 and no output every time, under half of Claude Code's 2 s timeout. Only the hang is cut by the self-deadline, and its own record says when. The wall bound against the registered timeout. Hostile stdin. An unwritable store. The miss breadcrumb and its rotation |

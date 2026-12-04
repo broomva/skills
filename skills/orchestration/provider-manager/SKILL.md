@@ -180,7 +180,7 @@ Configuration: `~/.config/broomva/provider-manager.json` (keys: `autoBalance`, `
 `evalIntervalSeconds`, `probeTtlSeconds`, `probeModel`, `versionGate`, `verifiedClaudeVersions`,
 `staleNumbersMinutes`, `codexAccounts`). Set `"autoBalance": false` to log `would_switch` and never
 switch automatically. `codexAccounts` names the Arc space each Codex account re-logs in from:
-`{"codexAccounts": {"carlos@getstimulus.ai": {"arcSpace": "Carlos"}}}`.
+`{"codexAccounts": {"user@example.com": {"arcSpace": "Work"}}}`.
 
 ## Commands
 

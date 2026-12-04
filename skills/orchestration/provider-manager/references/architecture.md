@@ -10,7 +10,7 @@
 ```
                   ┌───────────────────────────────────────────┐
                   │          Arc / Chrome Browser             │
-                  │   Profile 3 (Stimulus) / Default / etc.   │
+                  │   Profile 3 (Work) / Default / etc.       │
                   │   sessionKeyV3 (Cookie in SQLite DB)      │
                   └─────────────────────┬─────────────────────┘
                                         │ Keychain Decryption

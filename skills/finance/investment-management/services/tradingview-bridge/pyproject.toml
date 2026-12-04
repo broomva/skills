@@ -5,7 +5,7 @@ description = "TradingView Pine Script alert webhook bridge — multi-broker pap
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "broomva", email = "devteam@getstimulus.ai" }]
+authors = [{ name = "broomva" }]
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",

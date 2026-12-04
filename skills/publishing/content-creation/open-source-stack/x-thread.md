@@ -44,7 +44,7 @@ github.com/broomva
 ## 5/7 — En producción
 Esto no es teoría. Es el mismo flujo con el que:
 
-🏟 Desplegamos el procurement agent de FIFA World Cup 2026 en Stimulus — miles de vendor requests procesados por AI
+🏟 Desplegamos el procurement agent de FIFA World Cup 2026 en mi trabajo — miles de vendor requests procesados por AI
 
 💻 Construyo todo lo que ves en broomva.tech — cada feature, cada deploy, agentes autónomos gobernados
 

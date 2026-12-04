@@ -57,10 +57,10 @@ def corpus(world, tmp_path):
     c.tool("Write", file_path=ent, content="x")
     c.tool("Read", file_path=ent)
     c.save()
-    # D: a later session in sri -> not in the broomva snapshot at all
-    d = T(world, "sess-d", world.sri, t0 + 10800)
+    # D: a later session in acme -> not in the broomva snapshot at all
+    d = T(world, "sess-d", world.acme, t0 + 10800)
     d.prompt("zebrafish client secret plan")
-    d.tool("Read", file_path=str(world.sri / "plan.md"))
+    d.tool("Read", file_path=str(world.acme / "plan.md"))
     d.save()
     # E: a later session whose search LISTED the entity before the read (an easy hit)
     e = T(world, "sess-e", world.broomva, t0 + 20000)
@@ -88,7 +88,7 @@ def corpus(world, tmp_path):
 def test_truth_is_counterfactual_and_masked(corpus):
     world, meta, snap, _ = corpus
     starts = {s["start"]: s for s in snap["sessions"]}
-    assert len(snap["sessions"]) == 6  # sri's session is not in broomva's snapshot
+    assert len(snap["sessions"]) == 6  # acme's session is not in broomva's snapshot
     by_order = sorted(snap["sessions"], key=lambda s: s["s"])
     needed = [len(s["needed"]) for s in by_order]
     # G and A needed it; B (hook pointer), C (authored) and F (a skill body named it) did not;
@@ -363,7 +363,7 @@ def test_truth_and_the_gate_resolve_a_path_the_same_way(world):
     cfg = world.home / ".config" / "ctx" / "scopes.yaml"
     cfg.write_text(cfg.read_text().replace("    - ~/broomva        #", "    - ~/broomva/vendor/lib\n    - ~/broomva        #"))
     where = ctx_s1.ctx.resolve_scope(str(world.broomva)).where
-    for f in (world.broomva / "scripts" / "gate.py", lib / "notes.md", world.sri / "plan.md", world.other / "x.md"):
+    for f in (world.broomva / "scripts" / "gate.py", lib / "notes.md", world.acme / "plan.md", world.other / "x.md"):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("x")
         truth = R.fetch_objs("Read", {"file_path": str(f)}, where, "broomva", "broomva")
