@@ -740,3 +740,13 @@ def test_a_resumed_claude_session_counts_its_copied_turns_once(tmp_path):
     # The copy has the original's occurrence id, so the ledger stores it once.
     assert len([r for r in rows if r["kind"] == "prompt"]) == 2
     assert T.fold(rows)["written"]["prompts"] == 2
+
+
+def test_any_named_coordinator_is_automation_without_naming_it():
+    """BRO-4377: the filter recognises a coordinator by shape, so no client's name ships in code."""
+    from yia.ledger import has_automation_marker
+    assert has_automation_marker("[acme coordinator] tick 4: dispatch the queue")
+    assert has_automation_marker("Heads up: this came from the acme-app coordinator, run it")
+    assert has_automation_marker("[fleet coordinator] heartbeat")
+    assert not has_automation_marker("can you ask the coordinator what it thinks?")
+    assert not has_automation_marker("I coordinate with acme every week")

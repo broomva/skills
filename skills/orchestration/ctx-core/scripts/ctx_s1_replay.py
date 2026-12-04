@@ -378,6 +378,8 @@ def _excluded_segments() -> list:
             raw = fh.read()
     except FileNotFoundError:
         return []
+    except UnicodeDecodeError as exc:
+        raise ReplayConfigError(f"{path}: not valid UTF-8: {exc}") from exc
     except OSError as exc:
         raise ReplayConfigError(f"{path}: cannot read the replay exclusion config: {exc}") from exc
     try:
@@ -777,6 +779,9 @@ def build_snapshot(scope_id: str, out_dir: Path, days: float = DEFAULT_DAYS, net
     if checkout is not None:
         raise ValueError("refusing to write the E1 snapshot inside the git checkout %s: it is derived from "
                          "private transcripts; use the default %s" % (checkout, default_dir(scope_id)))
+    # Validate the exclusion config before reading anything: a broken one must stop the run
+    # even when no transcript would have reached the per-session check.
+    _excluded_segments()
     now = time.time() if now is None else now
     scopes = ctx.load_scopes()
     if items is None:

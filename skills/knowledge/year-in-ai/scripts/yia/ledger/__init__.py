@@ -52,7 +52,7 @@ HARNESS_INJECTED = (
 #: Matched case-insensitively at the very start of the prompt. These are
 #: anchored because a person also writes "you are right" mid-sentence.
 AUTOMATION_OPENINGS = (
-    "[fleet coordinator", "[coordinator", "[sri coordinator", "respond in one", "follow the heartbeat",
+    "[fleet coordinator", "[coordinator", "respond in one", "follow the heartbeat",
     "previous ai response", "[image: ", "**workflow authoring", "you are the ", "you are an ",
     "you are a ", "you are fleet", "# ", "## ", "authentication successful", "resume. a paseo",
     "run the shell command", "act as the ", "delegated task ",
@@ -60,8 +60,13 @@ AUTOMATION_OPENINGS = (
 
 #: Phrases that mark a prompt as scripted wherever they appear in its first 200 characters.
 AUTOMATION_PHRASES = (
-    "execute it to completion", "run_n=", "from the sri coordinator",
+    "execute it to completion", "run_n=",
 )
+
+#: Any named coordinator ("[<name> coordinator ...", "... from the <name> coordinator") is a
+#: program, whatever the name; naming each one here would publish who runs which fleet.
+_NAMED_COORDINATOR_OPENING = re.compile(r"\[[a-z0-9_.-]+ coordinator\b")
+_NAMED_COORDINATOR_PHRASE = re.compile(r"\bfrom the [a-z0-9_.-]+ coordinator\b")
 
 _COMMAND = re.compile(
     r"<command-name>(?P<name>[^<]*)</command-name>(?:.*?<command-args>(?P<args>.*?)</command-args>)?",
@@ -200,7 +205,8 @@ def is_injected(text: str) -> bool:
 
 def has_automation_marker(text: str) -> bool:
     head = text.strip().lower()[:200]
-    return head.startswith(AUTOMATION_OPENINGS) or any(p in head for p in AUTOMATION_PHRASES)
+    return (head.startswith(AUTOMATION_OPENINGS) or any(p in head for p in AUTOMATION_PHRASES)
+            or bool(_NAMED_COORDINATOR_OPENING.match(head)) or bool(_NAMED_COORDINATOR_PHRASE.search(head)))
 
 
 class exclusive_lock:

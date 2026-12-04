@@ -55,3 +55,26 @@ def test_an_untrustworthy_config_refuses_instead_of_reading_as_empty(scoped_chec
     cfg.write_text(body)
     with pytest.raises(R.ReplayConfigError):
         R.infer_where(repo, None, scopes)
+
+
+def test_a_broken_config_stops_the_snapshot_before_any_transcript_is_read(tmp_path, monkeypatch):
+    """Validation is up front: an empty transcript tree must not let a bad config through."""
+    cfg = tmp_path / "ctx-core.json"
+    cfg.write_text("{not json")
+    monkeypatch.delenv("CTX_REPLAY_EXCLUDE", raising=False)
+    monkeypatch.setenv("CTX_CORE_CONFIG", str(cfg))
+    empty = tmp_path / "transcripts"
+    empty.mkdir()
+    out = tmp_path / "out"
+    with pytest.raises(R.ReplayConfigError):
+        R.build_snapshot("acme-scope", out, network=False, root=empty, items=[], salt=b"s" * 32)
+    assert not (out / "snapshot.jsonl.gz").exists()
+
+
+def test_a_config_that_is_not_utf8_is_a_config_error(tmp_path, monkeypatch):
+    cfg = tmp_path / "ctx-core.json"
+    cfg.write_bytes(b"\xff\xfe{")
+    monkeypatch.delenv("CTX_REPLAY_EXCLUDE", raising=False)
+    monkeypatch.setenv("CTX_CORE_CONFIG", str(cfg))
+    with pytest.raises(R.ReplayConfigError):
+        R._excluded_segments()
