@@ -123,6 +123,30 @@ def load_user_portfolio() -> list:
         return json.load(f)
 
 
+
+def _real_estate_reporters():
+    """Reporter names (lower-case substrings) whose large receivables are real estate.
+
+    Local configuration, never code: `realEstateReceivableReporters` in
+    ~/.config/broomva/wealth-management.json, or the file WEALTH_MGMT_CONFIG names.
+    A missing file lists nothing; an unreadable or mistyped one is an error."""
+    import json, os
+    path = os.path.expanduser(os.environ.get("WEALTH_MGMT_CONFIG", "~/.config/broomva/wealth-management.json"))
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return []
+    names = data.get("realEstateReceivableReporters", []) if isinstance(data, dict) else None
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise ValueError(f"{path}: realEstateReceivableReporters must be a list of strings")
+    return [n.lower() for n in names if n]
+
+
+def _is_real_estate_reporter(reporter):
+    name = (reporter or "").lower()
+    return any(n in name for n in _real_estate_reporters())
+
 def classify_holdings(certs: list, exogena: list, user_portfolio: list, trm: float) -> dict:
     """Classify all holdings into asset classes."""
     classes = {
@@ -192,8 +216,8 @@ def classify_holdings(certs: list, exogena: list, user_portfolio: list, trm: flo
             classes["real_estate"].value_cop += value
             classes["real_estate"].items.append({"entity": reporter, "value": value, "type": "vehiculo"})
         elif "cuenta" in detail and "cobrar" in detail and value > 10_000_000:
-            # Large receivables (e.g. Marval real estate)
-            if "marval" in reporter.lower():
+            # Large receivables from a real-estate developer the user lists locally
+            if _is_real_estate_reporter(reporter):
                 classes["real_estate"].value_cop += value
                 classes["real_estate"].items.append({"entity": reporter, "value": value, "type": "inmueble"})
             else:
