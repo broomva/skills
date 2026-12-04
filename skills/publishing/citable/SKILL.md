@@ -28,6 +28,11 @@ tags:
   - answer-engine
   - publishing
   - linkedin
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/citable"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # citable

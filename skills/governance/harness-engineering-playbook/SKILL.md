@@ -2,6 +2,12 @@
 name: harness-engineering-playbook
 category: governance
 description: Implement OpenAI Harness Engineering practices in any repository. Use when setting up or refactoring agent-first workflows, writing or upgrading AGENTS.md and PLANS.md, creating deterministic smoke/test/lint/typecheck harness commands, defining strict architecture boundaries and data-shape contracts, wiring observability from day 1, and adding entropy-control checks plus CI automation for reliable autonomous runs.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/harness-engineering-playbook"
+  repository: "https://github.com/broomva/skills"
+  credits: "Implements practices from OpenAI's 'Harness Engineering', https://openai.com/index/harness-engineering/"
 ---
 
 # Harness Engineering Playbook

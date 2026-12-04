@@ -27,6 +27,10 @@ license: MIT
 primitive: null
 required: false
 introduced_in: "0.51.3"
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/reel-loop"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # reel-loop

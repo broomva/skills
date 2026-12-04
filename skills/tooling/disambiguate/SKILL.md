@@ -26,6 +26,12 @@ description: >-
   deciding what belongs IN one (use the optional spec-contract companion
   skill), or deciding *what* to build (this
   sharpens a decision already made, it does not make it).
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/disambiguate"
+  repository: "https://github.com/broomva/skills"
+  credits: "Distilled from ASD-STE100 Simplified Technical English (copyright ASD); no rule text or dictionary entries redistributed"
 ---
 
 # disambiguate — make a requirement readable exactly one way

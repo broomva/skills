@@ -23,6 +23,11 @@ when_to_use: |
   sheet", "scheduled work inventory", "fleet act", "fleet recover", "census",
   "close out", "archive the session", "rollover", "successor", "driver
   profile", "janitor-check", "send gate".
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/fleet"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # fleet

@@ -10,6 +10,11 @@ description: >
   goodies add, add to goodies, bookmark this site, save to goodies, bookmark good resource,
   curate website. NOT FOR: internal-only notes without public vault indexing; general web
   searches without curating a resource.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/goodies"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # goodies — Curate, KG-Index, and Publish to Public Goodies Vault

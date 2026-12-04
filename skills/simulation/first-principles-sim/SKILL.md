@@ -24,6 +24,11 @@ description: >-
   faking is the right call (game feel, a shader that only has to look good),
   policy or ontology rollouts (parallax), data-fitted or learned surrogates,
   or driving an existing solver (openrocket-sim).
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/simulation/first-principles-sim"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # first-principles-sim: model the mechanism, let the phenomenon emerge, prove the numbers

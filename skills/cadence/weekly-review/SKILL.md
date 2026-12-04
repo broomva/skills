@@ -6,6 +6,11 @@ description: >
   needs attention. Produces a structured weekly review. Use when the user says "weekly review",
   "week in review", "what happened this week", "weekly summary", "end of week review",
   or at the end of a work week.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/cadence/weekly-review"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Weekly Review

@@ -20,6 +20,10 @@ latent_only: false
 metadata:
   version: 0.1.0
   provenance: distilled from a production VPS hardening session (2026-06)
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/compute/agentic-vps"
+  repository: "https://github.com/broomva/skills"
+license: MIT
 ---
 
 # agentic-vps — provision & harden a box for autonomous agentic development

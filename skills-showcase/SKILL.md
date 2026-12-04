@@ -5,6 +5,11 @@ description: >
   Use when creating social media content about skills, rendering category-based skill visualizations,
   or producing animated showcases of agent capabilities. Triggers on "skills video", "showcase skills",
   "skills thread", "render skills", "social content for skills", or requests to visualize the skills inventory.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills-showcase"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Skills Showcase

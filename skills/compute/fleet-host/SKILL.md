@@ -19,6 +19,10 @@ latent_only: false
 metadata:
   version: 0.2.1
   provenance: BRO-3651 (design, live drill 2026-11-10); BRO-3666 (login-free hosts, agent-operated, 2026-11-11)
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/compute/fleet-host"
+  repository: "https://github.com/broomva/skills"
+license: MIT
 ---
 
 # fleet-host — GCP VMs that join an agent fleet ready to work, and leave without a trace

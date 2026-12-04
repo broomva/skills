@@ -21,6 +21,12 @@ description: >
   ui-ux-pro-max), brand-facing Broomva styling (use arcan-glass), neutral
   artifact research with no design intent (use checkit), or primitive promotion
   (that's a bstack-engine act). Triggers on the phrases above + /design-distill.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/design/design-distill"
+  repository: "https://github.com/broomva/skills"
+  credits: "Moodboard method from handrovermeulen/Obsidian-Dashboard, https://github.com/handrovermeulen/Obsidian-Dashboard"
 ---
 
 # design-distill — references → design system → Claude Design

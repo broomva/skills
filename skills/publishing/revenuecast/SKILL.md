@@ -23,6 +23,11 @@ description: >-
   workflow as a skill (use /skillify); ingesting an external artifact (use
   /checkit); a single blog post or one-off asset (use /blog-post or
   /content-creation directly).
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/revenuecast"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # revenuecast — turn a capability into a self-demonstrating revenue engine
