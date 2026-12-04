@@ -16,11 +16,6 @@ description: |
   invocation. Triggers on "autonomous", "full bstack", "/autonomous",
   "merge autonomously", "automerge", "all green", "be autonomous",
   "let it run", and on bare directives during execution mode.
-license: MIT
-metadata:
-  author: "Broomva <carlosdavidescobar@gmail.com>"
-  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/autonomous"
-  repository: "https://github.com/broomva/skills"
 ---
 
 # autonomous — bstack full-discipline operating mode

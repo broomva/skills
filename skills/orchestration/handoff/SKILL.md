@@ -21,11 +21,6 @@ description: |
   Triggers on "handoff", "fresh session", "clean context", "new session",
   "pickup", "where we left off", "for the next session", "resume tomorrow",
   "for the next agent", "open it cold".
-license: MIT
-metadata:
-  author: "Broomva <carlosdavidescobar@gmail.com>"
-  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/handoff"
-  repository: "https://github.com/broomva/skills"
 ---
 
 # handoff — Fresh-session handoff doc skill
