@@ -12,8 +12,8 @@
  * ## Propose, never replace
  *
  * Nothing here writes. It returns candidates and the `d1 cart add` you may
- * choose to run, because the customer twice preferred a line REMOVED over a
- * wrong substitute, said so explicitly, and was right both times: a shopper
+ * choose to run, because a shopper often prefers a line REMOVED over a
+ * wrong substitute, and is usually right: a shopper
  * knows things about a swap that a name-and-price ranker cannot see. So the
  * ranking's job is not to decide — it is to make the trade-off legible, which
  * is why every candidate carries what CHANGED rather than just a score.

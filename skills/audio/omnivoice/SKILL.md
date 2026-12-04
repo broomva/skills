@@ -2,6 +2,12 @@
 name: omnivoice
 category: audio
 description: "Local TTS, voice cloning, voice design, and video dubbing via the OmniVoice Studio MCP server (open-source ElevenLabs alternative; nothing leaves the machine, runs on MPS/CUDA/CPU). Use when: (1) generating speech from text in any of 646 languages, (2) cloning a voice from a 3-second reference clip, (3) designing a voice by gender/age/accent/pitch/style, (4) dubbing a video into another language, (5) listing voice profiles or personality presets, (6) producing narration where privacy, cost, or absent API keys matter, (7) non-English narration where Edge TTS/kokoro fall short, (8) batch audio for blog posts or content pipelines. Triggers: 'omnivoice', 'voice clone', 'clone this voice', 'tts', 'narrate', 'generate speech', 'voice synthesis', 'dub video', 'voice design', 'local tts', 'multilingual voice', 'narrate this post', 'elevenlabs alternative'."
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/audio/omnivoice"
+  repository: "https://github.com/broomva/skills"
+  credits: "Wraps OmniVoice Studio by debpalash, now VoiceStudio, https://github.com/debpalash/VoiceStudio; not bundled. Current releases are AGPL-3.0; releases before the 2026-06-06 relicense were FSL-1.1-ALv2"
 ---
 
 # OmniVoice
@@ -167,4 +173,4 @@ The MCP server does not expose the dubbing endpoint. The full transcribe → tra
 
 Backend Swagger / OpenAPI: `http://127.0.0.1:3900/docs` (when backend is up).
 
-Upstream: github.com/debpalash/OmniVoice-Studio — FSL-1.1-ALv2 (free for personal/internal/non-commercial; auto-converts to Apache-2.0 two years after each release).
+Upstream: github.com/debpalash/VoiceStudio (formerly OmniVoice-Studio) — AGPL-3.0 since the 2026-06-06 relicense, with a paid commercial licence; releases before that were FSL-1.1-ALv2.

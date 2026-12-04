@@ -81,4 +81,4 @@ Both paths produce the same tool surface; the standalone exists so you can adopt
 
 ## License
 
-MIT — see [LICENSE](LICENSE). OmniVoice Studio itself is FSL-1.1-ALv2 (free for personal/internal use; converts to Apache-2.0 two years after each release).
+MIT — see [LICENSE](LICENSE). OmniVoice Studio itself (now [debpalash/VoiceStudio](https://github.com/debpalash/VoiceStudio)) is AGPL-3.0 since the 2026-06-06 relicense, with a paid commercial licence; releases before that were FSL-1.1-ALv2.

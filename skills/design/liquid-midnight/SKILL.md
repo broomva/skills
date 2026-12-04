@@ -18,6 +18,9 @@ license: Apache-2.0
 metadata:
   version: "0.1.0"
   homepage: "https://github.com/broomva/liquid-midnight"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  repository: "https://github.com/broomva/skills"
+  credits: "Bundles Inter (The Inter Project Authors), JetBrains Mono (The JetBrains Mono Project Authors), Raleway (The Raleway Project Authors) and Roboto Flex (The Roboto Flex Project Authors) under the SIL Open Font License 1.1; see assets/fonts/*-OFL.txt"
 primitive: null
 category: design
 required: false

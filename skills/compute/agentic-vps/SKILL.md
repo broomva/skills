@@ -9,8 +9,8 @@ description: >-
   not by restricting the agent. Composes an idempotent provisioning script, a
   staged firewall/VPN lockout-safe sequence, and a deterministic verification gate.
   USE WHEN setting up a new VPS/cloud box for Claude Code / agentic development,
-  hardening a machine to run coding agents unattended, "set up another machine
-  like srv1692698", provisioning an agent dev host, or auditing whether a box
+  hardening a machine to run coding agents unattended, "set up another agent
+  machine", provisioning an agent dev host, or auditing whether a box
   meets the agentic-host security invariants. NOT FOR generic server hardening
   with no agent on it (that's standard CIS/Lynis), desktop/laptop setup, or
   Kubernetes/multi-tenant clusters. Triggers on "set up a vps for agents",
@@ -19,13 +19,17 @@ description: >-
 latent_only: false
 metadata:
   version: 0.1.0
-  provenance: BRO-1550 (srv1692698 hardening session, 2026-06-25/26)
+  provenance: distilled from a production VPS hardening session (2026-06)
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/compute/agentic-vps"
+  repository: "https://github.com/broomva/skills"
+license: MIT
 ---
 
 # agentic-vps — provision & harden a box for autonomous agentic development
 
 The verb for "make me another machine like the one we just set up." Distilled
-from the srv1692698 session (BRO-1550). It does **not** reimplement server
+from a production VPS hardening session. It does **not** reimplement server
 hardening — it encodes the *capability-preserving model* and the *lockout-safe
 staging sequence* so a future agent reaches for it instead of re-deriving it.
 
@@ -38,10 +42,10 @@ staging sequence* so a future agent reaches for it instead of re-deriving it.
 > the same freedom it has on a local machine — full sudo, open network, any dep,
 > YOLO mode — because a compromise is *contained and reversible*, not *prevented*.
 
-This is the user's standing constraint: **"secure but don't limit capability/autonomy."**
-The model and its threat-model rationale live in
-`research/entities/concept/lethal-trifecta-denial.md` and the playbook at
-`docs/security/2026-06-24-vps-agentic-hardening-playbook.html`.
+The design principle: **"secure but don't limit capability/autonomy."**
+The threat model: an agent with private data, untrusted input and an outbound
+channel can be steered into leaking; this setup denies the combination by
+isolating the box, not by limiting the agent inside it.
 
 ## Hard rules (the lockout-safety sequence)
 
@@ -125,7 +129,5 @@ exists · sandbox config present · git identity set.
 | "Skip the snapshot, it's a fresh box." | The snapshot is the only reversibility. Hard rule 1. |
 
 ## References
-- `research/entities/concept/lethal-trifecta-denial.md` — the security model
-- `docs/security/2026-06-24-vps-agentic-hardening-playbook.html` — full rationale
-- `docs/security/srv1692698-runbook.html` — operations (access/recover/rebuild)
-- `docs/security/srv1692698-provision.sh` — the original instance this generalizes
+- The threat model is summarised at the top of this file; `scripts/` holds the
+  provisioning, staging-check and verification tools it describes.

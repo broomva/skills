@@ -11,6 +11,11 @@ description: >
   MCP servers for bioinformatics (gget-mcp, bio-mcp), (8) Building agentic bioinformatics workflows,
   (9) Ocean biodiversity research, deep-sea species discovery, extremophile enzyme characterization,
   (10) Any task involving genomics, proteomics, transcriptomics, or computational biology.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/science/ocean-genomics"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Ocean Genomics

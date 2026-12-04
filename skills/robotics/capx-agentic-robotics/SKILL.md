@@ -12,6 +12,12 @@ description: >
   (7) Designing auto-synthesized skill libraries for physical manipulation (Voyager-style),
   (8) Integrating agentic robotics with Life Agent OS (Arcan orchestration, Spaces agent networking, Lago persistence),
   (9) Any task involving LLM-based robot control, manipulation benchmarks, robotic code synthesis, or embodied AI agents.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/robotics/capx-agentic-robotics"
+  repository: "https://github.com/broomva/skills"
+  credits: "Based on CaP-X (NVIDIA, Berkeley, Stanford, CMU; MIT), https://github.com/capgym/cap-x, arXiv 2603.22435"
 ---
 
 # CaP-X Agentic Robotics

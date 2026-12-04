@@ -16,6 +16,11 @@ description: |
   lens's quality_bar IS the domain-specific dep-chain trace), P15
   (state snapshot feeds signals), and P13 (dream cycle consolidates
   lens rules from telemetry).
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/role-x"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # role-x — bstack P17 — Lens-Routed Request Articulation

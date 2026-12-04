@@ -142,7 +142,7 @@ describe("a usage error costs nothing and does not depend on D1", () => {
     // Without this, every assertion below passes trivially on any machine or
     // Bun version where the proxy variables are ignored: the request would
     // simply succeed, and a command that made one would still exit 2.
-    const { code } = await run(["region", "--lat", "4.75068", "--lng", "-74.03532"], DEAD_PROXY);
+    const { code } = await run(["region", "--lat", "4.6486", "--lng", "-74.0628"], DEAD_PROXY);
     expect(code).toBe(1);
   }, 30_000);
 
@@ -170,18 +170,18 @@ describe("a usage error costs nothing and does not depend on D1", () => {
     for (const args of [
       ["substitute"],
       ["substitute", "abc"],
-      ["substitute", "abc", "--lat", "4.75068", "--lng", "-74.03532"],
-      ["substitute", "262 OR productId:1", "--lat", "4.75068", "--lng", "-74.03532"],
-      ["substitute", "262", "--limit", "0", "--lat", "4.75068", "--lng", "-74.03532"],
-      ["substitute", "262", "--count", "0", "--lat", "4.75068", "--lng", "-74.03532"],
-      ["substitute", "262", "--count", "abc", "--lat", "4.75068", "--lng", "-74.03532"],
+      ["substitute", "abc", "--lat", "4.6486", "--lng", "-74.0628"],
+      ["substitute", "262 OR productId:1", "--lat", "4.6486", "--lng", "-74.0628"],
+      ["substitute", "262", "--limit", "0", "--lat", "4.6486", "--lng", "-74.0628"],
+      ["substitute", "262", "--count", "0", "--lat", "4.6486", "--lng", "-74.0628"],
+      ["substitute", "262", "--count", "abc", "--lat", "4.6486", "--lng", "-74.0628"],
       // `--sc` is user input that goes straight into a query parameter. The new
       // query guard refuses a non-numeric one — correctly — but as a D1Error
       // reading "This is a bug in d1-cli", which exits 1 and invites a retry of
       // the caller's own typo. Validated up front now, on every command.
       ["substitute", "262", "--sc", "abc"],
       ["search", "leche", "--sc", "../../evil"],
-      ["region", "--lat", "4.75068", "--lng", "-74.03532", "--sc", "1;2"],
+      ["region", "--lat", "4.6486", "--lng", "-74.0628", "--sc", "1;2"],
     ]) {
       const { code } = await run(args, DEAD_PROXY);
       expect({ args, code }).toEqual({ args, code: 2 });
@@ -223,7 +223,7 @@ describe("`d1 stores near` validates BEFORE the network", () => {
     // The comment on this guard states its own failure mode — "silently meaning
     // near and then changing meaning later" — and had no test.
     const { code } = await run(
-      ["stores", "nearby", "--lat", "4.75", "--lng", "-74.03"],
+      ["stores", "nearby", "--lat", "4.65", "--lng", "-74.06"],
       DEAD_PROXY,
     );
     expect(code).toBe(2);
@@ -236,7 +236,7 @@ describe("`d1 stores near` validates BEFORE the network", () => {
     // valid.
     for (const v of ["0", "-3", "abc", "2.7"]) {
       const { code } = await run(
-        ["stores", "near", "--lat", "4.75", "--lng", "-74.03", "--limit", v],
+        ["stores", "near", "--lat", "4.65", "--lng", "-74.06", "--limit", v],
         DEAD_PROXY,
       );
       expect(code).toBe(2);
@@ -245,7 +245,7 @@ describe("`d1 stores near` validates BEFORE the network", () => {
 
   test("`d1 stores near` with a valid limit DOES reach the network", async () => {
     const { code } = await run(
-      ["stores", "near", "--lat", "4.75", "--lng", "-74.03", "--limit", "5"],
+      ["stores", "near", "--lat", "4.65", "--lng", "-74.06", "--limit", "5"],
       DEAD_PROXY,
     );
     expect(code).toBe(1);
@@ -291,15 +291,7 @@ describe("an unreadable registry answer is not exit 3", () => {
         { status: 200, headers: { "Content-Type": "application/json" } },
       )) as unknown as typeof fetch;
     try {
-      const code = await main([
-        "stores",
-        "near",
-        "--lat",
-        "4.75068",
-        "--lng",
-        "-74.03532",
-        "--json",
-      ]);
+      const code = await main(["stores", "near", "--lat", "4.6486", "--lng", "-74.0628", "--json"]);
       expect(code).toBe(1);
     } finally {
       globalThis.fetch = real;

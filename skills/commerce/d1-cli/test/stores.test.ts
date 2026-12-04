@@ -12,7 +12,7 @@ import {
 } from "../src/stores.ts";
 import { D1Error } from "../src/types.ts";
 
-const AT = { lat: 4.75068, lng: -74.03532 };
+const AT = { lat: 4.6486, lng: -74.0628 };
 
 const point = (id: string, distance: number, over: Record<string, unknown> = {}) => ({
   distance,
@@ -199,7 +199,7 @@ describe("nearbyStores", () => {
 
   test("it refuses a coordinate that cannot be a Colombian delivery point", async () => {
     const { client } = paged([[]]);
-    await expect(nearbyStores(client, { lat: -74.03, lng: 4.75 })).rejects.toThrow(D1Error);
+    await expect(nearbyStores(client, { lat: -74.06, lng: 4.65 })).rejects.toThrow(D1Error);
   });
 
   test("the limit is clamped to what the registry can actually serve", async () => {
@@ -309,7 +309,7 @@ describe("the pickup-point endpoint is admitted, and narrowly", () => {
 
   test("its query guard accepts what the CLI actually sends", () => {
     const ok = new URLSearchParams({
-      geoCoordinates: "-74.03532;4.75068",
+      geoCoordinates: "-74.0628;4.6486",
       countryCode: "COL",
       page: "3",
     });
@@ -327,7 +327,7 @@ describe("the pickup-point endpoint is admitted, and narrowly", () => {
   test("a malformed coordinate is refused before it leaves", () => {
     // The comma is the mistake that actually happens — VTEX's own JSON bodies
     // use one for the same pair, and this endpoint wants a semicolon.
-    const bad = new URLSearchParams({ geoCoordinates: "-74.03532,4.75068" });
+    const bad = new URLSearchParams({ geoCoordinates: "-74.0628,4.6486" });
     expect(() => assertAllowedQuery("/api/checkout/pub/pickup-points", bad)).toThrow(
       /geoCoordinates/,
     );
@@ -363,7 +363,7 @@ describe("day numbering", () => {
   });
 });
 
-describe("the short-page rule stands on its own [BRO-2067]", () => {
+describe("the short-page rule stands on its own", () => {
   test("a short page ends the sweep even when the registry reports no total", async () => {
     // The `paging.total` check masked this one: with a total present, 299 of
     // 299 already ended the sweep, so deleting the short-page rule changed
@@ -385,7 +385,7 @@ describe("the short-page rule stands on its own [BRO-2067]", () => {
   });
 });
 
-describe("the page-10 ceiling stands on its own [BRO-2067]", () => {
+describe("the page-10 ceiling stands on its own", () => {
   test("ten FULL pages with no reported total is the cap", () => {
     // With `paging.total` present the total check fires first, so the page-10
     // branch is only reachable when the registry reports no total — the
@@ -404,7 +404,7 @@ describe("the page-10 ceiling stands on its own [BRO-2067]", () => {
   });
 });
 
-describe("renderStores keys its empty branch on the SWEEP [BRO-2067]", () => {
+describe("renderStores keys its empty branch on the SWEEP", () => {
   test("an answer this parser could not read is not 'the registry's answer'", async () => {
     // `swept` counts SURVIVORS of normalization, so 30 unreadable entries leave
     // it at 0 — and the earlier gate on `swept` collapsed exactly like the
@@ -436,7 +436,7 @@ describe("renderStores keys its empty branch on the SWEEP [BRO-2067]", () => {
   });
 });
 
-describe("CodeRabbit round [BRO-2067]", () => {
+describe("CodeRabbit round", () => {
   test("a page nobody could read is not 'every point the registry returns'", async () => {
     // `fresh === 0` fires both for a page of duplicates and for a page this
     // parser could not read a word of. The second is not the registry running

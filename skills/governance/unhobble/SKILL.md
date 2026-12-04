@@ -3,8 +3,8 @@ name: unhobble
 category: governance
 description: >
   Audit and rightsize a context surface — CLAUDE.md, AGENTS.md, a SKILL.md, a
-  system prompt, or a single prompt — against the Claude-5 context-engineering
-  reversals. Measures the surface (token budget, how much of it is phrased as
+  system or single prompt — against the Claude-5 context-engineering
+  reversals. Measures the surface (token budget, share phrased as
   hard rules vs judgment, near-duplicate sections, contradiction candidates,
   filesystem-derivable content, progressive-disclosure gaps), then adjudicates
   each section keep / relocate / delete using a grounding-aware predicate:
@@ -12,15 +12,20 @@ description: >
   that is the only carrier of a behavior is a real bet. Also rewrites prompts
   and skills from prohibition-form into judgment-form. Anthropic deleted >80%
   of Claude Code's system prompt for Claude 5 with no eval loss; this is the
-  repeatable version of that cut. Use when: (1) a CLAUDE.md or AGENTS.md has
-  grown and you want to know what is safe to remove, (2) an agent is ignoring
-  or colliding with its own instructions, (3) a prompt is long and
+  repeatable cut. Use when: (1) a CLAUDE.md or AGENTS.md has
+  grown and you want to know what is safe to remove, (2) an agent ignores
+  or collides with its own instructions, (3) a prompt is long,
   over-constrained and underperforming, (4) auditing a skill for
   over-constraint before publishing, (5) onboarding a repo whose agent context
   was written for an older model. Triggers on unhobble, rightsize, trim my
   CLAUDE.md, audit my CLAUDE.md, is my CLAUDE.md too long, context
   engineering, prune governance, over-constrained, improve this prompt, my
   agent ignores instructions, conflicting instructions, prompt too long.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/unhobble"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # unhobble

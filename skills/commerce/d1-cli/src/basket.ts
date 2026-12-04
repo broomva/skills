@@ -424,7 +424,7 @@ export function fillToBudget(
   // Reaching down the ranking to fill the line is the tempting fix and the wrong
   // one. This line's product is the best VALUE of its set, or the closest MATCH
   // from a category; a cheaper one is neither, and swapping it in silently is
-  // the auto-substitution BRO-2076 exists to forbid. So the count is disclosed
+  // the auto-substitution this CLI forbids. So the count is disclosed
   // and the choice stays with the person.
   //
   // Settled HERE, against the money finally left, rather than inside the loop

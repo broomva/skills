@@ -2,6 +2,11 @@
 name: checkable
 description: "State a problem so that agents can be handed it and the result relied on without inspecting the work. Writes the problem as claims, the check behind each claim, the actions the work may take, and what stays unverified. A checker refuses the statement when it breaks an invariant: a strict shape, a statement pinned to a base, receipts, checks that can fail, independent verifiers, declared order, reversibility classes, checked hand-offs, a declared remainder. A router then lists the skills and services that serve each part. Use when someone says 'make this checkable', '/checkable', 'how would we trust agents with this', 'state this problem for the fleet', or before handing a non-trivial or irreversible problem to autonomous agents, in code or outside it. Not for reviewing finished work (cross-review), turning a repeated mistake into a check (correct), or a one-step task with nothing irreversible in it."
 tier: D
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/checkable"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # checkable

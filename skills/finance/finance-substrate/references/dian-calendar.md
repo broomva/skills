@@ -22,9 +22,11 @@ See `templates/tax-tables-2026.json` → `filing_calendar.deadlines` for the ful
 
 | Year | UVT (COP) | Source |
 |------|-----------|--------|
-| 2024 | 44,007 | DIAN Resolución 001264 |
-| 2025 | 47,065 | DIAN Resolución 001233 |
-| 2026 | 49,799 | Projected (verify when published) |
+| 2024 | 47,065 | DIAN Resolución 000187 de 2023 |
+| 2025 | 49,799 | DIAN Resolución 000193 de 2024 |
+| 2026 | 52,374 | DIAN Resolución 000238 de 2025 |
+
+See `sources.md` for links to the resolutions.
 
 ## Useful DIAN Links
 

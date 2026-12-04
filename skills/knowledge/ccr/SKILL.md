@@ -12,9 +12,15 @@ description: >-
   USE WHEN — a tool output / log / RAG chunk / file is too large for context and
   you want to compress it reversibly; "compress this payload", "shrink this
   before the model", "reversible compression", "cache the original and give me a
-  handle". NOT FOR — loading knowledge-graph entities (that's the kg loader,
-  the retrieval axis); lossless whole-file compression (use gzip); semantic
+  handle". NOT FOR — loading knowledge-graph entities (that is a retrieval
+  tool's job, the retrieval axis); lossless whole-file compression (use gzip); semantic
   summarization that does not need byte-exact recovery.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/ccr"
+  repository: "https://github.com/broomva/skills"
+  credits: "Pattern from Headroom by chopratejas (Apache-2.0), https://github.com/chopratejas/headroom; independent implementation"
 ---
 
 # ccr — reversible payload compression (the payload axis)
@@ -23,12 +29,12 @@ description: >-
 
 Shrink any blob — a tool output, a log, a RAG chunk, a file — **before** it
 enters context, while keeping the original recoverable. The **payload-axis**
-counterpart to a knowledge-graph loader (the **retrieval axis**): kg shrinks
-*which* entities reach the model; ccr shrinks *each blob* that does.
+counterpart to a knowledge-graph loader (the **retrieval axis**): a loader
+shrinks *which* entities reach the model; ccr shrinks *each blob* that does.
 
-Lifted from the **CCR / reversible-compression** component of
-[Headroom](https://github.com/chopratejas/headroom) (28.5k★, Apache-2.0). We
-lifted the *pattern*, not the dependency. Anchor: **BRO-1521**.
+Pattern from the **CCR / reversible-compression** component of
+[Headroom](https://github.com/chopratejas/headroom) (Apache-2.0). This is an
+independent implementation of the *pattern*, not a dependency.
 
 ## The one idea
 
@@ -150,13 +156,19 @@ context_blob = r["view"]                            # feed this to the model
 original = ccr.retrieve(r["handle"])                # expand on demand
 ```
 
-`BROOMVA_CCR_HOME` relocates the content-addressed cache (default
+`CCR_HOME` relocates the content-addressed cache (default
 `~/.cache/broomva/ccr/`, created `0700`) for CI runners and non-standard layouts.
+`BROOMVA_CCR_HOME` is still accepted; `CCR_HOME` wins if both are set.
+
+The cache stores plaintext originals, which can include secrets from tool
+output; delete the cache directory to purge it.
 
 ## Tests
 
+Tests live in the source repo (github.com/broomva/skills):
+
 ```bash
-python3 -m pytest skills/knowledge/ccr/tests/ -q     # 55 tests
+python3 -m pytest skills/knowledge/ccr/tests/ -q     # 56 tests
 python3 skills/knowledge/ccr/tests/test_ccr.py       # no pytest needed
 ```
 
@@ -203,6 +215,4 @@ npx skills add broomva/skills --skill ccr
 
 ## Provenance
 
-- Origin: `/checkit github.com/chopratejas/headroom` → entity `tool/headroom`
-- Pattern sibling: the `kg` loader (retrieval axis) / `llm-as-index-architecture`
-- Ticket: BRO-1521
+Pattern from Headroom (https://github.com/chopratejas/headroom, Apache-2.0); this is an independent implementation.

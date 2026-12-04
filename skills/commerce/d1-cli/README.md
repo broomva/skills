@@ -54,7 +54,9 @@ any endpoint not on it.
 | `GET /api/catalog_system/pub/category/tree/{depth}` | none | `categories` |
 | `GET /api/catalog_system/pub/products/search?fq=skuId:{id}` | none | `substitute` |
 | `GET /api/checkout/pub/regions` | none | `region` |
+| `GET /api/checkout/pub/pickup-points` | none | `stores near` |
 | `POST /api/checkout/pub/orderForm` | none | `cart` |
+| `GET /api/checkout/pub/orderForm/{id}` | none | `cart`, `addresses` (read the cart and its saved address book) |
 | `POST /api/checkout/pub/orderForm/{id}/items` | none | `cart add` |
 | `POST /api/checkout/pub/orderForm/{id}/items/update` | none | `cart set` |
 | `POST /api/checkout/pub/orderForm/{id}/items/removeAll` | none | `cart clear` |
@@ -517,7 +519,7 @@ absence of a payment surface.
 ## Building to a budget
 
 ```bash
-d1 basket --budget 30000 arroz leche aceite huevos --lat 4.75068 --lng=-74.03532
+d1 basket --budget 30000 arroz leche aceite huevos --lat 4.6486 --lng=-74.0628
 ```
 
 Takes a shopping list of **terms**, not SKUs, resolves each to the best value at
@@ -578,7 +580,7 @@ a universal over a sample.
 
 - Cross-basket comparison ("what would this cost in store brands"), which is
   substitution with a brand constraint rather than a stock one. Built and held
-  back — see BRO-2079; its output kept making categorical claims wider than the
+  back: its output kept making categorical claims wider than the
   `--count` window behind them.
 - Reorder from a past order (`d1 reorder <id>`) — buildable from order detail
   into a cart with no new endpoint, and the one thing D1's own account UI

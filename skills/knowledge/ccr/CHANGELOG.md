@@ -2,8 +2,7 @@
 
 ## 0.1.2 — 2026-07-26
 
-The three LOW residuals left open by 0.1.1's P20 round-2 verification
-(BRO-1992). Each was reproduced first; each fix is mutation-proven.
+The three LOW residuals left open by 0.1.1's round-2 review verification. Each was reproduced first; each fix is mutation-proven.
 
 - **`--line-budget 0` did not disable the char budget for multi-line input.**
   `len(ln) <= 0` is false for every non-empty line, so *disabling* the budget
@@ -55,7 +54,7 @@ Tests: 49 → **55**.
 
 ## 0.1.1 — 2026-07-26
 
-Pre-merge hardening pass. A cross-model adversarial review (P20) blocked 0.1.0
+Pre-merge hardening pass. A cross-model adversarial review blocked 0.1.0
 at 4/10 with executed evidence; every finding below was reproduced before it was
 fixed, and every fix is mutation-proven (revert the fix, the named test fails).
 **Several 0.1.0 claims were simply false — they are true now.**
@@ -120,8 +119,8 @@ newline-translated copy). Existing cache records stay valid and verify fine.
 ## 0.1.0 — 2026-06-15
 
 Initial release. Reversible payload-compression primitive lifted from the CCR
-component of [Headroom](https://github.com/chopratejas/headroom) via `/checkit`
-(BRO-1521).
+component of [Headroom](https://github.com/chopratejas/headroom) (Apache-2.0);
+an independent implementation.
 
 - `compress(payload, content_type=auto, filename=hint)` → compact view +
   `ccr://<sha256>` handle; content-addressed local cache of the original.
@@ -132,4 +131,4 @@ component of [Headroom](https://github.com/chopratejas/headroom) via `/checkit`
   (The ReDoS guard covered only one of the two code regexes and the traversal
   guard missed the 64-char handle path — both corrected in 0.1.1 below.)
 - Graduated into the `broomva/skills` monorepo (the portable tier), sibling to
-  the workspace-local `kg` loader (the retrieval axis).
+  a knowledge-graph loader (the retrieval axis).

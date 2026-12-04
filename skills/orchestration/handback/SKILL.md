@@ -18,6 +18,11 @@ description: |
   (4) writing any message whose purpose is to obtain a decision.
   Triggers on "handback", "hand back", "what do you need from me", "what is
   blocking", "blocked on you", "what should I decide", "unblock", "your call".
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/handback"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # handback — end an arc with a work order, not a lab notebook

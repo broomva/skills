@@ -19,6 +19,8 @@ license: MIT
 metadata:
   version: "0.2.0"
   homepage: "https://broomva.tech/skills/tekton"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  repository: "https://github.com/broomva/skills"
 primitive: null
 required: false
 ---

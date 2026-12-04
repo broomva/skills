@@ -6,6 +6,10 @@ description: Shop Tiendas D1 (Colombia, d1.com.co) from the command line — sea
 author: broomva
 license: MIT
 tags: [colombia, d1, tiendas-d1, groceries, vtex, vtex-io, ecommerce, cli, retail, shopping, intelligent-search, regionalization]
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/commerce/d1-cli"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # d1-cli — Tiendas D1 from the command line
@@ -13,6 +17,13 @@ tags: [colombia, d1, tiendas-d1, groceries, vtex, vtex-io, ecommerce, cli, retai
 D1 is Colombia's largest hard-discount grocery chain. Its storefront runs
 **VTEX IO** (account `d1tiendas`), which means the site's own public API is the
 integration surface — no scraping, no admin credentials.
+
+> **Unofficial.** This tool is not affiliated with, endorsed by, or supported by
+> Tiendas D1. It uses D1's public storefront API the way
+> a browser does. Respect D1's terms of use and keep request volume low — do not
+> loop it, scrape the catalogue repeatedly, or run it in parallel. It **never
+> pays**: `cart checkout` prints a URL where a human reviews the total and
+> completes payment on d1.com.co.
 
 ## Invoke
 
@@ -162,9 +173,9 @@ proposition from one that arrives with `Exceso en Azúcares` attached, and only
 the deltas tell them apart.
 
 **Propose it; do not take it.** `substitute` never writes — it prints the
-`d1 cart add` for a human to approve. This is not caution for its own sake: the
-customer twice preferred a line *removed* over a wrong substitute, said so
-explicitly, and was right both times. Present the candidates and the trade-offs;
+`d1 cart add` for a human to approve. This is not caution for its own sake: a
+shopper often prefers a line *removed* over a wrong substitute, and knows things
+about the swap that a name-and-price ranker cannot see. Present the candidates and the trade-offs;
 let the person decide, and be willing to drop the line.
 
 Three things it will tell you that are worth reading:
@@ -228,9 +239,25 @@ than walked through.
 | `substitute <sku>` | what to buy instead, and what changes (`--limit --count`) |
 | `quote <sku>[:qty]...` | price a basket, no cart mutation |
 | `cart [show\|add\|set\|clear\|deliver-to\|checkout]` | build a basket |
-| `login --email` / `--from-cookie` · `whoami` · `logout` | account |
+| `login --email` / `--from-cookie` · `whoami` · `logout` | account (see **Signing in** below) |
+| `addresses` | the account's saved address book, with ids for `cart deliver-to --address-id` |
 | `orders` · `order <id>` | order history (detail is redacted to an allowlist; `--raw` opts in) |
 | `stores near` | D1 shops near a point — locations only, D1 offers no collection |
+
+## Signing in
+
+`d1 login --email <addr>` emails a one-time code; finish with the `--code`
+command it prints. To adopt a session from a browser where you are already
+signed in, pass the session token through the environment or stdin — never as
+a command-line argument, where it would land in shell history and the process
+list:
+
+```bash
+D1_SESSION_TOKEN=... d1 login --from-cookie     # from the environment
+d1 login --from-cookie < token.txt              # from stdin (or `--from-cookie -`)
+```
+
+`--from-cookie <token>` still works for compatibility but prints a warning.
 
 ## Tests
 

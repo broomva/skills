@@ -22,6 +22,11 @@ description: >
   "is the algorithm punishing me", "should I post daily", "does this algorithm
   claim hold up", "which format should I repeat", "3-second hook", "verify this platform
   claim".
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/format-first"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # format-first

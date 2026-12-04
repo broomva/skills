@@ -5,6 +5,9 @@ live, per-station Colombian fuel-price open data.
 
 Dependency-free core (bun + global `fetch`). No install needed to run.
 
+Data: Colombian open data on [datos.gov.co](https://www.datos.gov.co) (SICOM / Ministerio de
+Minas y Energía datasets listed below); see each dataset page for its licence and terms.
+
 ```bash
 bun run src/cli.ts where --city bogota --product gncv --radius 20 --top 5
 ```
@@ -131,5 +134,3 @@ Ordered by *value ÷ blocker*. The 2026-07-02 probes (above) reset the top items
 **Dropped:** the `ba2i-v4xx` station-registry join — the registry is
 municipal-centroid, not exact-pump, so it adds no coordinate precision (proven
 2026-07-02).
-
-Tracked in Linear **BRO-1658** (v0.1) → **BRO-1660** (v0.2).

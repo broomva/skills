@@ -602,7 +602,7 @@ def test_comma_ends_a_noun_stack():
 
 
 # --------------------------------------------------------------------------
-# Regressions from the adversarial review (P20)
+# Regressions from the adversarial review
 #
 # Each of these reproduces a defect the review found by running the checker on
 # input I had not thought of. Ordered by the severity it was reported at.
@@ -810,7 +810,7 @@ def test_leading_imperative_is_not_a_vague_predicate():
 
 
 # --------------------------------------------------------------------------
-# Round-2 adversarial review (P20)
+# Round-2 adversarial review
 #
 # Round 1's fixes were fitted to the example sentences the reviewer named
 # rather than to the classes behind them, so each generalized one step and
@@ -977,7 +977,7 @@ def test_comparative_guard_is_load_bearing():
 
 
 # --------------------------------------------------------------------------
-# Round-3 adversarial review (P20)
+# Round-3 adversarial review
 #
 # Round 3 found that round 2's fixes had the same disease one grammatical step
 # out: the fixtures were the round-2 reviewer's own example shapes, so each fix

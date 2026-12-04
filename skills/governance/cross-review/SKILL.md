@@ -4,6 +4,12 @@ tier: D
 primitive: P20
 category: governance
 description: "bstack P20 (v2.1 Live) — Domain-General Cross-Model Adversarial Review Gate. Builds a verified Neutral Review Packet (`p20_v2_verify.py packet`) with tier-scoped constraints (`code`/`ops`/`spec`/`knowledge`/`general`), dispatches blinded cross-vendor reviewers (Strata A/B/C), derives the /15 profile with majority quorum + reproduced-BLOCKER bypass, emits live `P20-VERDICT: APPROVE|REVISE|STRUCTURAL ... v=2.1` enforced by `p9`, and logs daily telemetry. Legacy v1 rubric & `round-budget.sh` stay supported. Use when: (1) substantive PR (>200 LOC, public API, multi-file, or governance), (2) plan/spec review before implementation, (3) auditing against single-model blind spots, (4) `/autonomous` pre-push gate. Triggers on 'cross-review', 'P20', 'adversarial review', 'anti-slop', 'cross-model gate', 'different evaluator', 'devils advocate gate', 'self-review prohibition'."
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/cross-review"
+  repository: "https://github.com/broomva/skills"
+  credits: "Inspired by Dallionking/cross-model-agents (repository no longer available); the discipline only, no code copied"
 ---
 
 # cross-review — bstack P20 Cross-Model Adversarial Review Gate

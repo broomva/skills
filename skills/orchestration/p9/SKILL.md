@@ -26,6 +26,11 @@ when_to_use: |
   phone", "is the watcher running", "did it notify", "don't make me watch a
   spinner", "productive wait", "p9" — and automatically after any `git push`
   that opens or updates a PR.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/p9"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # P9 — Productive Wait (Wait-Optimizer Skill)

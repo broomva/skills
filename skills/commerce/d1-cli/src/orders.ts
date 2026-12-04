@@ -117,7 +117,7 @@ export async function getOrder(client: D1Client, orderId: string): Promise<unkno
  * ## This list is provisional
  *
  * Derived from VTEX's documented OMS order schema, not from an observed D1
- * order — BRO-2077 wants one real payload to confirm the useful fields are
+ * order — one real payload is still needed to confirm the useful fields are
  * actually reachable. Being wrong here now means over-redacting, which is the
  * survivable direction and what `--raw` is for.
  *
