@@ -83,7 +83,7 @@ def test_session_predicate_requires_the_full_uuid_shape():
                 "11111111-2222-4333-8444.jsonl",                # truncated
                 "11111111222243338444555555555555.jsonl",       # no hyphens
                 "x11111111-2222-4333-8444-555555555555.jsonl",  # prefixed
-                "2772651F-25F3-4AEE-8B5D-B44A9CD2DBFB.jsonl"):  # uppercase
+                "AAAABBBB-CCCC-4DDD-8EEE-FFFF00001111.jsonl"):  # uppercase
         assert not U.is_session_transcript(bad), bad
 
 
