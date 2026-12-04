@@ -158,7 +158,7 @@ BACKGROUND_WRITERS: tuple[tuple[str, str], ...] = (
         ("capacity-history.jsonl", "capacity governor"),
         ("setpoints-eval.json", "setpoint controller"),
         ("loop-health.json", "loop health grader"),
-        ("outcomes/*.json", "outcomes loop: one file per loop (maint, meta, sri)"),
+        ("outcomes/*.json", "outcomes loop: one file per loop (maint, meta, acme)"),
         ("dispatch-gate.jsonl", "dispatch gate hook in every agent session"),
         ("dispatch-contract.jsonl", "dispatch gate hook in every agent session"),
     )),

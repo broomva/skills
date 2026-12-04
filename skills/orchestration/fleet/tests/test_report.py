@@ -149,7 +149,7 @@ def test_an_ask_is_resolved_only_from_the_surfaces_that_raise_it():
                          _surf(_snap([done()]), board={"broomva": {"ok": False, "error": "EIO"}}, **ok))
     # Another scope's board doesn't matter; read and gone, it resolves.
     assert _resolves(_surf(_snap([blocked()]), **ok),
-                     _surf(_snap([done()]), board={"broomva": {"ok": True}, "sri": {"ok": False}}, **ok))
+                     _surf(_snap([done()]), board={"broomva": {"ok": True}, "acme": {"ok": False}}, **ok))
     # Drift is found in the version, the job files and the listing: all three must be read.
     drifted = _surf(_snap([], drift=["job file: state 'paused'"]), **ok)
     assert not _resolves(drifted, _surf(_snap([]), jobs={"ok": False, "error": "x"}, claude_version={"ok": True}))

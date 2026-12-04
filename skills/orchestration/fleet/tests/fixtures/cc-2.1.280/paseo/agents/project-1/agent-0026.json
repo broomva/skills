@@ -1,7 +1,7 @@
 {
  "id": "agent-0026",
  "provider": "claude",
- "cwd": "{HOME}/wt/sri-1",
+ "cwd": "{HOME}/wt/acme-1",
  "workspaceId": "ws-26",
  "createdAt": "2026-09-29T20:09:08.612Z",
  "updatedAt": "2026-09-30T02:45:12.732Z",

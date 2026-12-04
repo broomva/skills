@@ -15,15 +15,15 @@
 ## Trigger
 
 Every fire of a standing coordinator: the `every` tier of `coordinator-tick`
-(broomva) and of `sri-coordinator-tick` (SRI, its own overlay and scope). The
-check below is broomva's snapshot; SRI's census runs from SRI's own overlay.
+(broomva) and of `acme-coordinator-tick` (ACME, its own overlay and scope). The
+check below is broomva's snapshot; ACME's census runs from ACME's own overlay.
 
 ## Steps
 
 1. Enumerate from Paseo's registry, `~/.paseo/agents/*/*.json`, not
    `list_agents`, which under-reports (6 of 34 on 2026-10-08). Live means
    `archivedAt` is null.
-2. Drop every agent outside the overlay's scope. SRI's sessions are SRI's, and
+2. Drop every agent outside the overlay's scope. ACME's sessions are ACME's, and
    are never read, prompted or archived from the broomva side.
 3. Classify each agent left, first match wins (base §4): `self`, `other` (not
    a model session, another orchestrator or its descendant, or a Maestro run

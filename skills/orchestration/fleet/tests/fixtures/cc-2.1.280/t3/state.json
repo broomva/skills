@@ -18,8 +18,8 @@
   },
   {
    "thread_id": "mcp:cccc3333-0000-4000-8000-000000000003",
-   "project_id": "p-sri",
-   "title": "SRI Orchestrator",
+   "project_id": "p-acme",
+   "title": "ACME Orchestrator",
    "provider": "codex_home_a",
    "updated_at": "2026-09-30T23:30:00.000Z",
    "worktree": null
@@ -43,7 +43,7 @@
  ],
  "projects": {
   "p-broomva": "{HOME}/broomva",
-  "p-sri": "{HOME}/client/sri"
+  "p-acme": "{HOME}/client/acme"
  },
  "schedules": [
   {
@@ -66,7 +66,7 @@
   },
   {
    "task_id": "st-3",
-   "title": "SRI coordinator tick",
+   "title": "ACME coordinator tick",
    "enabled": 1,
    "schedule_json": "{\"type\":\"interval\",\"everyMs\":3600000}",
    "thread_id": "mcp:cccc3333-0000-4000-8000-000000000003",

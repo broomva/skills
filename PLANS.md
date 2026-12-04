@@ -36,7 +36,7 @@ initiative and alert titles): Maestro `server/fleet.ts`/`paths.ts` and the loop 
 Verification: pytest (402 + layout), `tests/mutation_check.py` (route mutants added), catalog/md/version lints,
 `fleet reconcile --scope broomva` on the live state, then `install.sh --scope broomva` and one real launchd tick.
 Cross-repo: workspace loop row notes + overlay line (PR); `.control/initiatives/fleet-autonomy.yaml` (owner-merge PR).
-SRI's plist is SRI's: told, never touched. The old release dir stays until both scopes cut over.
+ACME's plist is ACME's: told, never touched. The old release dir stays until both scopes cut over.
 Deploy (after merge): ff `~/broomva/skills`; link `fleet` beside the alias in every per-skill root that
 links `fleet-reconcile` (`~/.claude/skills`, `~/.agents/skills`: `ln -s ~/broomva/skills/skills/orchestration/fleet`),
 since after the pull those links reach only the alias stub. P20 round 1: A 4/10, B 6/10, both on close-out's
@@ -431,7 +431,7 @@ The hooks ship as scripts only. Registering them is an owner step.
 - Structured fields only (the owner's narrowing). No free text is stored, and
   one linear guard covers what is.
 - A repo with no scope is a silent no-op. Nothing under `crm/` is written. The
-  `sri` and `broomva` stores never cross.
+  `acme` and `broomva` stores never cross.
 - Never edit `~/.claude/settings.json`, `~/broomva/.claude/settings.json` or
   any `hooks.json`.
 
@@ -676,7 +676,7 @@ Status: implementation complete; PR #151 lifecycle pending
 Branch: `feature/gh-150-temporal-drift-warnings`
 
 Tracking: `broomva/skills#150` (GitHub fallback; the Linear connector exposes
-only the unrelated Stimulus workspace)
+only an unrelated workspace)
 
 Pull request: `broomva/skills#151`
 

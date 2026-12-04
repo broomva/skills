@@ -20,12 +20,12 @@
       "dream_run_log": null,
       "tick_timeout_min": 15
     },
-    "sri": {
+    "acme": {
       "dispatch_enabled": 1,
       "dry_run": 1,
       "mode": "report",
       "tracker": {"kind": "linear", "team": "STI"},
-      "state_dir": "~/.local/state/fleet-reconcile/sri"
+      "state_dir": "~/.local/state/fleet-reconcile/acme"
     }
   }
 }

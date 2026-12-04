@@ -13,7 +13,7 @@ repo is public, so everything is anonymized before it is written:
   text verbatim;
 - replaced: session ids (fixed fake UUIDs), names, titles, job details and
   questions, prompts, run outputs, label values, and paths. A path is replaced
-  by a template ({HOME}/broomva, {HOME}/client/sri, {HOME}/wt/<scope>-<n>,
+  by a template ({HOME}/broomva, {HOME}/client/acme, {HOME}/wt/<scope>-<n>,
   {HOME}/gone/<n>, {HOME}/other/<n>) chosen by the scope the path was in at
   capture time; tests/conftest.py builds matching repos in a scratch HOME;
 - never copied: a Paseo record's persistence.metadata (the MCP bearer lives
@@ -84,8 +84,8 @@ class Anon:
                 out = "{HOME}/broomva" + ("" if real == w.toplevel else "/sub")
             elif scope == "broomva" and main:
                 out = "{HOME}/broomva/skills"
-            elif scope == "sri" and main:
-                out = "{HOME}/client/sri"
+            elif scope == "acme" and main:
+                out = "{HOME}/client/acme"
             elif scope:
                 out = "{HOME}/wt/%s-%d" % (scope, self.n("wt-" + scope))
             else:
@@ -279,14 +279,14 @@ def capture(out: Path) -> None:
     repo_tpl = {}
     for common_dir, scope in a.scopes.items():
         top = os.path.dirname(common_dir)
-        if scope == "sri":
-            repo_tpl[common_dir] = "{HOME}/client/sri/.git"
+        if scope == "acme":
+            repo_tpl[common_dir] = "{HOME}/client/acme/.git"
         elif top == os.path.realpath(os.path.join(HOME, "broomva", "skills")):
             repo_tpl[common_dir] = "{HOME}/broomva/skills/.git"
         else:
             repo_tpl[common_dir] = "{HOME}/broomva/.git"
     branches = {}
-    for scope in ("broomva", "sri"):
+    for scope in ("broomva", "acme"):
         log = ctx.state_root() / scope / "events.jsonl"
         if not log.is_file():
             continue

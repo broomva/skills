@@ -28,8 +28,8 @@ when_to_use: |
 # fleet
 
 The fleet is every session, PR and loop that Broomva's standing coordinators
-drive: the broomva coordinator (`coordinator-tick`), the SRI coordinator
-(`sri-coordinator-tick`, its own scope), and the hourly reconcile tick that
+drive: the broomva coordinator (`coordinator-tick`), the ACME coordinator
+(`acme-coordinator-tick`, its own scope), and the hourly reconcile tick that
 reads them all. This skill is the entry point. Each thing done to the fleet
 is a **workflow** with its own trigger, steps and a check you can run.
 

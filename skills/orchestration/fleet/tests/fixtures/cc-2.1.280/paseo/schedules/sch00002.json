@@ -11,7 +11,7 @@
   "type": "new-agent",
   "config": {
    "provider": "claude",
-   "cwd": "{HOME}/client/sri"
+   "cwd": "{HOME}/client/acme"
   }
  },
  "status": "active",

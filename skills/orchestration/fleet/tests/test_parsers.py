@@ -232,7 +232,7 @@ def test_every_captured_schedule_parses_without_its_prompt_or_output():
     ("git@github.com:broomva/broomva.tech.git", "broomva/broomva.tech"),
     ("ssh://git@github.com/GetOrg/repo-name.git", "GetOrg/repo-name"),
     ("https://gitlab.com/broomva/skills.git", None),
-    ("https://example.invalid/client/sri.git", None),
+    ("https://example.invalid/client/acme.git", None),
     ("", None),
     (None, None),
 ])

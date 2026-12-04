@@ -71,8 +71,8 @@ cd ~/broomva/skills && git pull            # the checkout the job will run from
 bash skills/orchestration/fleet/scripts/install.sh --scope broomva --dry-run   # see it first
 bash skills/orchestration/fleet/scripts/install.sh --scope broomva
 launchctl kickstart gui/$(id -u)/com.broomva.fleet-reconcile.broomva   # one tick now
-# sri, report-only like everything in phase 1:
-bash skills/orchestration/fleet/scripts/install.sh --scope sri
+# acme, report-only like everything in phase 1:
+bash skills/orchestration/fleet/scripts/install.sh --scope acme
 # remove:
 bash skills/orchestration/fleet/scripts/install.sh --scope broomva --uninstall
 ```
@@ -426,7 +426,7 @@ python3 tests/capture_fixtures.py    # recapture on a new Claude Code version (a
 ## Phase 2: acting under dry run (spec §5.3, §5.5, §5.7, §9 row 2)
 
 Switch a scope with `"mode": "act"` and `"dry_run": 1` in `~/.config/ctx/fleet.json`
-(sri stays at report in every phase, §5.6). Each tick then runs one coordinator
+(acme stays at report in every phase, §5.6). Each tick then runs one coordinator
 after the report: `claude -p --name fleet-coordinator-<scope> --settings
 <state>/coordinator-settings.json --output-format stream-json --verbose
 --permission-mode bypassPermissions --strict-mcp-config --max-budget-usd

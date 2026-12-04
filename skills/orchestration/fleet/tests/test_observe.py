@@ -73,13 +73,13 @@ def test_every_surface_of_the_capture_is_read(world, meta):
 def test_sessions_are_placed_by_the_cores_rule(world, meta):
     snap = _observe(world, meta)
     placed = collections.Counter((s["scope"], s["placement"]) for s in snap["sessions"])
-    assert placed[("broomva", "cwd")] > 0 and placed[("sri", "cwd")] > 0
+    assert placed[("broomva", "cwd")] > 0 and placed[("acme", "cwd")] > 0
     home = str(world.home.resolve())
     for s in snap["sessions"]:
         if s["cwd"].startswith(home + "/gone/"):
             assert s["placement"] in ("board", "worktree-parent", "unplaced")
-        if s["cwd"].startswith(home + "/client/sri") or s["cwd"].startswith(home + "/wt/sri-"):
-            assert s["scope"] == "sri"
+        if s["cwd"].startswith(home + "/client/acme") or s["cwd"].startswith(home + "/wt/acme-"):
+            assert s["scope"] == "acme"
 
 
 def test_the_fake_bearer_never_reaches_a_snapshot_or_report(world, meta):
@@ -114,7 +114,7 @@ def test_the_cap_is_the_configured_one(world, meta):
 
 
 def test_a_slug_that_does_not_resolve_fails_that_repo_and_does_not_read_as_zero(world, meta):
-    snap = _observe(world, meta, scope="sri")
+    snap = _observe(world, meta, scope="acme")
     (repo,) = snap["repos"]
     assert repo["ok"] is False and "not a GitHub slug" in repo["error"] and "prs" not in repo
     rep = report.build(snap, [], True)
@@ -189,12 +189,12 @@ def test_the_scheduled_inventory_lists_this_scopes_schedules_and_launchd_jobs(wo
     assert by_src["launchd"] == 2 and by_src["dream"] == 1
     sch = snap["scheduled"]["surfaces"]["paseo_schedules"]
     assert sch["ok"] and sch["listed"] + sch["other_scopes"] == 5
-    sri = _observe(world, meta, scope="sri")["scheduled"]
-    s2 = sri["surfaces"]["paseo_schedules"]
+    acme = _observe(world, meta, scope="acme")["scheduled"]
+    s2 = acme["surfaces"]["paseo_schedules"]
     # Each schedule is listed in exactly one scope: 1 broomva arc, 1 paused
-    # sri arc and 3 one-shot sri pickups at capture time.
+    # acme arc and 3 one-shot acme pickups at capture time.
     assert (sch["listed"], s2["listed"]) == (1, 4) and s2["other_scopes"] == 1
-    assert not any(i["source"] == "launchd" for i in sri["items"])  # no launchd_prefix for sri
+    assert not any(i["source"] == "launchd" for i in acme["items"])  # no launchd_prefix for acme
 
 
 def test_a_limit_line_is_read_from_the_transcript_tail_for_a_board_death(world, meta):

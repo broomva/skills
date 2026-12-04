@@ -18,7 +18,7 @@
   "--settings",
   "{\"crossSessionInbound\":\"accept\"}"
  ],
- "worktreePath": "{HOME}/client/sri",
+ "worktreePath": "{HOME}/client/acme",
  "worktreeBranch": "worktree-branch-1",
  "name": "background-session-27"
 }

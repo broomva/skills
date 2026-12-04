@@ -361,7 +361,7 @@ def test_resolve_config_block():
         assert root == repo, f"block anchors root at repo (got {root})"
         assert ent == repo / "docs" / "research" / "entities"
         assert cat == repo / "docs" / "research" / "knowledge-index.md"
-        check(True, "knowledge: block → docs/research (SRI opt-in shape)")
+        check(True, "knowledge: block → docs/research (ACME opt-in shape)")
 
         root2, _, _ = kg._resolve_knowledge_paths(start_dir=deep, env={"BROOMVA_ROOT": "/ignored"})
         assert root2 == repo, "config block must beat BROOMVA_ROOT env"
