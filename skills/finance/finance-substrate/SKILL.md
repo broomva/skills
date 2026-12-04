@@ -35,17 +35,17 @@ Self-hosted personal finance and Colombian tax management. No paid aggregators �
 
 ### Gmail institution coverage
 
-| Institution | Email sender | Messages/year | Key data |
-|-------------|-------------|---------------|----------|
-| Thera (salary) | `thera` | ~24 | USD payment amounts, dates |
-| Davivienda | `davivienda` | ~16 | Monthly extractos (PDF), certs |
-| Skandia | `skandia` | ~20 | Pension fund notifications |
-| Nu Colombia | `nu.com.co` | ~20 | Account & rendimientos |
-| Nequi | `nequi` | ~20 | Transaction confirmations |
-| Compensar | `compensar` | ~18 | PILA payment confirmations |
-| RappiPay | `rappipay` | ~11 | Payment notifications |
-| Banco Falabella | `falabella` | ~15 | TC consumos, certs |
-| DIAN | `dian.gov.co` | ~9 | Firma electrónica, RUT, códigos |
+| Institution | Email sender | Key data |
+|-------------|-------------|----------|
+| Foreign-payroll platform (e.g. Deel, Thera; built-in parser: Thera) | `thera` | USD payment amounts, dates |
+| Davivienda | `davivienda` | Monthly extractos (PDF), certs |
+| Skandia | `skandia` | Pension fund notifications |
+| Nu Colombia | `nu.com.co` | Account & rendimientos |
+| Nequi | `nequi` | Transaction confirmations |
+| Compensar | `compensar` | PILA payment confirmations |
+| RappiPay | `rappipay` | Payment notifications |
+| Banco Falabella | `falabella` | TC consumos, certs |
+| DIAN | `dian.gov.co` | Firma electrónica, RUT, códigos |
 
 See `references/gmail-data-sources.md` for GWS CLI patterns, query syntax, and integration strategies.
 
@@ -104,7 +104,7 @@ The primary tax optimization levers for persona natural:
 
 3. **25% renta exenta (R36)**: Art. 206.10 ET
    - Automatic deduction of 25% on rentas de trabajo
-   - Capped at 790 UVT/month
+   - Capped at 790 UVT per year (Art. 206 Num. 10, as amended by Ley 2277/2022 Art. 2)
 
 4. **Medicina prepagada (R39)**: Art. 387 ET
    - Deductible up to 16 UVT/month
@@ -118,7 +118,7 @@ The primary tax optimization levers for persona natural:
    - 50% of GMF (4x1000) paid is deductible
    - Source: all bank certificates report GMF separately
 
-7. **Limitation (R41)**: Total exentas + deducciones capped at 40% of R34 or 5,040 UVT
+7. **Limitation (R41)**: Total exentas + deducciones capped at 40% of R34 or 1,340 UVT per year, whichever is lower (Art. 336 Num. 3, as amended by Ley 2277/2022 Art. 7; 5,040 UVT was the pre-reform cap)
    - Strategy: maximize R35 (AFC + pension voluntaria) first since it's the most impactful before the cap binds
 
 ### Patrimonio Strategy
@@ -164,7 +164,7 @@ Import CSV/OFX/XLSX from any supported bank into the unified ledger.
 
 **Scripts:**
 - `scripts/import_csv.py` — Generic CSV/OFX parser with bank profiles in `importers/*.json`
-- `scripts/import_declaracion.py` — Bulk import from `~/Dropbox/Declaracion/` directory:
+- `scripts/import_declaracion.py` — Bulk import from the documents directory (`$FINANCE_SUBSTRATE_DOCS`, default `~/finance-substrate/docs/`):
   - Bank consolidated XLSX (from bank PDF extraction scripts)
   - Salary XLSX with USD→COP conversion details
   - DIAN exogena XLSX (third-party reported data)
@@ -177,7 +177,7 @@ Import certificados tributarios from financial institutions.
 
 **Script:** `scripts/import_certificates.py --year 2024 --password <CC>`
 
-Extracts data from all certificates in `~/Dropbox/Declaracion/<year>/` using regex patterns. Handles password-protected PDFs. Outputs aggregated tax inputs mapped to Form 210 rows.
+Extracts data from all certificates in `$FINANCE_SUBSTRATE_DOCS/<year>/` using regex patterns. Handles password-protected PDFs. Outputs aggregated tax inputs mapped to Form 210 rows.
 
 ### 3. `trm` — Fetch exchange rates
 
@@ -223,7 +223,9 @@ See `references/dian-muisca-automation.md` for the complete technical reference 
 
 Automate filling and submitting the declaración de renta (Form 210) on DIAN MUISCA using `agent-browser`.
 
-**Script:** `scripts/fill_form210.py --year 2024 --anticipo 0`
+**Script:** `scripts/fill_form210.py --year 2024 --genero "<casilla 286>" --anticipo <amount> [--ciiu "<CIIU from RUT>"]`
+
+Casilla 24 (actividad económica) must match the CIIU code on your RUT, so there is no default: without `--ciiu` the script leaves casilla 24 untouched and prints a notice.
 
 **How it works:**
 1. Runs `tax_projection.py` to compute all casilla values
@@ -269,8 +271,8 @@ agent-browser --headed --session dian open "https://muisca.dian.gov.co/"
 # Dashboard → "Presentar Declaración de Renta" → Select year → Crear
 
 # 3. Generate fill commands from tax projection
-python3 scripts/fill_form210.py --year 2024 --dry-run  # Preview values
-python3 scripts/fill_form210.py --year 2024 > /tmp/fill-210.sh  # Generate script
+python3 scripts/fill_form210.py --year 2024 --genero "<casilla 286>" --dry-run  # Preview values
+python3 scripts/fill_form210.py --year 2024 --genero "<casilla 286>" > /tmp/fill-210.sh  # Generate script
 
 # 4. Execute step by step (review each step before advancing)
 # Each step: snapshot → fill casillas → verify → next step
@@ -283,7 +285,7 @@ python3 scripts/fill_form210.py --year 2024 > /tmp/fill-210.sh  # Generate scrip
 **Important notes:**
 - DIAN rounds all values to thousands (no decimals) — the script does this automatically
 - Field refs (`@eN`) change between sessions — always snapshot before filling
-- For already-filed years (like 2024), DIAN only allows "Corrección" — not new "Inicial"
+- For already-filed years, DIAN only allows "Corrección" — not new "Inicial"
 - The Firmar step requires electronic signature (manual intervention)
 - **Always review values before submitting** — the script fills a draft, it does not auto-submit
 
@@ -323,7 +325,7 @@ Detects data quality issues and signals improvements for agents to act on.
 
 **Self-healing loop:**
 1. Run `self_heal.py` after every import cycle
-2. Issues logged to `.control/improvement-log.jsonl` with severity and suggestions
+2. Issues logged to `~/.finance-substrate/improvement-log.jsonl` with severity and suggestions
 3. Agents (Claude or any LLM) read the log and take corrective action:
    - `unknown_institution` → create new `parsers/<name>.json`
    - `low_extraction_confidence` → update parser regex patterns for changed PDF format
@@ -333,11 +335,11 @@ Detects data quality issues and signals improvements for agents to act on.
 4. After fix, re-run `self_heal.py` to verify the issue is resolved
 
 **For agents reading this skill:**
-When invoked, always run `python3 scripts/self_heal.py --year <year>` after importing data. If issues are found, read `.control/improvement-log.jsonl` for the latest signals and fix the root cause before proceeding with tax projection or form filling. The control metalayer in `.control/commands.yaml` defines the actuators (create-parser, update-parser, fix-xlsx-schema) that map to each signal type.
+When invoked, always run `python3 scripts/self_heal.py --year <year>` after importing data. If issues are found, read `~/.finance-substrate/improvement-log.jsonl` for the latest signals and fix the root cause before proceeding with tax projection or form filling.
 
 ### 11. `budget` — Monthly Budget Planner
 
-**Script:** `scripts/budget_planner.py --monthly-usd 8000 --year 2025`
+**Script:** `scripts/budget_planner.py --monthly-usd <usd> --year 2025 [--parafiscales <cop> --vol-pension-annual <cop> --fixed-deductions <cop> --retenciones <cop>]` (unset amounts default to 0)
 
 Computes monthly budget allocation for a Colombian resident earning USD salary.
 
@@ -358,7 +360,7 @@ Aggregates patrimonio from all data sources for Form 210 R29/R30/R31.
 
 **Sources:**
 - Certificates: bank account saldos, investment funds, pension funds
-- Exogena: real estate (a real-estate developer), vehicle (Bogotá avalúo), stocks (a listed stock), third-party reported saldos
+- Exogena: real estate, vehicles (municipal avalúo), listed shares, third-party reported saldos
 - Manual entries: `--add-asset "Cash" 5000000 --add-debt "Loan" 3000000`
 
 **Deduplication:** When the same asset appears in both certificates and exogena, uses the higher value and flags the overlap.
@@ -382,7 +384,7 @@ Generates comprehensive accounting and tax report in Markdown format, covering:
 Searches Gmail for tax-relevant documents from all financial institutions using GWS CLI (`gws`).
 
 **Sources searched:**
-- **Thera** — salary payment confirmations (extracts USD amount and employer)
+- **Foreign-payroll platform** (e.g. Deel, Thera; built-in parser reads Thera's format) — salary payment confirmations (extracts USD amount and payer)
 - **Davivienda** — extractos, certificados, transaction notifications
 - **Nu Colombia** — account notifications
 - **Nequi** — transaction notifications
@@ -394,8 +396,8 @@ Searches Gmail for tax-relevant documents from all financial institutions using 
 
 **Capabilities:**
 - Search by year with automatic date filtering
-- Extract salary amounts from Thera payment emails ($USD parsed from body)
-- Download PDF/XLSX attachments to `~/Dropbox/Declaracion/<year>/Gmail/`
+- Extract salary amounts from payroll-platform payment emails ($USD parsed from body)
+- Download PDF/XLSX attachments to `$FINANCE_SUBSTRATE_DOCS/<year>/Gmail/` (attachment names are reduced to a bare filename; nothing is written outside that directory)
 - Filter by single source: `--source thera`
 
 **Requires:** GWS CLI installed and authenticated (`npx skills add googleworkspace/cli`, `gws auth login`)
@@ -423,7 +425,10 @@ finance-substrate/
 │   ├── budget_planner.py         # Monthly budget allocation with tax savings
 │   ├── patrimonio_calc.py        # Net worth calculator (R29/R30/R31)
 │   ├── gmail_collector.py        # Gmail search for tax docs & salary payments
-│   └── self_heal.py              # Validation, anomaly detection, self-healing
+│   ├── self_heal.py              # Validation, anomaly detection, self-healing
+│   ├── test_runtime_guard.py     # Regression: every script carries the 3.10 guard
+│   ├── test_gmail_collector.py   # Regression: attachment names cannot escape
+│   └── test_fill_form210.py      # Regression: casilla 24 is never guessed
 ├── importers/
 │   ├── davivienda.json           # Column mappings & date format
 │   ├── nubank.json               # Column mappings & date format
@@ -432,18 +437,20 @@ finance-substrate/
 ├── templates/
 │   ├── tax-tables-2024.json      # DIAN tax brackets (UVT $47,065)
 │   ├── tax-tables-2025.json      # DIAN tax brackets (UVT $49,799)
-│   ├── tax-tables-2026.json      # DIAN tax brackets (projected)
+│   ├── tax-tables-2026.json      # DIAN tax brackets (UVT $52,374)
 │   └── categories.json           # Default category taxonomy (40+ rules)
-├── references/
-│   ├── dian-calendar.md          # Filing deadlines by NIT suffix
-│   ├── dian-muisca-automation.md # MUISCA browser automation reference
-│   ├── estatuto-tributario.md    # ET article citations for all Form 210 rows
-│   ├── gmail-data-sources.md     # Gmail/GWS CLI patterns for all institutions
-│   └── data-architecture.md      # Document flow and storage governance
-├── reports/
-│   └── financial-report-2025.md  # Comprehensive annual report with projections
-└── README.md                     # Setup & usage
+├── parsers/                      # Declarative certificate parsers (one per institution)
+└── references/
+    ├── dian-calendar.md          # Filing deadlines by NIT suffix
+    ├── dian-muisca-automation.md # MUISCA browser automation reference
+    ├── estatuto-tributario.md    # ET article citations for all Form 210 rows
+    ├── gmail-data-sources.md     # Gmail/GWS CLI patterns for all institutions
+    ├── data-architecture.md      # Document flow and storage governance
+    └── sources.md                # Primary sources for the tax constants
 ```
+
+Source documents (PDFs, XLSX) are read from `$FINANCE_SUBSTRATE_DOCS`
+(default `~/finance-substrate/docs/`), one sub-directory per tax year.
 
 ## Data Directory (user-local, not in skill repo)
 
@@ -461,6 +468,7 @@ finance-substrate/
 │   └── projections/              # Saved tax projections
 ├── fx/
 │   └── trm-history.jsonl         # TRM rate history
+├── improvement-log.jsonl         # self_heal.py signals
 └── invoices/
     ├── issued/                   # Outgoing e-invoices
     └── received/

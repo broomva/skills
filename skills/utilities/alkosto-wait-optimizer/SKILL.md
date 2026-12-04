@@ -1,12 +1,17 @@
 ---
 name: alkosto-wait-optimizer
-category: commerce
+category: utilities
 description: Estimate optimal waiting time for Alkosto's "every 25/50 customers" promotion using either checkout-flow observations or winner announcement timestamps. Use when the user asks how long to wait, wants a probability-based cutoff, or needs a fast in-store decision rule with uncertainty handling.
 ---
 
 # Alkosto Wait Optimizer
 
 Use this skill to estimate how long to wait for the next promotion winner event.
+
+> **Unofficial.** Not affiliated with, endorsed by, or supported by Alkosto.
+> The promotion's terms (the 25/50 thresholds, eligible days, prizes) are set by
+> the store and may change at any time — check the current terms in store before
+> relying on an estimate. The output is a statistical estimate, not a guarantee.
 
 ## Workflow
 
@@ -82,7 +87,8 @@ Decision rule:
 
 ## Script
 
-Use `scripts/calc_wait.py` for deterministic calculations:
+The primary entry point is `scripts/calc_wait.py` (Python 3, standard library
+only). Use it for deterministic calculations:
 
 ```bash
 python3 scripts/calc_wait.py --input-json '{"mode":"purchase_rate","is_weekend_or_holiday":true,"model":"global","observed_purchases":5,"observed_minutes":2,"observed_lanes":5,"total_open_lanes":15}'

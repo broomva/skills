@@ -6,9 +6,9 @@ Allocates income across parafiscales, AFC/pension contributions,
 tax savings fund, and living expenses.
 
 Usage:
-    python3 budget_planner.py --monthly-usd 8000 --year 2025
-    python3 budget_planner.py --monthly-usd 8000 --year 2025 --deadline 2026-10-01
-    python3 budget_planner.py --monthly-usd 8000 --year 2025 --parafiscales 0
+    python3 budget_planner.py --monthly-usd 5000 --year 2025
+    python3 budget_planner.py --monthly-usd 5000 --year 2025 --deadline 2026-10-01
+    python3 budget_planner.py --monthly-usd 5000 --year 2025 --parafiscales 1500000
 """
 
 
@@ -111,12 +111,12 @@ def main():
     parser = argparse.ArgumentParser(description="Monthly budget planner")
     parser.add_argument("--monthly-usd", type=float, required=True, help="Monthly salary in USD")
     parser.add_argument("--year", type=int, default=2025, help="Tax year")
-    parser.add_argument("--parafiscales", type=float, default=0, help="Monthly PILA payment (COP)")
+    parser.add_argument("--parafiscales", type=float, default=0, help="Monthly PILA payment (COP); 0 if none")
     parser.add_argument("--afc-annual", type=float, default=0, help="Annual AFC target (0 = auto from optimizer)")
-    parser.add_argument("--vol-pension-annual", type=float, default=20000000, help="Annual voluntary pension")
+    parser.add_argument("--vol-pension-annual", type=float, default=0, help="Annual voluntary pension (COP)")
     parser.add_argument("--fixed-deductions", type=float, default=0, help="Annual fixed deductions (medicina + GMF + e-inv)")
     parser.add_argument("--anticipo-anterior", type=float, default=0, help="Anticipo from prior year")
-    parser.add_argument("--retenciones", type=float, default=1400000, help="Estimated annual retenciones")
+    parser.add_argument("--retenciones", type=float, default=0, help="Estimated annual retenciones (COP)")
     parser.add_argument("--deadline", type=str, default=None, help="Filing deadline date (YYYY-MM-DD), auto-computes months remaining")
     parser.add_argument("--months-to-deadline", type=int, default=12, help="Months until filing deadline (fallback if --deadline not given)")
     parser.add_argument("--trm", type=float, default=0, help="Override TRM rate (0 = use latest)")

@@ -363,7 +363,7 @@ describe("day numbering", () => {
   });
 });
 
-describe("the short-page rule stands on its own [BRO-2067]", () => {
+describe("the short-page rule stands on its own", () => {
   test("a short page ends the sweep even when the registry reports no total", async () => {
     // The `paging.total` check masked this one: with a total present, 299 of
     // 299 already ended the sweep, so deleting the short-page rule changed
@@ -385,7 +385,7 @@ describe("the short-page rule stands on its own [BRO-2067]", () => {
   });
 });
 
-describe("the page-10 ceiling stands on its own [BRO-2067]", () => {
+describe("the page-10 ceiling stands on its own", () => {
   test("ten FULL pages with no reported total is the cap", () => {
     // With `paging.total` present the total check fires first, so the page-10
     // branch is only reachable when the registry reports no total — the
@@ -404,7 +404,7 @@ describe("the page-10 ceiling stands on its own [BRO-2067]", () => {
   });
 });
 
-describe("renderStores keys its empty branch on the SWEEP [BRO-2067]", () => {
+describe("renderStores keys its empty branch on the SWEEP", () => {
   test("an answer this parser could not read is not 'the registry's answer'", async () => {
     // `swept` counts SURVIVORS of normalization, so 30 unreadable entries leave
     // it at 0 — and the earlier gate on `swept` collapsed exactly like the
@@ -436,7 +436,7 @@ describe("renderStores keys its empty branch on the SWEEP [BRO-2067]", () => {
   });
 });
 
-describe("CodeRabbit round [BRO-2067]", () => {
+describe("CodeRabbit round", () => {
   test("a page nobody could read is not 'every point the registry returns'", async () => {
     // `fresh === 0` fires both for a page of duplicates and for a page this
     // parser could not read a word of. The second is not the registry running

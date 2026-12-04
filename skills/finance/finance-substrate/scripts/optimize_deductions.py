@@ -14,9 +14,9 @@ Constraints (post-Ley 2277/2022):
   6. Voluntary pension permanence >= 10 years (Art. 126-1 ET)
 
 Usage:
-    python3 optimize_deductions.py --gross-income 0 --year 2024 \\
-        --social-security-incr 0 --medicina-prepagada 0 \\
-        --gmf 0 --einvoice-1pct 0
+    python3 optimize_deductions.py --gross-income 200000000 --year 2024 \\
+        --social-security-incr 30000000 --medicina-prepagada 3000000 \\
+        --gmf 300000 --einvoice-1pct 250000
 
     python3 optimize_deductions.py --from-projection
 """

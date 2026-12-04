@@ -214,11 +214,11 @@ agent-browser snapshot -i                   # Get field refs for this step
 ```bash
 # After snapshot, find the textbox for a casilla and fill it
 # Example: Step 2, casilla 297 (e-invoice value)
-agent-browser fill @e10 "0"          # Casilla 297
+agent-browser fill @e10 "<casilla-297-value>"  # Casilla 297
 agent-browser press Tab                     # Trigger auto-compute of casilla 28
 
 # Example: Step 3, casilla 29 (patrimonio bruto)
-agent-browser fill @eNN "0"         # Replace @eNN with actual ref
+agent-browser fill @eNN "<patrimonio-bruto>"  # Replace @eNN with actual ref
 
 # DIAN auto-computes derived casillas (disabled fields)
 # Only fill editable casillas — skip computed ones
@@ -227,8 +227,8 @@ agent-browser fill @eNN "0"         # Replace @eNN with actual ref
 ### Using the Filler Script
 ```bash
 # Generate fill commands from the tax projection
-python3 scripts/fill_form210.py --year 2024 --dry-run    # Preview
-python3 scripts/fill_form210.py --year 2024 > /tmp/fill.sh  # Script
+python3 scripts/fill_form210.py --year 2024 --genero "<casilla 286>" --dry-run    # Preview
+python3 scripts/fill_form210.py --year 2024 --genero "<casilla 286>" > /tmp/fill.sh  # Script
 
 # The script outputs agent-browser commands with placeholder refs
 # Replace <REF_casilla_NNN> with actual @eN refs after each snapshot

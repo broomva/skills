@@ -291,15 +291,7 @@ describe("an unreadable registry answer is not exit 3", () => {
         { status: 200, headers: { "Content-Type": "application/json" } },
       )) as unknown as typeof fetch;
     try {
-      const code = await main([
-        "stores",
-        "near",
-        "--lat",
-        "4.6486",
-        "--lng",
-        "-74.0628",
-        "--json",
-      ]);
+      const code = await main(["stores", "near", "--lat", "4.6486", "--lng", "-74.0628", "--json"]);
       expect(code).toBe(1);
     } finally {
       globalThis.fetch = real;

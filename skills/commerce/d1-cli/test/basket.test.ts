@@ -410,7 +410,7 @@ describe("a filled line always has a price", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Defects found by the cross-model review gate (P20)
+// Defects found by cross-model review
 // ---------------------------------------------------------------------------
 
 describe("the dominant measure is decided deterministically", () => {
@@ -1320,7 +1320,7 @@ describe("the pack-price disclosure does not overclaim about D1's data", () => {
   });
 });
 
-describe("an over-budget line says what else would have fitted [BRO-2086]", () => {
+describe("an over-budget line says what else would have fitted", () => {
   test("chooseBest carries the runners-up it passed over", () => {
     const best = chooseBest([
       product("a", "ARROZ 1KG", 5_000, { measure: "kg", amount: 1 }),
@@ -1431,7 +1431,7 @@ describe("an over-budget line says what else would have fitted [BRO-2086]", () =
   });
 
   test("the ticket's own scenario, end to end through buildBasket", async () => {
-    // BRO-2086 as filed: the closest replacement does not fit, a cheaper one in
+    // The reported scenario: the closest replacement does not fit, a cheaper one in
     // the same sweep would, and the line was dropped saying nothing about it.
     const plan = await buildBasket(
       fakeClient({
@@ -1449,7 +1449,7 @@ describe("an over-budget line says what else would have fitted [BRO-2086]", () =
     const l = plan.lines[0];
     expect(l?.status).toBe("over-budget");
     // The CLOSEST match is still what was chosen — this fix reports, it does not
-    // re-pick. Swapping in the cheaper one is the auto-substitution BRO-2076
+    // re-pick. Swapping in the cheaper one is the auto-substitution this CLI
     // forbids, and the whole point of option 1 is that it does not happen.
     expect(l?.product?.name).toBe("HUEVO AA X36 BANDEJA");
     expect(l?.affordableAlternatives).toBe(1);
@@ -1463,7 +1463,7 @@ describe("an over-budget line says what else would have fitted [BRO-2086]", () =
   });
 });
 
-describe("the affordability claim agrees with the money actually left [BRO-2086]", () => {
+describe("the affordability claim agrees with the money actually left", () => {
   test("a line that spends AFTER the refusal cannot leave the claim stranded", () => {
     // The count was taken inside the loop, against the budget left at the moment
     // of refusal. Lines after it keep spending, so the basket printed
@@ -1501,7 +1501,7 @@ describe("the affordability claim agrees with the money actually left [BRO-2086]
   });
 });
 
-describe("a printed command stays ONE command [BRO-2086]", () => {
+describe("a printed command stays ONE command", () => {
   test("a hostile term cannot break out of its quoting", () => {
     // These are the first lines in present.ts to interpolate data into
     // something a reader — or an agent, since every command here has a --json
@@ -1573,7 +1573,7 @@ describe("a printed command stays ONE command [BRO-2086]", () => {
   });
 });
 
-describe("a downgraded line carries no trace of prices it cannot offer [BRO-2086]", () => {
+describe("a downgraded line carries no trace of prices it cannot offer", () => {
   test("nothing-in-stock drops its alternatives", () => {
     const plan = fillToBudget(
       [line({ term: "arroz", price: undefined, alternatives: [1_000, 2_000] })],
@@ -1584,7 +1584,7 @@ describe("a downgraded line carries no trace of prices it cannot offer [BRO-2086
   });
 });
 
-describe("an alternative must be a real price [BRO-2086]", () => {
+describe("an alternative must be a real price", () => {
   test("zero, negative and infinite prices are not 'cheaper matches that fit'", () => {
     // `packPrices` blocks these today, but `fillToBudget` is exported and
     // `alternatives` is public — the same "the exported type permits a caller
@@ -1618,7 +1618,7 @@ describe("an alternative must be a real price [BRO-2086]", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BRO-2110 — a line is filled from products that NAME the term
+// A line is filled from products that NAME the term
 //
 // D1's search is loose: `huevos` returns 139 matches including yogurt and
 // mozzarella. `chooseBest` takes its measure census over whatever it is handed,
@@ -1630,7 +1630,7 @@ describe("an alternative must be a real price [BRO-2086]", () => {
 // only against the predicate: the same fix applied at one call site and tested
 // at the other is the defect class this skill has hit six times.
 
-describe("buildBasket — term relevance (BRO-2110)", () => {
+describe("buildBasket — term relevance", () => {
   // Two kg-measured off-term products against one unit-measured egg. Remove the
   // filter and kg wins the census, the egg is never ranked at all, and the
   // cheapest-per-kg product — the yogurt — fills the line. That is the live bug.
@@ -1758,7 +1758,7 @@ describe("buildBasket — term relevance (BRO-2110)", () => {
 // asked for do not. Live case is `pasta` — D1 names dry pasta by shape and
 // four kitchen utensils carry the word, so the filter kept a tong and dropped
 // the aisle. Disclosing only the empty case cannot reach this.
-describe("buildBasket — narrowing that changes the pick is disclosed (BRO-2110)", () => {
+describe("buildBasket — narrowing that changes the pick is disclosed", () => {
   const pastaPage = [
     // The real pasta. Neither is NAMED "pasta" — D1 names it by shape.
     wire("295", "Spaghetti Deliziare 500 G", { price: 3990, unit: "Gr", value: "500" }),

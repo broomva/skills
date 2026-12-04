@@ -15,9 +15,9 @@ gws auth login  # Opens browser for Google OAuth
 
 | Source | Query | Data extracted | Tax relevance |
 |--------|-------|---------------|---------------|
-| **Thera** | `from:thera received payment` | USD amount, employer name, payment date | R32 ingresos brutos (salary in USD) |
+| **Foreign-payroll platform** (e.g. Deel, Thera) | `from:thera received payment` (built-in parser: Thera) | USD amount, payer name, payment date | R32 ingresos brutos (salary in USD) |
 
-**Thera email format:**
+**Thera email format** (the format the built-in parser reads; adapt the query and regex for another platform):
 ```
 Subject: You just received a payment!
 Body: "You received USD XXXX for your contract with <Employer> on Thera."
@@ -135,9 +135,9 @@ gws sheets spreadsheets values update --params '{"spreadsheetId": "...", "range"
 ```bash
 # Create reminders for filing deadlines
 gws calendar events insert --params '{"calendarId": "primary"}' --json '{
-  "summary": "DIAN Renta AG 2025 - Fecha límite (CC ...NN)",
-  "start": {"date": "2026-09-30"},
-  "end": {"date": "2026-10-01"},
+  "summary": "DIAN Renta AG 2025 - Fecha límite (NIT suffix <NN>)",
+  "start": {"date": "<YYYY-MM-DD>"},
+  "end": {"date": "<YYYY-MM-DD+1>"},
   "reminders": {"useDefault": false, "overrides": [{"method": "email", "minutes": 10080}]}
 }'
 ```

@@ -516,7 +516,7 @@ describe("an apartment address survives to the wire", () => {
       {
         street: "Calle 1 # 2-3",
         complement: "Torre A Apto 101",
-        neighborhood: "Conjunto Ejemplo",
+        neighborhood: "Barrio Ejemplo",
         reference: "Conjunto Ejemplo",
         city: "Bogotá",
         state: "DC",
@@ -524,7 +524,7 @@ describe("an apartment address survives to the wire", () => {
     );
     const sent = JSON.parse(calls[0].body ?? "{}").selectedAddresses[0];
     expect(sent.complement).toBe("Torre A Apto 101");
-    expect(sent.neighborhood).toBe("Conjunto Ejemplo");
+    expect(sent.neighborhood).toBe("Barrio Ejemplo");
     expect(sent.reference).toBe("Conjunto Ejemplo");
     expect(sent.street).toBe("Calle 1 # 2-3");
     // and the coordinate order gotcha still holds
@@ -547,19 +547,19 @@ describe("saved addresses — the customer's own, not ours", () => {
     shippingData: {
       availableAddresses: [
         {
-          addressId: "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          addressId: "853e70e3273814bed1b11b493536e895e0f277bc",
           addressType: "residential",
           street: "CL 1",
           number: "2 - 3",
-          complement: "Torre A Apto 101",
+          complement: "TA-101 Conjunto Ejemplo",
           neighborhood: "BARRIO EJEMPLO",
           city: "BOGOTÁ, D.C.",
           postalCode: "110111",
-          geoCoordinates: [-74.0628, 4.6486],
+          geoCoordinates: [-74.06275108413305, 4.648736575516661],
         },
         // Nine of these accumulated in a live account, one per deliver-to call.
         {
-          addressId: "0e0e0e0e0e0e",
+          addressId: "a7f88362a212",
           street: null,
           city: null,
           geoCoordinates: [-74.0628, 4.6486],
@@ -572,7 +572,7 @@ describe("saved addresses — the customer's own, not ours", () => {
     const { impl } = stub(WIRE);
     const a = await listAddresses(new D1Client({ fetchImpl: impl }), "of1");
     expect(a).toHaveLength(2);
-    expect(a[0].addressId).toBe("0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f");
+    expect(a[0].addressId).toBe("853e70e3273814bed1b11b493536e895e0f277bc");
     expect(a[0].postalCode).toBe("110111");
   });
 
@@ -584,7 +584,7 @@ describe("saved addresses — the customer's own, not ours", () => {
       expect(a[0].complete).toBe(true);
       expect(a[1].complete).toBe(false);
       expect(renderAddresses(a)).toContain("1 incomplete record");
-      expect(renderAddresses(a)).not.toContain("0e0e0e0e0e0e");
+      expect(renderAddresses(a)).not.toContain("a7f88362a212");
     });
   });
 
@@ -602,11 +602,11 @@ describe("saved addresses — the customer's own, not ours", () => {
       "of1",
       { lat: 4.65, lng: -74.06 },
       {
-        addressId: "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        addressId: "853e70e3273814bed1b11b493536e895e0f277bc",
       },
     );
     const sent = JSON.parse(calls[0].body ?? "{}").selectedAddresses[0];
-    expect(sent.addressId).toBe("0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f");
+    expect(sent.addressId).toBe("853e70e3273814bed1b11b493536e895e0f277bc");
   });
 
   test("omitting it sends no addressId — which is what mints a new record", async () => {
@@ -628,18 +628,18 @@ describe("useSavedAddress posts the WHOLE record, not just the id", () => {
     shippingData: {
       availableAddresses: [
         {
-          addressId: "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          addressId: "853e70e3273814bed1b11b493536e895e0f277bc",
           addressType: "residential",
           street: "CL 1",
           number: "2 - 3",
-          complement: "Torre A Apto 101",
+          complement: "TA-101 Conjunto Ejemplo",
           neighborhood: "BARRIO EJEMPLO",
           city: "BOGOTÁ, D.C.",
           state: "BOGOTÁ, D.C.",
           postalCode: "110111",
-          geoCoordinates: [-74.0628, 4.6486],
+          geoCoordinates: [-74.06275108413305, 4.648736575516661],
         },
-        { addressId: "0e0e0e0e0e0e", street: null, geoCoordinates: [-74.0628, 4.6486] },
+        { addressId: "a7f88362a212", street: null, geoCoordinates: [-74.0628, 4.6486] },
       ],
     },
   };
@@ -649,19 +649,19 @@ describe("useSavedAddress posts the WHOLE record, not just the id", () => {
     // it and selected a fresh empty address, which is both wrong and yet
     // another junk record.
     const { impl, calls } = stub(BOOK);
-    await useSavedAddress(new D1Client({ fetchImpl: impl }), "of1", "0f0f0f0f0f0f");
+    await useSavedAddress(new D1Client({ fetchImpl: impl }), "of1", "853e70e32738");
     const sent = JSON.parse(calls[1].body ?? "{}").selectedAddresses[0];
-    expect(sent.addressId).toBe("0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f");
+    expect(sent.addressId).toBe("853e70e3273814bed1b11b493536e895e0f277bc");
     expect(sent.street).toBe("CL 1");
     expect(sent.number).toBe("2 - 3");
     expect(sent.postalCode).toBe("110111");
-    expect(sent.geoCoordinates).toEqual([-74.0628, 4.6486]);
+    expect(sent.geoCoordinates).toEqual([-74.06275108413305, 4.648736575516661]);
   });
 
   test("a short id prefix resolves", async () => {
     const { impl } = stub(BOOK);
     await expect(
-      useSavedAddress(new D1Client({ fetchImpl: impl }), "of1", "0f0f0f"),
+      useSavedAddress(new D1Client({ fetchImpl: impl }), "of1", "853e70"),
     ).resolves.toBeDefined();
   });
 
@@ -675,7 +675,7 @@ describe("useSavedAddress posts the WHOLE record, not just the id", () => {
   test("an INCOMPLETE record is refused — it is our own litter, not an address", async () => {
     const { impl } = stub(BOOK);
     await expect(
-      useSavedAddress(new D1Client({ fetchImpl: impl }), "of1", "0e0e0e0e0e0e"),
+      useSavedAddress(new D1Client({ fetchImpl: impl }), "of1", "a7f88362a212"),
     ).rejects.toThrow(/no street/);
   });
 });
@@ -698,16 +698,16 @@ describe("ensureDeliveryPoint does not mint an address when none is needed", () 
   });
 
   test("a cart at a DIFFERENT point is re-pointed", async () => {
-    // The BRO-2064 protection must survive: VTEX judges deliverability at add
+    // The add-time delivery-point protection must survive: VTEX judges deliverability at add
     // time, so a stale address has to be corrected before the add.
-    const { impl, calls } = stub(withAddress([-74.0628, 4.6486], "abc"));
+    const { impl, calls } = stub(withAddress([-74.076, 4.5981], "abc"));
     await ensureDeliveryPoint(new D1Client({ fetchImpl: impl }), "of1", AT);
     expect(calls).toHaveLength(2);
     expect(calls[1].url).toContain("shippingData");
   });
 
   test("re-pointing REUSES the existing addressId rather than minting", async () => {
-    const { impl, calls } = stub(withAddress([-74.0628, 4.6486], "existing-id"));
+    const { impl, calls } = stub(withAddress([-74.076, 4.5981], "existing-id"));
     await ensureDeliveryPoint(new D1Client({ fetchImpl: impl }), "of1", AT);
     expect(JSON.parse(calls[1].body ?? "{}").selectedAddresses[0].addressId).toBe("existing-id");
   });
@@ -719,9 +719,9 @@ describe("ensureDeliveryPoint does not mint an address when none is needed", () 
   });
 
   test("the same-point tolerance is tight enough to catch a real move", async () => {
-    // ~11 m. A genuine region change (Chapinero -> Ejemplo, ~10 km) must never
+    // ~11 m. A genuine region change (Chapinero -> Centro, ~10 km) must never
     // read as "already there".
-    const { impl, calls } = stub(withAddress([-74.0628, 4.6487], "abc")); // ~12 m north
+    const { impl, calls } = stub(withAddress([-74.0628, 4.64871], "abc")); // ~12 m north
     await ensureDeliveryPoint(new D1Client({ fetchImpl: impl }), "of1", AT);
     expect(calls).toHaveLength(2);
   });

@@ -497,7 +497,7 @@ export async function setDeliveryPoint(
             state: opts.state,
             street: opts.street,
             number: opts.number,
-            // Where an apartment actually goes. Cramming "T1-101" into
+            // Where an apartment actually goes. Cramming "TA-101" into
             // `street` puts it on the address line, but couriers and D1's own
             // checkout read `complement` for the unit — without it a delivery
             // reaches the building and stops.

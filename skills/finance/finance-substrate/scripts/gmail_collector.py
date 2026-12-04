@@ -6,13 +6,14 @@ Searches for:
 - Bank statements (extractos) from Davivienda, Nu, Nequi
 - Tax certificates from all institutions
 - DIAN notifications
-- Salary payment confirmations from Thera
+- Salary payment confirmations from a foreign-payroll platform (e.g. Deel,
+  Thera; the built-in parser reads Thera's email format)
 - Planilla/parafiscales confirmations from Compensar
 
 Usage:
     python3 gmail_collector.py --year 2025
     python3 gmail_collector.py --year 2025 --download-attachments
-    python3 gmail_collector.py --year 2025 --source thera  # Just salary payments
+    python3 gmail_collector.py --year 2025 --source thera  # Just payroll-platform salary payments
 """
 
 
@@ -36,7 +37,10 @@ import subprocess
 from pathlib import Path
 
 DATA_DIR = Path.home() / ".finance-substrate"
-DECL_DIR = Path.home() / "Dropbox" / "Declaracion"
+# Where source documents live. Override with FINANCE_SUBSTRATE_DOCS.
+DECL_DIR = Path(
+    os.environ.get("FINANCE_SUBSTRATE_DOCS", str(Path.home() / "finance-substrate" / "docs"))
+).expanduser()
 
 
 def gws_cmd(service: str, resource: str, method: str, params: dict) -> dict:
@@ -119,6 +123,23 @@ def get_message_body(msg_id: str) -> str:
     return ""
 
 
+def safe_attachment_path(output_dir: Path, filename: str) -> Path | None:
+    """Resolve an attachment filename to a path inside output_dir, or None.
+
+    Attachment names come from email senders, so they are untrusted: strip any
+    directory components (`../../x`, `/etc/x`, `a\\b`) and refuse names that are
+    empty or dot-only, then check the resolved path stays under output_dir.
+    """
+    name = Path(str(filename).replace("\\", "/")).name
+    if not name or name in {".", ".."}:
+        return None
+    base = output_dir.resolve()
+    candidate = (base / name).resolve()
+    if candidate.parent != base:
+        return None
+    return candidate
+
+
 def download_attachment(msg_id: str, attachment_id: str, filename: str, output_dir: Path):
     """Download an email attachment."""
     data = gws_cmd("gmail", "users messages attachments", "get", {
@@ -128,9 +149,12 @@ def download_attachment(msg_id: str, attachment_id: str, filename: str, output_d
         print(f"  Error downloading {filename}: {data['error']}")
         return
 
+    output_path = safe_attachment_path(output_dir, filename)
+    if output_path is None:
+        print(f"  Skipped attachment with unsafe filename: {filename!r}")
+        return
     file_data = base64.urlsafe_b64decode(data.get("data", ""))
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / filename
     output_path.write_bytes(file_data)
     print(f"  Downloaded: {output_path} ({len(file_data):,} bytes)")
 
@@ -140,7 +164,7 @@ def download_attachment(msg_id: str, attachment_id: str, filename: str, output_d
 SOURCES = {
     "thera": {
         "query": "from:thera received payment",
-        "label": "Thera salary payments",
+        "label": "Foreign-payroll salary payments (Thera format)",
         "parser": "thera",
     },
     "davivienda": {
@@ -187,7 +211,7 @@ SOURCES = {
 
 
 def parse_thera_payment(body: str) -> dict | None:
-    """Extract payment amount from Thera email."""
+    """Extract the USD amount and payer from a payroll-platform email (Thera format)."""
     m = re.search(r"USD\s+([\d,]+(?:\.\d{2})?)", body)
     if m:
         amount = float(m.group(1).replace(",", ""))
