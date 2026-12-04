@@ -18,6 +18,8 @@ license: MIT
 metadata:
   version: "0.1.0"
   homepage: "https://broomva.tech/skills/legal-readiness"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  repository: "https://github.com/broomva/skills"
 primitive: null
 category: governance
 required: false

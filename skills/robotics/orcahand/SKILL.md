@@ -12,6 +12,11 @@ description: >
   EGRI loops. Triggers: "orcahand", "orca_core", "orca_sim", "dexterous hand",
   "robotic hand", "tendon-driven", "dynamixel hand", "hand simulation",
   "teleoperate hand", "grasp policy", "sim-to-real hand", "3d print hand".
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/robotics/orcahand"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # OrcaHand

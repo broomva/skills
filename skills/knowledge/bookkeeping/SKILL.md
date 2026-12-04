@@ -18,6 +18,11 @@ compounding:
   - knowledge-graph-memory
   - content-creation
   - deep-dive-research
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/bookkeeping"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # bookkeeping — Universal Knowledge Engine

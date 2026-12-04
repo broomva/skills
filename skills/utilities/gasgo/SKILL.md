@@ -6,6 +6,10 @@ description: Answer "where should I go right now for the best gas deal in Colomb
 author: broomva
 license: MIT
 tags: [colombia, fuel, gas-prices, gncv, socrata, datos-gov-co, sicom, open-data, geo-ranking, adapter-pattern]
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/utilities/gasgo"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # gasgo — best gas deal near me (Colombia)

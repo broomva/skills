@@ -11,6 +11,11 @@ triggers:
   - sourcer
   - expand only what verifies
 effort: high
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/simulation/sourcer"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # sourcer

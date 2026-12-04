@@ -14,6 +14,11 @@ description: >
   Triggers on: 'wealth management', 'compound interest', 'asset allocation',
   'portfolio projection', 'net worth forecast', 'retirement planning',
   'investment strategy', 'rebalancing', 'monte carlo', 'financial plan'.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/finance/wealth-management"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Wealth Management
@@ -46,7 +51,7 @@ wealth-management (analytics layer)
 | Source | Data | Used by |
 |--------|------|---------|
 | `certificates.jsonl` | Bank saldos, pension funds, cesantías, investment funds | All modes |
-| `exogena.jsonl` | Real estate (Marval), vehicle, stocks (Ecopetrol) | `summary`, `project` |
+| `exogena.jsonl` | Real estate, vehicles, listed stocks | `summary`, `project` |
 | `salary-history.jsonl` | Income trajectory (monthly USD + TRM) | `project`, `goal` |
 | `patrimonio_calc.py` | Net worth aggregation (deduplication) | `summary`, `project` |
 | `trm-history.jsonl` | USD/COP exchange rates | FX conversion |
@@ -398,3 +403,16 @@ wealth-management/
 │       └── horizon-evaluation.yaml         # Multi-goal horizon allocation
 └── README.md
 ```
+
+## Local configuration
+
+Large receivables (over COP 10M) are counted as real estate when the reporter is a
+developer you list locally; nothing personal ships in the skill. Put them in
+`~/.config/broomva/wealth-management.json` (or the file `WEALTH_MGMT_CONFIG` names):
+
+```json
+{"realEstateReceivableReporters": ["example developer s.a.s"]}
+```
+
+Matching is a case-insensitive substring of the exógena reporter name. With no file,
+every large receivable is counted as "other".

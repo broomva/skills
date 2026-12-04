@@ -6,6 +6,11 @@ description: >
   assumptions. Adopts an adversarial but constructive stance. Use when the user says
   "strategy critique", "red team this", "critique my strategy", "find the holes",
   "stress test this plan", "what am I missing", or provides a strategy document for review.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/strategy/strategy-critique"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Strategy Critique

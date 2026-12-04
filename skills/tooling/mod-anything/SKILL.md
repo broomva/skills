@@ -5,7 +5,10 @@ license: MIT
 compatibility: Any agent that can read files and run shell commands. Scripts need Python 3.9+ (stdlib only). publish_check.py uses gitleaks 8.x when it is on PATH and says so when it is not. recon_macos_app.py needs macOS (it calls codesign). No network access needed.
 metadata:
   version: "0.1.0"
-  author: broomva
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/mod-anything"
+  repository: "https://github.com/broomva/skills"
+  credits: "Adapted from rehan-remade/universal-modder (MIT), https://github.com/rehan-remade/universal-modder; see NOTICE"
 category: tooling
 tier: D
 ---

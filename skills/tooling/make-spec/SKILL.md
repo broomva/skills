@@ -20,6 +20,11 @@ description: |
   Triggers on "spec", "plan", "ADR", "decision record", "design doc",
   "explainer", "report", "html spec", "html doc", "Broomva html",
   "dark theme spec".
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/make-spec"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # make-spec — HTML design-doc scaffold (P18 Category-C)

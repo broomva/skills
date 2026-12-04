@@ -20,6 +20,11 @@ tags:
   - accessibility
   - visual-validation
   - design-tokens
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/design/design-engineering"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Design Engineering

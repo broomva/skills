@@ -22,6 +22,11 @@ tags:
 dependencies:
   - content-creation
   - arcan-glass
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/seo-llmeo"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # SEO / LLMEO

@@ -10,6 +10,12 @@ description: >
   (5) Testing hypotheses about neural processing before expensive fMRI studies,
   (6) Generating synthetic fMRI data for research, (7) Any task involving brain response
   prediction, cortical mapping, or computational neuroscience using TRIBE v2.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/neuroscience/tribe-v2-neuroscience"
+  repository: "https://github.com/broomva/skills"
+  credits: "Uses the TRIBE v2 model by Meta FAIR, licensed CC BY-NC 4.0, https://github.com/facebookresearch/tribev2/blob/main/LICENSE; this skill's own text is MIT"
 ---
 
 # TRIBE v2 Neuroscience

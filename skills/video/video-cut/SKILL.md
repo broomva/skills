@@ -35,6 +35,11 @@ compounding:
   - launch-video
   - content-creation
   - cloned-voice-pitch-pipeline
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/video-cut"
+  repository: "https://github.com/broomva/skills"
+  credits: "Hard rules inherited from browser-use/video-use (MIT), https://github.com/browser-use/video-use"
 ---
 
 # video-cut — local-first raw-footage video editor

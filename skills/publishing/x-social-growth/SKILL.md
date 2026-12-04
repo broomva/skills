@@ -10,6 +10,11 @@ description: >
   browser. Use when the user says social growth tick, X growth, draft replies,
   person pages for builders, or /x-social-growth. Not for Moltbook, not for an
   Instagram reel account, and not for posting without exact-text approval.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/x-social-growth"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # x-social-growth

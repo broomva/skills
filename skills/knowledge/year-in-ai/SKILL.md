@@ -5,6 +5,12 @@ category: knowledge
 description: "A Spotify-Wrapped-style retrospective of your year with AI agents, computed from local history across harnesses (Claude Code, Codex, T3, Conductor, Gemini CLI, bridged transcripts, exports). Two layers. (1) A year-round HARVEST folds every turn into a text-free ledger (counts, hashes, who wrote it) and optionally ARCHIVES the transcripts that their own tools prune (Claude Code deletes sessions after ~30 days), because a December extract alone cannot cover a year. (2) The recap: ATTENTION folds the ledger into words you wrote vs words you read (final reply per human turn × a stated read share, 60-70% by default), separating human prompts from agent-dispatched ones per each store's own author flags; EXTRACT/RENDER build the story deck; WRAPPED renders a 9:16 Wrapped-genre film with a synthesized score through filmcraft (motion-lab + soundcraft) and its delivery gates, in the person's own style by default or a shipped dithered-shader style. (3) REFLECT reasons about how the year went, not just how much: it rebuilds each session the person drove as an episode (their prompts verbatim, trimmed final replies, invoked skills, corrections), fans out digest subagents per batch, joins episodes to merged PRs, tickets and KG entities, and has the invoking agent write a cited reflection.md (monthly arcs plus four chapters) that a lint holds to the data. USE WHEN year in ai, your year in ai, ai wrapped, wrapped for my agents, year in review of my ai usage, how much have I written to agents, how much have I read, words written and read, harvest agent history, archive agent transcripts, set up the year-in-ai harvest, reflect on my year with agents, wrapped video of my year with agents, year in ai reel, what patterns did I have with agents, themes of my year in ai, how did I work with agents this year. NOT FOR billing or token cost (use the provider's usage tools), single-session search (use session-search), or health/sleep recaps."
 argument-hint: "[harvest|attention|run|reflect|wrapped] [--year YYYY]"
 effort: medium
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/year-in-ai"
+  repository: "https://github.com/broomva/skills"
+  credits: "Bundles Bricolage Grotesque (The Bricolage Grotesque Project Authors) and Space Mono (The Space Mono Project Authors) under the SIL Open Font License 1.1; see scripts/yia/wrapped/assets/*-OFL.txt"
 ---
 
 # year-in-ai

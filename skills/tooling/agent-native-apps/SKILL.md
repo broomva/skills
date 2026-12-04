@@ -2,6 +2,11 @@
 name: agent-native-apps
 description: Build an agent-native app — a small web app installed as its own macOS app (Dock icon, menu bar, Cmd-Tab) with an agent wired into it that can use native features and rewrite the app itself. Uses Electron app shims for the window and a T3 Code thread, Claude Code or Codex as the app's agent. Ships a host kit, a scaffold, a validator and an end-to-end check. USE WHEN the user wants to turn an idea or a web page into an installed desktop app with an agent inside, asks for an agentic or agent-native app, wants a Dock or menu-bar tool backed by T3, or asks how Claude's Install as app works and how to build the same thing. NOT FOR ordinary web apps or PWAs, Windows or Linux desktop apps, mobile apps, or packaging an app for distribution.
 tier: D
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/agent-native-apps"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # agent-native-apps
