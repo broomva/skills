@@ -22,6 +22,11 @@ tags:
 dependencies:
   - arcan-glass
   - seo-llmeo
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/design/brand-icons"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Brand Icons

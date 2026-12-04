@@ -15,6 +15,11 @@ compounding:
   - content-engine-dna
   - content-engine-cinema
   - content-engine-loop
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/content-engine/skills/content-engine-universe"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # content-engine-universe — world-building pre-production

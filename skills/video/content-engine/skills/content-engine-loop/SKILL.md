@@ -1,6 +1,12 @@
 ---
 name: content-engine-loop
 description: "Content Loop + Distribution — compounds existing broomva skills into a unified content lifecycle. Orchestrates /blog-post, /content-creation, /social-intelligence, /brainrot-for-good, and /brand-icons for multi-platform distribution. Adds performance tracking, feedback-driven identity refinement, content calendar, and campaign management. Triggers on: 'distribute content', 'content loop', 'publish campaign', 'content calendar', 'track performance'."
+license: "MIT for original text; includes third-party course material whose redistribution rights are unverified (see credits)"
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/content-engine/skills/content-engine-loop"
+  repository: "https://github.com/broomva/skills"
+  credits: "references/monetization-playbook.md (scripts and replies marked verbatim) comes from the 'AI Video Creators' Skool course (BRO-1525), a paid course; redistribution rights for the material reproduced here are unverified"
 ---
 
 # Content Engine Loop — Content Lifecycle + Distribution

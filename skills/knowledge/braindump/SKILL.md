@@ -6,6 +6,11 @@ description: >
   and auto-files them into the right Obsidian vault folders with tags, backlinks, and proper
   frontmatter. Use when the user says "braindump", "brain dump", "capture this", "dump my
   thoughts", "I'm thinking about...", or provides a long unstructured block of text to organize.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/braindump"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Braindump

@@ -16,6 +16,12 @@ compounding:
   - content-engine-loop
   - blog-post
   - content-creation
+license: "MIT for original text; includes third-party course material whose redistribution rights are unverified (see credits)"
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/content-engine/skills/content-engine-dna"
+  repository: "https://github.com/broomva/skills"
+  credits: "references/visual-dna-framework.md (templates and prompt marked verbatim) and the AVCC section of character-sheets.md come from the 'AI Video Creators' Skool course (BRO-1525), a paid course; redistribution rights for the material reproduced here are unverified"
 ---
 
 # content-engine-dna -- Visual DNA Compiler

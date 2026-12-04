@@ -14,6 +14,11 @@ description: >
   (6) defining plant interfaces, state estimators, or world models for agent-controlled systems,
   (7) user says "control kernel", "agentic control", "safety shield", "plant interface",
   "control metalayer", "agent controller", "multi-rate loop", "LLM control law".
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/agentic-control-kernel"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Agentic Control Kernel

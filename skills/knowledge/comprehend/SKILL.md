@@ -24,6 +24,12 @@ description: |
   understand", "walk me through", "make me understand", "explain this so
   I get it", "make sure I understand", "onboard me", "I want to learn
   how this works".
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/comprehend"
+  repository: "https://github.com/broomva/skills"
+  credits: "Built on Thariq Shihipar's teach-to-mastery prompt; the distillation is this SKILL.md"
 ---
 
 # comprehend — teach-to-mastery loop

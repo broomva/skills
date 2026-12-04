@@ -25,6 +25,11 @@ description: >-
   P9 wait), or a cross-session single-agent restart loop with no queue (use P12
   persist) — this is the external-trigger, across-session, queue-driven,
   irreversible-act-gated quadrant.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/governed-autonomy-loop"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # governed-autonomy-loop

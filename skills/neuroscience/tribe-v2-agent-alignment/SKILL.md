@@ -10,6 +10,12 @@ description: >
   (5) Validating that a fine-tuned model has not lost biological plausibility, (6) Selecting the
   most brain-aligned encoder for a given modality in the agent OS, (7) Any task involving
   neuroscience-informed AI model evaluation, cortical alignment benchmarking, or biologically-inspired model selection.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/neuroscience/tribe-v2-agent-alignment"
+  repository: "https://github.com/broomva/skills"
+  credits: "Uses the TRIBE v2 model by Meta FAIR, licensed CC BY-NC 4.0, https://github.com/facebookresearch/tribev2/blob/main/LICENSE; this skill's own text is MIT"
 ---
 
 # TRIBE v2 Agent Alignment

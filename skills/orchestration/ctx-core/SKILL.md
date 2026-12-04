@@ -32,6 +32,11 @@ when_to_use: |
   hooks", "add a scope", "unscoped repos", "board.json", "events.jsonl",
   "ctx s1", "ctx s2", "System 1 gate", "injection gate", "[ctx claims]",
   "s1-decisions.jsonl", "which stage injected this", "tune the gate's floors".
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/ctx-core"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # ctx-core: the shared board (phase 1)

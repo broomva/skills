@@ -15,6 +15,12 @@ description: >-
   handle". NOT FOR — loading knowledge-graph entities (that is a retrieval
   tool's job, the retrieval axis); lossless whole-file compression (use gzip); semantic
   summarization that does not need byte-exact recovery.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/ccr"
+  repository: "https://github.com/broomva/skills"
+  credits: "Pattern from Headroom by chopratejas (Apache-2.0), https://github.com/chopratejas/headroom; independent implementation"
 ---
 
 # ccr — reversible payload compression (the payload axis)

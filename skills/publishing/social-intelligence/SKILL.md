@@ -30,6 +30,11 @@ compounding:
   - knowledge-graph-memory
   - bookkeeping
   - deep-dive-research
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/social-intelligence"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # social-intelligence — Autonomous Social Engagement + Knowledge Extraction

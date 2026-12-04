@@ -10,6 +10,10 @@ description: >
   "switch codex account", "provider usage", "codex usage", "rate limit reached", "login headless",
   "orca credentials", "provider-manager", "stalled sessions", "subscription limit", "grok usage".
 license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/provider-manager"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Provider Manager
