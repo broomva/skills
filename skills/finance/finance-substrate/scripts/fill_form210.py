@@ -9,16 +9,16 @@ snapshot each step to get fresh field refs, and fill every editable casilla.
 
 Usage:
     # Run projection inline and generate fill script:
-    python3 fill_form210.py --year 2024 > fill.sh
+    python3 fill_form210.py --year 2024 --genero "<casilla 286>" > fill.sh
 
     # Use a previously saved projection JSON:
-    python3 fill_form210.py --input projection.json > fill.sh
+    python3 fill_form210.py --input projection.json --genero "<casilla 286>" > fill.sh
 
     # Override defaults:
-    python3 fill_form210.py --year 2024 --genero 2 --ciiu 6201 --anticipo 0
+    python3 fill_form210.py --year 2024 --genero "<casilla 286>" --ciiu 6201 --anticipo 0
 
     # Dry-run: print the mapping without generating shell commands:
-    python3 fill_form210.py --year 2024 --dry-run
+    python3 fill_form210.py --year 2024 --genero "<casilla 286>" --dry-run
 """
 
 
@@ -368,8 +368,8 @@ def main():
                         help="Last 2 digits of CC/NIT for deadline lookup")
     parser.add_argument("--input", type=str,
                         help="Path to a saved tax projection JSON (skip running projection)")
-    parser.add_argument("--genero", type=str, default="2 - Masculino",
-                        help="Casilla 286 value (default: '2 - Masculino')")
+    parser.add_argument("--genero", type=str, required=True,
+                        help="Casilla 286 value, exactly as the DIAN form's dropdown shows it (required)")
     parser.add_argument("--ciiu", type=str, default="6201",
                         help="Casilla 24 CIIU code (default: 6201 — software development)")
     parser.add_argument("--dry-run", action="store_true",

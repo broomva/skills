@@ -7,7 +7,7 @@ which make up the INCR (Ingresos No Constitutivos de Renta) on Form 210 R33.
 
 Usage:
     python3 import_planillas.py --year 2024
-    python3 import_planillas.py --year 2024 --dir ~/Dropbox/Declaracion/2024/Planillas
+    python3 import_planillas.py --year 2024 --dir "$FINANCE_SUBSTRATE_DOCS/2024/Planillas"
 """
 
 
@@ -201,7 +201,7 @@ def main():
     parser.add_argument("--password", help="PDF password if needed")
     args = parser.parse_args()
 
-    planillas_dir = Path(args.dir) if args.dir else Path.home() / "Dropbox" / "Declaracion" / str(args.year) / "Planillas"
+    planillas_dir = Path(args.dir) if args.dir else Path(os.environ.get("FINANCE_SUBSTRATE_DOCS", str(Path.home() / "finance-substrate" / "docs"))).expanduser() / str(args.year) / "Planillas"
     if not planillas_dir.exists():
         print(f"Error: {planillas_dir} does not exist")
         return

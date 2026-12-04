@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Import data from ~/Dropbox/Declaracion/ into the finance-substrate ledger.
+Import data from $FINANCE_SUBSTRATE_DOCS (default ~/finance-substrate/docs)
+into the finance-substrate ledger.
 
 Handles all known formats:
   - Davivienda consolidated xlsx (from extract_bank_data.py)
@@ -51,7 +52,7 @@ WITHHOLDINGS_FILE = DATA_DIR / "tax" / "withholdings.jsonl"
 SALARY_FILE = DATA_DIR / "tax" / "salary-history.jsonl"
 EXOGENA_FILE = DATA_DIR / "tax" / "exogena.jsonl"
 INVOICES_FILE = DATA_DIR / "invoices" / "received" / "e-invoices.jsonl"
-DECL_DIR = Path.home() / "Dropbox" / "Declaracion"
+DECL_DIR = Path(os.environ.get("FINANCE_SUBSTRATE_DOCS", str(Path.home() / "finance-substrate" / "docs"))).expanduser()
 
 
 def ensure_data_dirs():

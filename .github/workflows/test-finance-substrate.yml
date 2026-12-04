@@ -42,3 +42,5 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Runtime-guard regression
         run: python3 scripts/test_runtime_guard.py
+      - name: Gmail attachment path-traversal regression
+        run: python3 scripts/test_gmail_collector.py
