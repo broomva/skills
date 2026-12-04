@@ -110,7 +110,7 @@ test("forking a missing world throws rather than creating one", () => {
   assert.throws(() => World.fork(path.join(d, "nope.json"), path.join(d, "x.json")), /no such world/);
 });
 
-// --- regressions from the P20 cross-model review -----------------------------
+// --- regressions from the cross-model review -----------------------------
 
 test("REGRESSION: fork refuses a destination aliased to the trunk", async () => {
   const d = tmp(), trunk = path.join(d, "t.json"), alias = path.join(d, "alias.json");

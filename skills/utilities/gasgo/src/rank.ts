@@ -47,7 +47,7 @@ export function rankStations(
   // Round the average ONCE and use the same value for both the displayed avg and
   // the per-station savings, so the two are always self-consistent — otherwise a
   // sub-COP fractional avg (displayed rounded) multiplied by the tank size makes
-  // "avg $2.734" and "saves $1.283" disagree with (avg − price) × tank. (P20)
+  // "avg $2.734" and "saves $1.283" disagree with (avg − price) × tank.
   const avgPriceCop = Math.round(
     inRange.reduce((sum, x) => sum + x.o.priceCop, 0) / inRange.length,
   );

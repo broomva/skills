@@ -2740,8 +2740,10 @@ def test_repeated_merge_keys_are_duplicates_because_they_are_last_wins():
            "m:\n  <<: *A\n  <<: *B\n"
            "n:\n  <<: *B\n  <<: *A\n")
     loaded = _y.safe_load(doc)
-    assert loaded["m"]["k"] == "FROM_B"      # order decides
-    assert loaded["n"]["k"] == "FROM_A"      # the other order decides differently
+    # Which merge wins changed between releases (6.0.3 kept the last, 6.0.4 keeps the
+    # first). The property that matters holds on both: the ORDER decides, so the two
+    # spellings of the same pair of merges load to different values.
+    assert {loaded["m"]["k"], loaded["n"]["k"]} == {"FROM_A", "FROM_B"}
 
     # so a repeated `<<` is exactly the ambiguity this function exists to refuse
     assert mod._duplicate_key_in_node(doc) == "<<"

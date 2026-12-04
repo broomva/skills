@@ -11,7 +11,7 @@ import { renderStores } from "../src/present.ts";
 import type { StoresResult } from "../src/stores.ts";
 
 describe("no two sentences the store locator prints can contradict each other", () => {
-  const at = { lat: 4.75068, lng: -74.03532 };
+  const at = { lat: 4.6486, lng: -74.0628 };
 
   test("across every stop reason and total", () => {
     const stops: Array<StoresResult["stopped"]> = ["registry-empty", "cap", "limit"];

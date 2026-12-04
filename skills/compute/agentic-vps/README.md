@@ -40,8 +40,6 @@ The latent parts (which provider, which toolchains, how the user authenticates)
 stay in the agent's judgment per `SKILL.md`.
 
 ## See also
-- `research/entities/pattern/capability-preserving-agent-host.md` — the pattern
-- `research/entities/concept/lethal-trifecta-denial.md` — the security model
-- `docs/security/2026-06-24-vps-agentic-hardening-playbook.html` — full rationale
+- `SKILL.md` — the procedure, hard rules and threat model.
 
-Provenance: BRO-1550 (srv1692698 hardening session).
+Provenance: distilled from a production VPS hardening session.

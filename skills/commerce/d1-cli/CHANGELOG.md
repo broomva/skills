@@ -3,6 +3,16 @@
 All notable changes to the **d1-cli** skill are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+
+- **`d1 login --from-cookie` reads the token from `D1_SESSION_TOKEN` or stdin.**
+  A token passed as an argument lands in shell history and the process list.
+  A literal `--from-cookie <token>` still works, with a warning.
+- Test fixtures and examples use placeholder addresses and a public landmark
+  coordinate; docs state the tool is unofficial and never pays.
+
 ## [0.9.0] — 2026-08-04
 
 ### Added — `d1 stores near`, and a clear statement of what it is not
@@ -13,8 +23,6 @@ one — every checkout simulation at every point tried returns
 `deliveryChannels: [{"id": "delivery"}]`, and no `pickup-in-point` has ever been
 observed. The output says so on its last line, because a list of addresses with
 opening hours does not say it by itself.
-
-Item 3 of BRO-2067's ranked next-work list.
 
 ```text
     0.88 km  BOG TOBERIN                 CL 164 # 16 A - 49, TOBERIN, BOGOTA, D.C.
@@ -54,8 +62,8 @@ could not read it".
 Built alongside this and **not shipped**. Seven cross-model review rounds each
 found a live false sentence: the feature makes categorical claims about a
 catalogue over a `--count`-wide window (default 12) against result sets of
-25–31, and every round's fix left an arm open or opened a new one. Tracked on
-BRO-2079 with the full history; the work is on `kg/d1-cli-closeout-2`.
+25–31, and every round's fix left an arm open or opened a new one. Held back
+until those claims can be bounded by the window.
 
 ## [0.8.0] — 2026-08-04
 
@@ -82,7 +90,7 @@ needed to answer "where is my order?". `--raw` still prints the full payload.
 The path list is derived from VTEX's documented OMS order schema, not from an
 observed D1 order, so it is expected to be incomplete. Being wrong now means
 over-redacting, which is the recoverable direction; a blocklist's wrong guess
-costs the customer their national ID. BRO-2077 stays open for the one real
+costs the customer their national ID. An open item remains: one real
 payload that would confirm the useful fields are reachable, and for the
 `totalValue` unit claim it was always paired with.
 
@@ -100,9 +108,9 @@ per-unit` to choose one
 It reports and stops. Re-picking the cheapest that fits is the tempting fix and
 the wrong one: the line's product is the best VALUE of its set or the CLOSEST
 match from a category, and a cheaper one is neither. Swapping it in silently is
-the auto-substitution BRO-2076 exists to forbid — "the tostada the CLI ranks
-first for `PAN ARTESANAL INTEGRAL` is not bread". Option 1 of the three shapes
-BRO-2086 set out; a mutation that implements option 2 as the default now fails
+the auto-substitution this CLI forbids — "the tostada the CLI ranks
+first for `PAN ARTESANAL INTEGRAL` is not bread". Option 1 of the three possible
+shapes (report, re-pick, ask); a mutation that implements option 2 as the default now fails
 five tests.
 
 Anything that fits is necessarily cheaper than what was refused —
@@ -188,7 +196,7 @@ than silently accepted.
 
 ### Measured — `Envío D1 Express` is not reachable through the storefront API
 
-BRO-2080 asked for measurement before design. Seven delivery points across five
+Measured before designing anything. Seven delivery points across five
 cities, each resolving to a different D1 store-seller, **no simulation returned
 more than one** shipping SLA, and every SLA returned was the scheduled one
 (`Entrega Programada`, or `Envio Programado` in Barranquilla). Six of the seven
@@ -208,13 +216,13 @@ Recorded rather than designed against. See gotcha 13.
 
 ### Verified — the inconsistent-PUM population is still exactly one product
 
-A fresh census of all 1,599 products (32 requests) re-ran the BRO-2081
+A fresh census of all 1,599 products (32 requests) re-ran the multipack-PUM
 measurement. Among unit-measured multipacks, 91 of 92 declare a `Valor de
 Medida` matching their pack count; the one exception is still SKU 778
 (`PAÑO REUTILIZABLE 30X30 RENDY 25 UND`, `Valor=1` against 25 units), and it
 still publishes no description, so there is still no evidence to act on. Among
 weight/volume multipacks the split is 37 pack-total to 1 per-item, which is the
-same direction that refuted BRO-2081's premise. BRO-2082 stays open as a
+same direction that refuted the overstated-PUM premise. It stays open as a
 watch item, not a defect.
 
 ## [0.7.0] — 2026-08-03
@@ -615,7 +623,7 @@ and the OUTPUT was not.
 
 The endpoint tripwire was also strengthened: it counted entries, which meant
 widening an existing pattern *in place* was invisible to it. Patterns are now
-pinned by source. Known and filed rather than fixed here: BRO-2081, a multipack's
+pinned by source. Known and recorded rather than fixed here: a multipack's
 unit price is overstated by the pack count, since D1 publishes PUM per unit.
 
 ### And what a round-2 verify found after *those* were green
@@ -696,12 +704,10 @@ stranded every line, and shipping was under-reported 12x.
 
 ### Added — a guard against writing to someone else's cart
 
-The CLI twice made unrequested writes to a real account, and both times the
-operation looked read-shaped to the operator. The clearer one: a verification
-run of an unrelated fix executed `cart add 1287 1000 262` against the
-customer's LIVE cart, because the config directory already held that cart's id
-and pointing at it was convenient. A carton of milk sat in the basket,
-deliverable and priced, until the customer asked why it was there.
+The CLI could make unrequested writes to a real account when the operation
+looked read-shaped to the operator: a verification run could execute
+`cart add` against the account's live cart simply because the config
+directory already held that cart's id.
 
 Nothing distinguished "the cart this CLI created for me" from "a cart id that
 happens to be in the config file".
@@ -720,7 +726,7 @@ happens to be in the config file".
 
 This is not a security boundary — anyone reading `ownership.ts` can forge a
 fingerprint, which is fine. It exists to stop an accident, not an adversary.
-The person it protects against is the author, in a hurry.
+It protects against an operator in a hurry.
 
 ## [0.2.1] — 2026-08-03
 
@@ -762,9 +768,9 @@ The person it protects against is the author, in a hurry.
 
 D1 canonicalizes through a map picker the CLI cannot drive. The same address:
 
-  typed by us   street "Cra 13 # 172a-51", no postal code, OSM coordinates
-  D1 canonical  street "KR 15" + number "170 - 84",
-                neighborhood "SAN JOSE DE USAQUEN", postal 110141660,
+  typed by us   street "Calle 1 # 2-3", no postal code, OSM coordinates
+  D1 canonical  street "CL 1" + number "2 - 3",
+                neighborhood "BARRIO EJEMPLO", postal 110111,
                 D1's own coordinates
 
 Free text is never canonicalized — it just adds another uncanonical record.

@@ -74,7 +74,7 @@ test("state file lives outside the snapshot prefix", async () => {
     "shell bookkeeping must not leak into the captured world");
 });
 
-// --- regressions from the P20 cross-model review -----------------------------
+// --- regressions from the cross-model review -----------------------------
 
 test("REGRESSION: env values containing newlines and tabs survive replay", async () => {
   // bash emits these as ANSI-C quoted $'...'; a double-quote-only parser drops them.

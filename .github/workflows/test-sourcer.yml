@@ -37,7 +37,7 @@ permissions:
 jobs:
   test:
     name: pytest (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -46,7 +46,11 @@ jobs:
         # on the development box, so it is the version the suite is actually run
         # against by hand. Dropping it would let a 3.10+ syntax feature land and
         # be discovered only by the next person running the documented command.
-        python: ['3.9', '3.11', '3.12']
+        # ubuntu-latest (26.04) no longer ships Python 3.9, so the 3.9 floor runs on 22.04.
+        include:
+          - {os: ubuntu-22.04, python: "3.9"}
+          - {os: ubuntu-latest, python: "3.11"}
+          - {os: ubuntu-latest, python: "3.12"}
     defaults:
       run:
         working-directory: skills/simulation/sourcer

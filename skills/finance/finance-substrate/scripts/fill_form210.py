@@ -9,16 +9,16 @@ snapshot each step to get fresh field refs, and fill every editable casilla.
 
 Usage:
     # Run projection inline and generate fill script:
-    python3 fill_form210.py --year 2024 > fill.sh
+    python3 fill_form210.py --year 2024 --genero "<casilla 286>" > fill.sh
 
     # Use a previously saved projection JSON:
-    python3 fill_form210.py --input projection.json > fill.sh
+    python3 fill_form210.py --input projection.json --genero "<casilla 286>" > fill.sh
 
-    # Override defaults:
-    python3 fill_form210.py --year 2024 --genero 2 --ciiu 6201 --anticipo 0
+    # Fill casilla 24 too (CIIU code exactly as registered on your RUT):
+    python3 fill_form210.py --year 2024 --genero "<casilla 286>" --ciiu "<CIIU from RUT>" --anticipo 0
 
     # Dry-run: print the mapping without generating shell commands:
-    python3 fill_form210.py --year 2024 --dry-run
+    python3 fill_form210.py --year 2024 --genero "<casilla 286>" --dry-run
 """
 
 
@@ -120,7 +120,7 @@ def load_schema() -> dict:
         return json.load(f)
 
 
-def build_fill_plan(projection: dict, genero: str, ciiu: str) -> list:
+def build_fill_plan(projection: dict, genero: str, ciiu: str | None = None) -> list:
     """
     Build an ordered list of fill actions grouped by wizard step.
 
@@ -138,13 +138,16 @@ def build_fill_plan(projection: dict, genero: str, ciiu: str) -> list:
         "value": genero,
         "action": "select_combo",
     })
-    plan.append({
-        "step": 0, "casilla": 24,
-        "label": "Actividad economica principal",
-        "field_type": "combobox",
-        "value": ciiu,
-        "action": "select_combo",
-    })
+    # Casilla 24 must match the filer's RUT registration, so there is no
+    # default: without --ciiu the field is left untouched for the filer.
+    if ciiu:
+        plan.append({
+            "step": 0, "casilla": 24,
+            "label": "Actividad economica principal",
+            "field_type": "combobox",
+            "value": ciiu,
+            "action": "select_combo",
+        })
 
     # ── Step 2: Deduccion imputable sin limitantes ────────────────
     einvoices = projection.get("einvoices", {})
@@ -368,10 +371,11 @@ def main():
                         help="Last 2 digits of CC/NIT for deadline lookup")
     parser.add_argument("--input", type=str,
                         help="Path to a saved tax projection JSON (skip running projection)")
-    parser.add_argument("--genero", type=str, default="2 - Masculino",
-                        help="Casilla 286 value (default: '2 - Masculino')")
-    parser.add_argument("--ciiu", type=str, default="6201",
-                        help="Casilla 24 CIIU code (default: 6201 — software development)")
+    parser.add_argument("--genero", type=str, required=True,
+                        help="Casilla 286 value, exactly as the DIAN form's dropdown shows it (required)")
+    parser.add_argument("--ciiu", type=str, default=None,
+                        help="Casilla 24 CIIU code, exactly as registered on your RUT. "
+                             "If omitted, casilla 24 is left untouched.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Print fill plan table without generating shell commands")
     parser.add_argument("--json", action="store_true",
@@ -383,6 +387,11 @@ def main():
 
     # Load or compute projection
     projection = load_projection(args)
+
+    if not args.ciiu:
+        print("Notice: --ciiu not given; casilla 24 (actividad economica) is left "
+              "untouched. Select the CIIU code from your RUT in the form.",
+              file=sys.stderr)
 
     # Build fill plan
     plan = build_fill_plan(projection, genero=args.genero, ciiu=args.ciiu)
