@@ -3,13 +3,11 @@
  *
  * ## The failure this exists to stop
  *
- * Twice this CLI made unrequested writes to a real customer account, and both
- * times the operation looked read-shaped to the operator. The second was the
- * clearer one: a verification run of an unrelated fix executed
- * `cart add 1287 1000 262` against the customer's LIVE cart, because the config
- * directory already had that cart's id stored and pointing at it was
- * convenient. A carton of milk sat in the basket, deliverable and priced, until
- * the customer asked why it was there. They would have paid for it.
+ * An earlier version could make unrequested writes to a real account when the
+ * operation looked read-shaped to the operator: for example, a verification
+ * run executing `cart add` against the account's live cart simply because the
+ * config directory already held that cart's id. The added line would sit in
+ * the basket, deliverable and priced, until someone noticed it.
  *
  * Nothing distinguished "the cart this CLI created for me" from "a cart id that
  * happens to be sitting in the config file". `session.json` is a plain file:
@@ -32,7 +30,7 @@
  *
  * This is not a security boundary. Anyone who reads this file can forge a
  * fingerprint, and that is fine: it is here to stop an accident, not an
- * adversary. The person it protects against is the author, in a hurry.
+ * adversary: an operator in a hurry.
  */
 
 import { createHmac } from "node:crypto";

@@ -242,6 +242,49 @@ export function loginFollowUp(email: string, authToken: string): string {
   return `A one-time code is on its way to ${email}. Finish with:\n  d1 login --email ${shellQuote(email)} --auth-token ${shellQuote(authToken)} --code <code>`;
 }
 
+/** Environment variable `d1 login --from-cookie` reads the session token from. */
+export const SESSION_TOKEN_ENV = "D1_SESSION_TOKEN";
+
+/**
+ * Where `d1 login --from-cookie` gets the browser session token.
+ *
+ * A token on the command line lands in shell history and is visible to every
+ * user on the machine through the process list, so the documented ways are the
+ * environment (`D1_SESSION_TOKEN`) and stdin. A bare `--from-cookie` reads the
+ * environment variable when it is set and stdin otherwise; `--from-cookie -`
+ * always reads stdin. A literal value (`--from-cookie <token>`) is still
+ * accepted for compatibility, with a warning.
+ *
+ * Returns undefined when the flag is absent, so the caller falls through to
+ * the email flow.
+ */
+export async function cookieToken(
+  flag: string | boolean | undefined,
+  env: Record<string, string | undefined> = process.env,
+  readStdin: () => Promise<string> = () => Bun.stdin.text(),
+): Promise<{ token: string; source: "argv" | "env" | "stdin" } | undefined> {
+  if (flag === undefined || flag === false) return undefined;
+  let token: string;
+  let source: "argv" | "env" | "stdin";
+  const fromEnv = env[SESSION_TOKEN_ENV]?.trim();
+  if (typeof flag === "string" && flag !== "" && flag !== "-") {
+    token = flag.trim();
+    source = "argv";
+  } else if (flag === true && fromEnv) {
+    token = fromEnv;
+    source = "env";
+  } else {
+    token = (await readStdin()).trim();
+    source = "stdin";
+  }
+  if (!token) {
+    throw new UsageError(
+      `No session token. Pipe it in (d1 login --from-cookie < token.txt) or set ${SESSION_TOKEN_ENV}.`,
+    );
+  }
+  return { token, source };
+}
+
 /**
  * What `d1 stores near` exits with.
  *
@@ -430,7 +473,8 @@ const HELP = `d1 — Tiendas D1 (Colombia) from the command line
 
   Account
     d1 login --email <addr>    email a one-time code, then --code <code>
-    d1 login --from-cookie <t> adopt a browser session token
+    d1 login --from-cookie     adopt a browser session token
+                               (read from D1_SESSION_TOKEN, else stdin)
     d1 whoami                  who is signed in
     d1 logout                  forget the stored session
     d1 orders                  order history        [--page N]
@@ -1013,9 +1057,17 @@ async function main(argv: string[]): Promise<number> {
 
     // -- account -----------------------------------------------------------
     case "login": {
-      const cookie = str(flags["from-cookie"]);
+      if (flags["from-cookie"] === true && !process.env[SESSION_TOKEN_ENV] && process.stdin.isTTY) {
+        console.error("Paste the session token, then press Ctrl-D:");
+      }
+      const cookie = await cookieToken(flags["from-cookie"]);
       if (cookie) {
-        const id = await adoptToken(client, cookie);
+        if (cookie.source === "argv") {
+          console.error(
+            `Warning: a token on the command line is visible in shell history and the process list. Prefer stdin or ${SESSION_TOKEN_ENV}.`,
+          );
+        }
+        const id = await adoptToken(client, cookie.token);
         saveSession({
           token: client.authToken ?? "",
           email: id.email,

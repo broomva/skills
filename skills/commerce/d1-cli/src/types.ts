@@ -197,8 +197,8 @@ export interface Cart {
  *
  * These are canonical in a way free text is not. D1 resolves an address through
  * a map-click / autocomplete flow, and the record it produces differs from what
- * a human typed: "Cra 13 # 172a-51" comes back as street `KR 15` + number
- * `170 - 84`, neighborhood `SAN JOSE DE USAQUEN`, postal `110141660`, with
+ * a human typed: "Calle 1 # 2-3" comes back as street `CL 1` + number
+ * `2 - 3`, neighborhood `BARRIO EJEMPLO`, postal `110111`, with
  * D1's own coordinates. Selecting one of these by `addressId` is strictly
  * better than sending our own approximation.
  */
