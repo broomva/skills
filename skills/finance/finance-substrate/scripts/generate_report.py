@@ -9,9 +9,9 @@ archival, advisor review, or DIAN filing preparation.
 This is mode 13 (report) of the finance-substrate skill.
 
 Usage:
-    python3 generate_report.py --year 2025
-    python3 generate_report.py --year 2025 --output ~/Dropbox/Declaracion/2025/financial-report-2025.md
-    python3 generate_report.py --year 2025 --monthly-usd 8000 --anticipo 0
+    python3 generate_report.py --year 2025 --monthly-usd 5000
+    python3 generate_report.py --year 2025 --monthly-usd 5000 --output report-2025.md
+    python3 generate_report.py --year 2025 --monthly-usd 5000 --anticipo 0
 """
 
 
@@ -189,12 +189,12 @@ def month_name_es(month_num: int) -> str:
 
 def generate_report(
     year: int,
-    monthly_usd: float = 8000,
+    monthly_usd: float = 0,
     anticipo_anterior: float = 0,
-    retenciones_est: float = 1_400_000,
-    parafiscales_monthly: float = 2_360_000,
-    vol_pension_annual: float = 20_000_000,
-    fixed_deductions: float = 4_600_000,
+    retenciones_est: float = 0,
+    parafiscales_monthly: float = 0,
+    vol_pension_annual: float = 0,
+    fixed_deductions: float = 0,
     nit_suffix: str | None = None,
     months_to_deadline: int = 12,
 ) -> str:
@@ -987,7 +987,7 @@ def generate_report(
     w(f"python3 scripts/self_heal.py --year {year}")
     w()
     w("# Generar este informe")
-    w(f"python3 scripts/generate_report.py --year {year}")
+    w(f"python3 scripts/generate_report.py --year {year} --monthly-usd {monthly_usd:.0f}")
     w("```")
     w()
     w("---")
@@ -1008,25 +1008,25 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  %(prog)s --year 2025
-  %(prog)s --year 2025 --output ~/Dropbox/Declaracion/2025/financial-report-2025.md
-  %(prog)s --year 2025 --monthly-usd 8000 --anticipo 0
+  %(prog)s --year 2025 --monthly-usd 5000
+  %(prog)s --year 2025 --monthly-usd 5000 --output report-2025.md
+  %(prog)s --year 2025 --monthly-usd 5000 --anticipo 0
         """,
     )
     parser.add_argument("--year", type=int, default=2025, help="Tax year (ano gravable)")
     parser.add_argument("--output", "-o", type=str, default=None,
                         help="Output file path (default: stdout)")
-    parser.add_argument("--monthly-usd", type=float, default=8000,
+    parser.add_argument("--monthly-usd", type=float, required=True,
                         help="Monthly salary in USD (for budget planner)")
     parser.add_argument("--anticipo", type=float, default=0,
                         help="Anticipo renta from prior year (R130)")
-    parser.add_argument("--retenciones", type=float, default=1_400_000,
+    parser.add_argument("--retenciones", type=float, default=0,
                         help="Estimated annual retenciones (COP)")
-    parser.add_argument("--parafiscales", type=float, default=2_360_000,
+    parser.add_argument("--parafiscales", type=float, default=0,
                         help="Monthly PILA payment (COP)")
-    parser.add_argument("--vol-pension", type=float, default=20_000_000,
+    parser.add_argument("--vol-pension", type=float, default=0,
                         help="Annual voluntary pension contribution (COP)")
-    parser.add_argument("--fixed-deductions", type=float, default=4_600_000,
+    parser.add_argument("--fixed-deductions", type=float, default=0,
                         help="Annual fixed deductions (medicina + GMF + e-inv) (COP)")
     parser.add_argument("--nit-suffix", type=str, default=None,
                         help="Last 2 digits of CC/NIT for filing deadline lookup")

@@ -7,7 +7,7 @@ Falls back to legacy regex parsers if no declarative definition matches.
 
 Usage:
     python3 import_certificates.py --year 2024 --password <CC_NUMBER>
-    python3 import_certificates.py --year 2024 --dir ~/Dropbox/Declaracion/2024
+    python3 import_certificates.py --year 2024 --dir "$FINANCE_SUBSTRATE_DOCS/2024"
 """
 
 
@@ -197,7 +197,7 @@ def main():
     parser.add_argument("--password", help="PDF password (usually cédula number)")
     args = parser.parse_args()
 
-    cert_dir = Path(args.dir) if args.dir else Path.home() / "Dropbox" / "Declaracion" / str(args.year)
+    cert_dir = Path(args.dir) if args.dir else Path(os.environ.get("FINANCE_SUBSTRATE_DOCS", str(Path.home() / "finance-substrate" / "docs"))).expanduser() / str(args.year)
     if not cert_dir.exists():
         print(f"Error: {cert_dir} does not exist")
         return

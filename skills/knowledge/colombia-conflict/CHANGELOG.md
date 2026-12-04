@@ -2,7 +2,7 @@
 
 ## 0.2.0 — 2026-06-28
 
-Full-text grounding substrate + on-demand PDF provenance (BRO-1580).
+Full-text grounding substrate + on-demand PDF provenance.
 
 - **`references/fulltext/*.txt.gz`** — complete extracted text of all 24 volumes
   (~3.67M words, ~7.7 MB gzipped) bundled as verbatim grounding substrate.
@@ -16,7 +16,7 @@ Full-text grounding substrate + on-demand PDF provenance (BRO-1580).
 
 ## 0.1.0 — 2026-06-28
 
-Initial release. Distilled (via `/skillify`, BRO-1578) from the Colombian Truth
+Initial release. Distilled from the Colombian Truth
 Commission final report *Hay Futuro Si Hay Verdad* (2022), after downloading and
 fan-out-digesting all 24 PDFs (~8,900 pp / ~3.67M words).
 

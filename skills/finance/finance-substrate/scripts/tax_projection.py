@@ -446,7 +446,7 @@ def project_tax(year: int, uvt_override: float | None = None, anticipo_anterior:
 
     # R29 Patrimonio bruto — sum ALL exogena R29/patrimonio items
     # Exogena is the authoritative source: it includes bank saldos, vehicle,
-    # real estate (Marval), investment funds, pension saldos, shares, etc.
+    # real estate, investment funds, pension saldos, shares, etc.
     # Use exogena total rather than certificates to avoid double-counting.
     patrimonio_bruto = exogena["valor_vehiculo"]
     for item in exogena.get("patrimonio", []):
@@ -495,6 +495,7 @@ def project_tax(year: int, uvt_override: float | None = None, anticipo_anterior:
         "year": year,
         "uvt": uvt,
         "filing_deadline": filing_deadline,
+        "nit_suffix": nit_suffix,
         "form_210": {
             "patrimonio": {
                 "R29_patrimonio_bruto": round(patrimonio_bruto),
@@ -584,7 +585,7 @@ def print_form_210(result: dict):
     print(f"{'='*70}")
     print(f"  UVT {result['year']}: ${result['uvt']:,.0f} COP")
     if result.get("filing_deadline"):
-        print(f"  Filing deadline (CC ...70): {result['filing_deadline']}")
+        print(f"  Filing deadline (NIT suffix {result.get('nit_suffix')}): {result['filing_deadline']}")
     print()
 
     print(f"  ── PATRIMONIO ─────────────────────────────────────────────")
