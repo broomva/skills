@@ -355,12 +355,36 @@ def _paseo_root(cwd: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
+
+def _excluded_segments() -> list:
+    """Path segments whose transcripts the replay never reads (other organisations' work).
+
+    They are local configuration, never shipped in code: `CTX_REPLAY_EXCLUDE` (segments
+    joined by os.pathsep) wins, else `replayExcludePaths` in ~/.config/broomva/ctx-core.json
+    (override the file with CTX_CORE_CONFIG). Nothing configured excludes nothing."""
+    env = os.environ.get("CTX_REPLAY_EXCLUDE")
+    if env is not None:
+        return [seg for seg in env.split(os.pathsep) if seg]
+    path = os.path.expanduser(os.environ.get("CTX_CORE_CONFIG", "~/.config/broomva/ctx-core.json"))
+    try:
+        with open(path, encoding="utf-8") as fh:
+            segs = json.load(fh).get("replayExcludePaths") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [seg for seg in segs if isinstance(seg, str) and seg]
+
+
+def _excluded(cwd: str) -> bool:
+    parts = set(cwd.split("/"))
+    return any(seg in parts for seg in _excluded_segments())
+
+
 def infer_where(cwd: str, branch: Optional[str], scopes: ctx.Scopes) -> Tuple[Optional[str], Optional[Where]]:
     """(scope id, Where) for a transcript's cwd. A live checkout resolves as the
     hook would. A deleted Paseo worktree is resolved through a sibling in the
     same group; a deleted `.worktrees/x` through its parent repo. Anything under
     a client path, or unresolvable, has no scope and is left out."""
-    if not cwd or "/stimulus/" in cwd or re.search(r"/sri(/|$)", cwd):
+    if not cwd or _excluded(cwd):
         return None, None
     loc = ctx.locate(cwd, timeout=0.5) if os.path.isdir(cwd) else None
     if loc is not None:
