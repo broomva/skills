@@ -109,10 +109,14 @@ def test_plain_output_says_a_clean_scan_is_not_a_guarantee(tmp_path):
 # --- integration: the case that motivated the tool -------------------------
 
 def test_dogfood_catches_the_reference_case():
-    real = Path.home() / "broomva" / "scripts" / "video_ingest.py"
-    if not real.exists():
+    # Opt-in: point ATTEMPT_AUDIT_REFERENCE_CASE at a copy of the original
+    # (unfixed) video-ingest script. Skipped when unset or missing.
+    import os
+    ref = os.environ.get("ATTEMPT_AUDIT_REFERENCE_CASE")
+    real = Path(ref) if ref else None
+    if real is None or not real.exists():
         import pytest
-        pytest.skip("video_ingest.py not present in this checkout")
+        pytest.skip("reference case not provided (ATTEMPT_AUDIT_REFERENCE_CASE)")
     f = run(real)[1]["findings"]
     hits = [x for x in f if x["function"] == "load_transcript"]
     assert hits, "must flag load_transcript -- the defect this tool exists for"
