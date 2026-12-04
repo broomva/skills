@@ -26,6 +26,36 @@ description: |
 `grill-with-docs` asks the human every question. `autoreview` asks the
 evidence first and brings the human only what the evidence cannot decide.
 
+## Requires
+
+Companion skills, each installed with
+`npx skills add broomva/skills --skill <name>`:
+
+| Skill | Used for |
+|---|---|
+| `cross-review` | lens 5 for code, the round budget, the claim funnel (step 4b) |
+| `spec-contract` | lens 5 for plans, strategies, specs, proposals and ADRs |
+| `premortem` | lens 4 |
+| `kg` | optional: the evidence set, where a knowledge graph exists |
+| `handback` | optional: delivering the residue when the owner is away |
+
+**Fallback when `cross-review` or `spec-contract` is absent.** Do not return
+NOT READY only because a companion is missing. Score lens 5 with this inline
+five-axis rubric instead, each axis 0–2:
+
+| Axis | 0 | 1 | 2 |
+|---|---|---|---|
+| **Correctness** | a claim is wrong | unchecked claims remain | every load-bearing claim checks out |
+| **Completeness** | a decision branch is missing | gaps are named but open | scope, sequence, owners, risks covered |
+| **Risk** | a one-way door is committed silently | risks named but not sized | risks sized, each with a mitigation or signal |
+| **Evidence** | assertions without sources | some citations | every ANSWERED carries a citation |
+| **Clarity** | a key line reads two ways | minor ambiguity | each commitment reads one way |
+
+Pass at ≥ 7/10 with no axis at 0. Use it wherever the procedure says
+`spec-contract` rubric or `spec_check`, cap the run at three scored rounds in
+place of the `cross-review` budget, mark the verdict **(provisional)**, and name
+the missing companion as a blind spot.
+
 ## Why this exists
 
 Origin, 2026-09-24. The question was *"is the launch plan fully developed,
@@ -191,7 +221,7 @@ skill/gate or isolated dispatch is unavailable, disclose the missing funnel and
 leave critical claims unresolved; do not claim READY on agent agreement.
 
 For `peer-review`, compose its domain rubric with the same funnel using that
-reference's peer-review adapter. Keep the scientific score separate from P20.
+reference's peer-review adapter. Keep the scientific score separate from the cross-review gate.
 
 ### 5. Refutation, last
 
@@ -259,7 +289,8 @@ from step 5.6, or to an appendix where the repository requires one. **Draft only
      - a required claim-review packet is missing or invalid;
      - the final text was never scored, or its last round failed;
      - the last round scored R1 = 0, or R2 or R4 at 1 or less;
-     - `spec_check` does not exit 0;
+     - `spec_check` does not exit 0 (or, without `spec-contract`, the inline
+       rubric in Requires does not pass);
      - a STALE or CONTRADICTED claim is unpatched;
      - a load-bearing claim is UNVERIFIABLE or BLOCKED and no owner has
        accepted the risk;

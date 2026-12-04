@@ -127,8 +127,8 @@ seeds four defects:
 scored, the last scored hash matches the text handed back (apart from the last
 round's own ledger entry), and the verdict follows the output contract.
 
-First behavioural run, on a real plan rather than the fixture: the SRI public
-relaunch plan, 2026-09-24 (STI-3153, Acme/app#1783). Drift found about
+First behavioural run, on a real plan rather than the fixture: first run on a
+real launch plan, 2026-09-24. Drift found about
 20 stale claims and 14 post-date decisions. Three rounds scored 8, 10 and
 10 out of 15, so the verdict was NOT READY, with the last round's objections
 recorded open. Three of its own subagents' facts were corrected before they
