@@ -4,7 +4,7 @@ category: design
 description: BroomVA trademark web styling system — Arcan Glass design language for Next.js + Tailwind v4 + shadcn/ui projects. Use when creating or styling BroomVA web interfaces, implementing glass/frosted UI effects, setting up brand-consistent dark-first themes, or integrating ArcanBG brand tokens (AI Blue #0066FF, Web3 Green #00CC66) into web applications. Provides a drop-in globals.css, glass component patterns, OKLCh color system, and shadcn/ui compatibility.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/design/arcan-glass"
   repository: "https://github.com/broomva/skills"
 ---

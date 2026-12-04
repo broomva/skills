@@ -16,7 +16,7 @@ description: >
   'investment strategy', 'rebalancing', 'monte carlo', 'financial plan'.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/finance/wealth-management"
   repository: "https://github.com/broomva/skills"
 ---

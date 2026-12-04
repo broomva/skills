@@ -24,7 +24,7 @@ dependencies:
   - arcan-glass
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/seo-llmeo"
   repository: "https://github.com/broomva/skills"
 ---

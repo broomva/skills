@@ -7,9 +7,10 @@ argument-hint: "[harvest|attention|run|reflect|wrapped] [--year YYYY]"
 effort: medium
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/year-in-ai"
   repository: "https://github.com/broomva/skills"
+  credits: "Bundles Bricolage Grotesque (The Bricolage Grotesque Project Authors) and Space Mono (The Space Mono Project Authors) under the SIL Open Font License 1.1; see scripts/yia/wrapped/assets/*-OFL.txt"
 ---
 
 # year-in-ai

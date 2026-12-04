@@ -8,7 +8,7 @@ description: >
   "document why we chose", "decision record", "ADR", or has just made an important decision.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/strategy/decision-log"
   repository: "https://github.com/broomva/skills"
 ---

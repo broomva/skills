@@ -14,6 +14,12 @@ outputs:
   - "extensions/opencaptions/output/{asset_id}-report.json"
   - "extensions/opencaptions/output/{asset_id}-captioned.mp4 (Remotion render)"
 dependencies: []
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/content-engine/extensions/opencaptions"
+  repository: "https://github.com/broomva/skills"
+  credits: "Integrates the OpenCaptions toolchain (@opencaptions npm packages, not bundled) for the CWI caption standard by FCB Chicago and Chicago Hearing Society"
 ---
 
 # OpenCaptions Extension

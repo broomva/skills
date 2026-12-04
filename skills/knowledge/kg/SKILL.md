@@ -7,7 +7,7 @@ argument-hint: [topic]
 effort: low
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/kg"
   repository: "https://github.com/broomva/skills"
 ---

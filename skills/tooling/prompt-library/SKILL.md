@@ -13,7 +13,7 @@ description: >
   https://broomva.tech/api/prompts
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/prompt-library"
   repository: "https://github.com/broomva/skills"
 ---

@@ -4,7 +4,7 @@ description: Verify a claim whose evidence is an ABSENCE — blocked, denied, un
 tier: D
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/prove-the-negative"
   repository: "https://github.com/broomva/skills"
 ---

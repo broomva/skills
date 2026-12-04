@@ -11,7 +11,7 @@ description: >
   Triggers on: ltx, ltx-video, ltx-2, lightricks video, text-to-video generation, video diffusion model.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/video/ltx-video"
   repository: "https://github.com/broomva/skills"
 ---

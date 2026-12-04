@@ -27,7 +27,7 @@ description: >-
   sharpens a decision already made, it does not make it).
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/disambiguate"
   repository: "https://github.com/broomva/skills"
   credits: "Distilled from ASD-STE100 Simplified Technical English (copyright ASD); no rule text or dictionary entries redistributed"

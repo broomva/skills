@@ -17,7 +17,7 @@ compounding:
   - content-engine-loop
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/video/content-engine/skills/content-engine-universe"
   repository: "https://github.com/broomva/skills"
 ---

@@ -21,7 +21,7 @@ trigger_keywords:
   - wellbeing, holistic health, mental health check-in, spiritual health
   - meal photo, log my meal, what did I eat, calories, macros, protein, food log, nutrition
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/healthcare/health"
   repository: "https://github.com/broomva/skills"
 ---

@@ -12,7 +12,7 @@ description: >
   ssh gpu, nuc server, remote claude code, remote agent, gpu orchestration.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/compute/remote-gpu"
   repository: "https://github.com/broomva/skills"
 ---

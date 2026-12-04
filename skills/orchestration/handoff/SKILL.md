@@ -23,7 +23,7 @@ description: |
   "for the next agent", "open it cold".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/handoff"
   repository: "https://github.com/broomva/skills"
 ---

@@ -17,7 +17,7 @@ description: >
   untrusted human adversaries — use a real VM or Vercel Sandbox for those.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/compute/forkable-shell"
   repository: "https://github.com/broomva/skills"
 ---

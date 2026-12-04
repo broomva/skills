@@ -26,10 +26,10 @@ description: >
 metadata:
   type: distillation
   domain: platform-engineering
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/governance/architecture-design-principles"
   repository: "https://github.com/broomva/skills"
-  credits: "Distilled from the talk 'I was laid off by Atlassian' by Vasilios Syrakis (2026-05-10), https://www.youtube.com/watch?v=55pTFVoclvE"
+  credits: "Distilled from the talk 'I was laid off by Atlassian' by Vasilios Syrakis (2026-05-10, 40:05), https://www.youtube.com/watch?v=55pTFVoclvE"
 license: MIT
 ---
 

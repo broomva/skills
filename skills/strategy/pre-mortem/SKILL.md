@@ -8,7 +8,7 @@ description: >
   "pre-mortem", "what could go wrong", "risk analysis", "failure modes", "red team this plan".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/strategy/pre-mortem"
   repository: "https://github.com/broomva/skills"
 ---

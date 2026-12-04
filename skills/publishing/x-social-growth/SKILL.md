@@ -12,7 +12,7 @@ description: >
   Instagram reel account, and not for posting without exact-text approval.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/x-social-growth"
   repository: "https://github.com/broomva/skills"
 ---

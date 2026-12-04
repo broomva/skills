@@ -20,7 +20,7 @@ description: |
   blocking", "blocked on you", "what should I decide", "unblock", "your call".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/handback"
   repository: "https://github.com/broomva/skills"
 ---

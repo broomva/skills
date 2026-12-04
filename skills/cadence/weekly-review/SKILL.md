@@ -8,7 +8,7 @@ description: >
   or at the end of a work week.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/cadence/weekly-review"
   repository: "https://github.com/broomva/skills"
 ---

@@ -17,7 +17,7 @@ description: >-
   summarization that does not need byte-exact recovery.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/ccr"
   repository: "https://github.com/broomva/skills"
   credits: "Pattern from Headroom by chopratejas (Apache-2.0), https://github.com/chopratejas/headroom; independent implementation"

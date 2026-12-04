@@ -11,12 +11,12 @@ description: >
   priors, (5) Accessibility research (testing presentation formats for language/auditory processing),
   (6) Computational neuromarketing research (CC BY-NC, non-commercial only), (7) Any task involving
   brain response prediction for media, UI design, or BCI applications using TRIBE v2.
-license: MIT
+license: CC BY-NC 4.0
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/neuroscience/tribe-v2-bci-applied"
   repository: "https://github.com/broomva/skills"
-  credits: "Uses the TRIBE v2 model, licensed CC BY-NC 4.0 by its authors; this skill's own text is MIT"
+  credits: "Uses the TRIBE v2 model by Meta FAIR, licensed CC BY-NC 4.0, https://github.com/facebookresearch/tribev2/blob/main/LICENSE; this skill follows that licence"
 ---
 
 # TRIBE v2 Applied BCI Skill

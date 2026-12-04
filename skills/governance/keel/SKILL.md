@@ -24,8 +24,9 @@ license: MIT
 metadata:
   version: "1.0.0"
   homepage: "https://github.com/broomva/skills/tree/main/skills/governance/keel"
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   repository: "https://github.com/broomva/skills"
+  credits: "Design-system structure in docs/design-system adapted from the Oasis Design System; the look and content are original"
 primitive: null
 category: governance
 required: false

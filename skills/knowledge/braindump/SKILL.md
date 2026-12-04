@@ -8,7 +8,7 @@ description: >
   thoughts", "I'm thinking about...", or provides a long unstructured block of text to organize.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/braindump"
   repository: "https://github.com/broomva/skills"
 ---

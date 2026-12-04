@@ -20,7 +20,7 @@ description: >
   in this file" — answer directly). Triggers on those phrases + a shared artifact.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/research/checkit"
   repository: "https://github.com/broomva/skills"
 ---

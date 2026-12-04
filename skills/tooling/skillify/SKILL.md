@@ -23,7 +23,7 @@ description: >-
   reusable procedure.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/skillify"
   repository: "https://github.com/broomva/skills"
 ---

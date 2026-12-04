@@ -25,7 +25,7 @@ when_to_use: |
   profile", "janitor-check", "send gate".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/fleet"
   repository: "https://github.com/broomva/skills"
 ---

@@ -20,7 +20,7 @@ compounding:
   - deep-dive-research
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/bookkeeping"
   repository: "https://github.com/broomva/skills"
 ---

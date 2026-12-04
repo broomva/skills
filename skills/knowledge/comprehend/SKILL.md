@@ -26,10 +26,10 @@ description: |
   how this works".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/comprehend"
   repository: "https://github.com/broomva/skills"
-  credits: "Built on Thariq Shihipar's teach-to-mastery prompt (see references/)"
+  credits: "Built on Thariq Shihipar's teach-to-mastery prompt; the distillation is this SKILL.md"
 ---
 
 # comprehend — teach-to-mastery loop

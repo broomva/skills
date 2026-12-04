@@ -23,7 +23,7 @@ description: >
   agent ignores instructions, conflicting instructions, prompt too long.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/governance/unhobble"
   repository: "https://github.com/broomva/skills"
 ---

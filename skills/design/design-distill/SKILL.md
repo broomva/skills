@@ -23,7 +23,7 @@ description: >
   (that's a bstack-engine act). Triggers on the phrases above + /design-distill.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/design/design-distill"
   repository: "https://github.com/broomva/skills"
   credits: "Moodboard method from handrovermeulen/Obsidian-Dashboard, https://github.com/handrovermeulen/Obsidian-Dashboard"

@@ -8,7 +8,7 @@ description: >
   "stress test this plan", "what am I missing", or provides a strategy document for review.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/strategy/strategy-critique"
   repository: "https://github.com/broomva/skills"
 ---

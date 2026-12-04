@@ -34,7 +34,7 @@ when_to_use: |
   "s1-decisions.jsonl", "which stage injected this", "tune the gate's floors".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/ctx-core"
   repository: "https://github.com/broomva/skills"
 ---

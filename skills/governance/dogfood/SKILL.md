@@ -7,10 +7,10 @@ argument-hint: [plan|execute|receipt|--stack=<name>|--ticket=<id>|--evidence-dir
 effort: low
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/governance/dogfood"
   repository: "https://github.com/broomva/skills"
-  credits: "Issue taxonomy and report template adapted from vercel-labs/agent-browser skill-data/dogfood (Apache-2.0), https://github.com/vercel-labs/agent-browser/tree/main/skill-data/dogfood; modified, see NOTICE"
+  credits: "Issue taxonomy, report template and the six-phase explore workflow adapted from vercel-labs/agent-browser skill-data/dogfood (Apache-2.0), https://github.com/vercel-labs/agent-browser/tree/main/skill-data/dogfood; modified files listed in NOTICE"
 ---
 
 # dogfood — explicit P11 reflex trigger (Dogfood Plan + Receipt)

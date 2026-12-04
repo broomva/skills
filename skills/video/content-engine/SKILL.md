@@ -2,12 +2,12 @@
 name: content-engine
 category: video
 description: "Full-stack AI content studio — orchestrates visual DNA compilation, cinematic generation (via Higgsfield CLI or MCP), browser-automated tool execution, and multi-platform distribution into a unified content pipeline. Compiles brand identity, character sheets, and style guides into persistent knowledge (Karpathy compile-then-query pattern), then generates premium cinematic content using Higgsfield (30+ models including Soul V2, Nano Banana 2, Veo 3.1, Kling 3.0, Seedance 2.0, Flux 2), Soul Cinema, Weavy, and ComfyUI with consistent character identity and intentional visual direction. Triggers on: 'content engine', 'generate campaign', 'compile brand', 'cinematic content', 'AI content studio', 'batch generate', 'content pipeline', 'visual DNA', 'character consistency', 'higgsfield', 'marketing studio', 'product photoshoot', 'soul character', 'world-building', 'universe bible', 'pre-production'."
-license: MIT
+license: "MIT for original text; includes third-party course material whose redistribution rights are unverified (see credits)"
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/video/content-engine"
   repository: "https://github.com/broomva/skills"
-  credits: "Draws on the 'AI Video Creators' Skool course material, Karpathy's LLM Wiki gist and MemPalace (see SKILL.md)"
+  credits: "Reference library distilled from the 'AI Video Creators' Skool course (BRO-1525), a paid course; redistribution rights for the material reproduced here are unverified (see the course-derived references in the cinema, dna and loop sub-skills); knowledge layout inspired by Karpathy's LLM Wiki, https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f, and MemPalace (MIT), https://github.com/MemPalace/mempalace"
 ---
 
 # Content Engine

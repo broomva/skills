@@ -15,7 +15,7 @@ description: >-
   code, or type errors — it answers exactly one question.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/attempt-audit"
   repository: "https://github.com/broomva/skills"
 ---

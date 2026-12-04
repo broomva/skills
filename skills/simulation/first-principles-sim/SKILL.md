@@ -26,7 +26,7 @@ description: >-
   or driving an existing solver (openrocket-sim).
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/simulation/first-principles-sim"
   repository: "https://github.com/broomva/skills"
 ---

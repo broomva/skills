@@ -15,7 +15,7 @@ description: |
 license: MIT
 metadata:
   homepage: "https://broomva.tech/skills/agentic-leadership"
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   repository: "https://github.com/broomva/skills"
 primitive: null
 category: strategy

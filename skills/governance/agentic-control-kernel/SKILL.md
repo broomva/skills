@@ -16,7 +16,7 @@ description: >
   "control metalayer", "agent controller", "multi-rate loop", "LLM control law".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/governance/agentic-control-kernel"
   repository: "https://github.com/broomva/skills"
 ---

@@ -23,7 +23,7 @@ user-invocable: true
 argument-hint: "[term] [--scope session]"
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/knowledge/what"
   repository: "https://github.com/broomva/skills"
   credits: "Prior art: mattpocock/skills wait-what (MIT), https://github.com/mattpocock/skills"

@@ -28,7 +28,7 @@ when_to_use: |
   that opens or updates a PR.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/p9"
   repository: "https://github.com/broomva/skills"
 ---

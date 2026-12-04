@@ -32,7 +32,7 @@ author: broomva
 license: MIT
 metadata:
   homepage: "https://broomva.tech/skills/swapit"
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   repository: "https://github.com/broomva/skills"
 tags:
   - health

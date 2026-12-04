@@ -12,7 +12,7 @@ description: >
   "colab training", "remote GPU", "colab pro", "train on colab", "google colab".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/compute/colab-remote"
   repository: "https://github.com/broomva/skills"
 ---

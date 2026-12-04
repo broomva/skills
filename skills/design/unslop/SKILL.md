@@ -22,10 +22,10 @@ description: >-
   (impeccable audit), backend-only repos, or a one-line style tweak.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/design/unslop"
   repository: "https://github.com/broomva/skills"
-  credits: "Pattern catalogue draws on petergyang/no-ai-slop (MIT), https://github.com/petergyang/no-ai-slop"
+  credits: "Pattern catalogue draws on petergyang/no-ai-slop (MIT), https://github.com/petergyang/no-ai-slop; references/tells.md reproduces verbatim the 30-item list from a reel by @aj.on.ai (2026-08-15)"
 ---
 
 # unslop — remove the vibecoded look at the root, prove the crafted floor

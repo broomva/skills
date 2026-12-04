@@ -14,7 +14,7 @@ description: >
   "teleoperate hand", "grasp policy", "sim-to-real hand", "3d print hand".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/robotics/orcahand"
   repository: "https://github.com/broomva/skills"
 ---

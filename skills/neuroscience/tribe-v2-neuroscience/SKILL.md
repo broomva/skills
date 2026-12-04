@@ -12,10 +12,10 @@ description: >
   prediction, cortical mapping, or computational neuroscience using TRIBE v2.
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/neuroscience/tribe-v2-neuroscience"
   repository: "https://github.com/broomva/skills"
-  credits: "Uses the TRIBE v2 model, licensed CC BY-NC 4.0 by its authors; this skill's own text is MIT"
+  credits: "Uses the TRIBE v2 model by Meta FAIR, licensed CC BY-NC 4.0, https://github.com/facebookresearch/tribev2/blob/main/LICENSE; this skill's own text is MIT"
 ---
 
 # TRIBE v2 Neuroscience

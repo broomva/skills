@@ -24,7 +24,7 @@ description: >
   claim".
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/format-first"
   repository: "https://github.com/broomva/skills"
 ---

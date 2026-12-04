@@ -42,7 +42,7 @@ compounding:
   - bookkeeping
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/commerce/procurer"
   repository: "https://github.com/broomva/skills"
 ---

@@ -4,7 +4,7 @@ description: Build an agent-native app — a small web app installed as its own 
 tier: D
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/agent-native-apps"
   repository: "https://github.com/broomva/skills"
 ---

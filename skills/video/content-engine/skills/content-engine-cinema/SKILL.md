@@ -1,11 +1,12 @@
 ---
 name: content-engine-cinema
 description: "Cinematic Generation Layer — the taste and technique library for premium AI content. Codifies start-frame doctrine, camera style vocabulary (Anderson/Fincher/Nolan/Villeneuve/Kubrick), node pipeline architecture, scene generation formulas, and 25+ design styles with exact prompts. Tier-1 generation via Higgsfield CLI (30+ models — Soul V2, Nano Banana 2, Veo 3.1, Kling 3.0, Seedance 2.0, Flux 2, Marketing Studio). Triggers on: 'generate content', 'cinematic', 'create scene', 'start frame', 'style library', 'generate campaign', 'AI filmmaking', 'higgsfield generate', 'soul cinema', 'marketing studio'."
-license: MIT
+license: "MIT for original text; includes third-party course material whose redistribution rights are unverified (see credits)"
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/video/content-engine/skills/content-engine-cinema"
   repository: "https://github.com/broomva/skills"
+  credits: "references/ai-video-prompt-packs.md (prompt packs marked VERBATIM), audio-sound-design.md, and the AVCC sections of cinematic-prompting.md and motion-animation.md come from the 'AI Video Creators' Skool course (BRO-1525), a paid course; redistribution rights for the material reproduced here are unverified"
 ---
 
 # Cinematic Generation Layer

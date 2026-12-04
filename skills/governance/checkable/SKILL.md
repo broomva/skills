@@ -4,7 +4,7 @@ description: "State a problem so that agents can be handed it and the result rel
 tier: D
 license: MIT
 metadata:
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/governance/checkable"
   repository: "https://github.com/broomva/skills"
 ---

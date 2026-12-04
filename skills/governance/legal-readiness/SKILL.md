@@ -18,7 +18,7 @@ license: MIT
 metadata:
   version: "0.1.0"
   homepage: "https://broomva.tech/skills/legal-readiness"
-  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  author: "Broomva <carlosdavidescobar@gmail.com>"
   repository: "https://github.com/broomva/skills"
 primitive: null
 category: governance
