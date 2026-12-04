@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://broomva.tech/schemas/p20-review.v2.schema.json",
+  "title": "Cross-Review (P20) v2 Stratum Review (Derived-Axis Contract)",
+  "description": "Domain-general above-code reasoning review: reviewers emit typed findings with structured location & evidence plus explicit inspection coverage. The deterministic gate (scripts/p20_v2_gate.py) computes both the verdict (every in_change BLOCKER or MAJOR blocks regardless of self-declared reproduced flag) and the 0-3 quality profile per axis. Reviewers do not emit axis scores.",
+  "$comment": "Runtime-only checks enforced additionally by scripts/p20_v2_gate.py beyond JSON Schema Draft 2020-12: rejecting float 2.0/1.0 in JSON numeric space, strict non-empty trimmed minLength, duplicate JSON keys, unique finding.id within findings[], location.line_end >= location.line_start, and strict RFC 3339 calendar-date + timezone validation.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "artifact_ref",
+    "domain_tier",
+    "packet_sha256",
+    "reviewer",
+    "coverage",
+    "findings"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 2 },
+    "artifact_ref": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Immutable identifier of what was reviewed (e.g., git commit SHA, PR range base...head, or content digest)."
+    },
+    "domain_tier": {
+      "enum": ["code", "knowledge", "spec", "ops", "general"],
+      "description": "Thin inspection overlay applied on top of the five universal reasoning axes."
+    },
+    "packet_sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "SHA-256 digest of the neutral Review Packet handed to this reviewer."
+    },
+    "reviewer": {
+      "type": "object",
+      "required": ["stratum", "vendor", "model"],
+      "properties": {
+        "stratum": { "enum": ["A", "B", "C"] },
+        "vendor": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "model": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "reviewed_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}[Tt](?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,9})?(?:[Zz]|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["inspected", "skipped"],
+      "description": "Explicit inspection coverage. At least one non-blank inspected path, section, or check is required; empty inspected fails closed.",
+      "properties": {
+        "inspected": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1, "pattern": "\\S" }
+        },
+        "skipped": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "pattern": "\\S" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "axis",
+          "severity",
+          "scope",
+          "location",
+          "claim",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+            "description": "Unique finding identifier within this review."
+          },
+          "axis": {
+            "enum": [
+              "intent",
+              "judgment",
+              "evidence",
+              "failure_modes",
+              "boundaries"
+            ]
+          },
+          "severity": { "enum": ["BLOCKER", "MAJOR", "MINOR"] },
+          "scope": { "enum": ["in_change", "pre_existing"] },
+          "structural": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when the premise, goal framing, or architecture itself is wrong and local patching cannot converge."
+          },
+          "location": {
+            "type": "object",
+            "required": ["path"],
+            "dependentRequired": {
+              "line_end": ["line_start"]
+            },
+            "properties": {
+              "path": { "type": "string", "minLength": 1, "pattern": "\\S" },
+              "line_start": { "type": "integer", "minimum": 1 },
+              "line_end": { "type": "integer", "minimum": 1 },
+              "section": { "type": "string", "minLength": 1, "pattern": "\\S" }
+            },
+            "additionalProperties": false
+          },
+          "claim": {
+            "type": "string",
+            "minLength": 8,
+            "pattern": "\\S",
+            "description": "Falsifiable statement of the defect, reasoning gap, or boundary failure."
+          },
+          "evidence": {
+            "type": "object",
+            "required": ["kind", "detail", "reproduced"],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "command_output",
+                  "code_quote",
+                  "counterexample",
+                  "missing_check",
+                  "trace"
+                ]
+              },
+              "detail": { "type": "string", "minLength": 12, "pattern": "\\S" },
+              "reproduced": { "type": "boolean" },
+              "command": { "type": "string", "minLength": 1, "pattern": "\\S" }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": { "kind": { "const": "command_output" } },
+                  "required": ["kind"]
+                },
+                "then": { "required": ["command"] }
+              }
+            ],
+            "additionalProperties": false
+          },
+          "resolution_check": {
+            "type": "string",
+            "minLength": 8,
+            "pattern": "\\S",
+            "description": "Concrete settling observation or command required to resolve or refute an unreproduced in_change BLOCKER/MAJOR."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "scope": { "const": "in_change" },
+                "severity": { "enum": ["BLOCKER", "MAJOR"] },
+                "evidence": {
+                  "properties": { "reproduced": { "const": false } },
+                  "required": ["reproduced"]
+                }
+              },
+              "required": ["scope", "severity", "evidence"]
+            },
+            "then": { "required": ["resolution_check"] }
+          },
+          {
+            "if": {
+              "properties": { "structural": { "const": true } },
+              "required": ["structural"]
+            },
+            "then": {
+              "properties": {
+                "scope": { "const": "in_change" },
+                "severity": { "enum": ["BLOCKER", "MAJOR"] }
+              }
+            }
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "reasoning_gaps": {
+      "type": "object",
+      "description": "Optional axis-keyed notes naming a non-blocking reasoning weakness (derives axis level 1 when no reproduced blocking finding exists on that axis).",
+      "properties": {
+        "intent": { "type": "string", "minLength": 8, "pattern": "\\S" },
+        "judgment": { "type": "string", "minLength": 8, "pattern": "\\S" },
+        "evidence": { "type": "string", "minLength": 8, "pattern": "\\S" },
+        "failure_modes": { "type": "string", "minLength": 8, "pattern": "\\S" },
+        "boundaries": { "type": "string", "minLength": 8, "pattern": "\\S" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

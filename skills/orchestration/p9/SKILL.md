@@ -506,7 +506,10 @@ unreviewed code:
 ```text
 p9 p20-record <n> --sha <reviewed commit> --score 8 --strata B,C \
     [--verdict PASS|FAIL|STOP] [--note "..."]
-# comment line 1:  P20-VERDICT: PASS score=8 strata=B,C sha=<reviewed commit>
+# comment line 1 (v2.1 live default):
+#   P20-VERDICT: APPROVE score=15/15 strata=A,B,C sha=<reviewed commit> v=2.1 policy=majority packet=sha256:<64-hex>
+# comment line 1 (legacy v1, still accepted):
+#   P20-VERDICT: PASS score=8 strata=B,C sha=<reviewed commit>
 ```
 
 Rules for reading markers:

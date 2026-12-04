@@ -9,11 +9,13 @@ on:
   pull_request:
     paths:
       - 'skills/governance/cross-review/**'
+      - 'skills/orchestration/p9/scripts/p9.py'
       - '.github/workflows/test-cross-review.yml'
   push:
     branches: [main]
     paths:
       - 'skills/governance/cross-review/**'
+      - 'skills/orchestration/p9/scripts/p9.py'
       - '.github/workflows/test-cross-review.yml'
   workflow_dispatch:
 
@@ -85,4 +87,4 @@ jobs:
       - name: Claim funnel contract
         run: |
           python3 -m pip install pytest
-          python3 -m pytest tests/test_review_packet.py -v
+          python3 -m pytest tests/test_review_packet.py tests/test_p20_v2_skill.py -v
