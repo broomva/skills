@@ -39,9 +39,23 @@ Companion skills, each installed with
 | `kg` | optional: the evidence set, where a knowledge graph exists |
 | `handback` | optional: delivering the residue when the owner is away |
 
-**Fallback when `cross-review` or `spec-contract` is absent.** Do not return
-NOT READY only because a companion is missing. Score lens 5 with this inline
-five-axis rubric instead, each axis 0–2:
+**When a companion is missing.** Do not return NOT READY only because a
+companion is missing. Find the row for what is installed; it decides lens 5's
+rubric, the round budget, the pass rule and the marker. Every other section
+defers to this table.
+
+| Installed | Lens 5 rubric (design / code) | Round budget | Round passes when | Claim-packet gate (4b) | Marker on READY / READY WITH DECISIONS |
+|---|---|---|---|---|---|
+| both | `spec-contract` + `spec_check` / `cross-review` | `cross-review round budget` | design: `spec_check` exits 0, ≥11/15, no axis 0, R2 and R4 ≥ 2; code: `cross-review`'s rule | required | **(provisional)** only for a Stratum B score |
+| `spec-contract` only (no `cross-review`) | `spec-contract` + `spec_check` / inline rubric | three scored rounds | design: as in "both"; code: inline ≥ 7/10, no axis 0 | none: funnel unavailable, named as a blind spot | **(provisional)** always |
+| `cross-review` only (no `spec-contract`) | inline rubric / `cross-review` | `cross-review round budget` | design: inline ≥ 7/10, no axis 0 (no `spec_check`, no R1–R5 rules); code: `cross-review`'s rule | required | **(provisional)** always |
+| neither | inline rubric / inline rubric | three scored rounds | inline ≥ 7/10, no axis 0 | none: funnel unavailable, named as a blind spot | **(provisional)** always |
+
+The inline rubric replaces only the missing companion; an installed one always
+keeps its own rubric and escalations. A verdict reached through any row but
+"both" is marked **(provisional)** and names each missing companion as a blind
+spot (output item 7). NOT READY never carries the marker. The inline rubric,
+each axis 0–2:
 
 | Axis | 0 | 1 | 2 |
 |---|---|---|---|
@@ -51,10 +65,7 @@ five-axis rubric instead, each axis 0–2:
 | **Evidence** | assertions without sources | some citations | every ANSWERED carries a citation |
 | **Clarity** | a key line reads two ways | minor ambiguity | each commitment reads one way |
 
-Pass at ≥ 7/10 with no axis at 0. Use it wherever the procedure says
-`spec-contract` rubric or `spec_check`, cap the run at three scored rounds in
-place of the `cross-review` budget, mark the verdict **(provisional)**, and name
-the missing companion as a blind spot.
+Pass at ≥ 7/10 with no axis at 0.
 
 ## Why this exists
 
@@ -199,7 +210,8 @@ mitigation, a gate, a cut, or an early signal with a date to check it.
 
 ### 4b. Claim audit before final refutation
 
-For load-bearing empirical/literature claims, run `cross-review`'s
+Where `cross-review` is installed (see the companion table), for load-bearing
+empirical/literature claims, run `cross-review`'s
 `references/claim-funnel.md`: explicit `established | contested | untested`
 claim ledger → independent fresh-context skeptic and believer → a third
 fresh-context refuter reading the raw primary data. Every objection and defense
@@ -216,8 +228,11 @@ final hash is invalid for scoring (leaving the verdict **NOT READY**). If a
 step 5.1 patch changes a load-bearing claim or its supporting evidence, re-run
 `cross-review`'s `references/claim-funnel.md` (updated claim ledger, fresh
 blinded skeptic and believer on raw evidence, and independent refuter reading
-raw primary sources) pinned to the post-patch hash before scoring. If the
-skill/gate or isolated dispatch is unavailable, disclose the missing funnel and
+raw primary sources) pinned to the post-patch hash before scoring. Without
+`cross-review` there is no packet to validate: name the missing funnel as a
+blind spot, check each load-bearing claim against its primary source yourself
+(lens 1), and mark the ones you cannot as UNVERIFIABLE. If `cross-review` is
+installed but isolated dispatch is unavailable, disclose the missing funnel and
 leave critical claims unresolved; do not claim READY on agent agreement.
 
 For `peer-review`, compose its domain rubric with the same funnel using that
@@ -229,7 +244,8 @@ reference's peer-review adapter. Keep the scientific score separate from the cro
    hash and verify any required claim-review packet matches that final hash
    (re-running step 4b's claim funnel for any patched load-bearing claim or
    evidence before scoring).
-2. Refute the patched text with `/spec-contract` for every document type this
+2. Refute the patched text with the design rubric the companion table names.
+   With `spec-contract` installed, use `/spec-contract` for every document type this
    skill takes: `--profile plan` for a plan or strategy document, `spec` for
    a spec or proposal (`rfd` where the repository keeps RFDs), `adr` for an
    ADR. `spec_check.py <path to the patched text> --profile <profile>` must
@@ -238,7 +254,9 @@ reference's peer-review adapter. Keep the scientific score separate from the cro
    escalations, which a total alone hides: **R1 = 0** (a one-way door
    committed silently) stops the document, and **R2 or R4 at 1 or less** means
    the design is unargued. Report that as a structural finding, because
-   rewriting prose will not raise it. For code use `/cross-review`.
+   rewriting prose will not raise it. Without `spec-contract`, score the
+   inline rubric instead; `spec_check` and the R1–R5 rules do not apply. For
+   code use `/cross-review`, or the inline rubric where it is missing.
 3. **Name the stratum from model identities, not from the tool.** Record the
    writer's model and the evaluator's model. **Stratum A** requires different
    weights: `codex exec -c sandbox_mode=read-only` qualifies only when Codex
@@ -256,25 +274,31 @@ reference's peer-review adapter. Keep the scientific score separate from the cro
    allowed after the final score is that round's own ledger entry, and the
    report names both hashes: the text scored, and the text with its ledger.
 
-**Round budget.** Whether another round may run is `/cross-review`'s
-controller's answer: record each round with `cross-review round record-round`,
+**Round budget.** Without `cross-review`, the budget is three scored rounds
+(companion table) and the rest of this paragraph does not apply. With it,
+whether another round may run is `/cross-review`'s controller's answer: record each round with `cross-review round record-round`,
 run `cross-review round budget` before another, and follow the status it
 returns, as the cross-review skill describes ("The round budget is dynamic").
 Do **not** take its pass mark: its 7/10 is for code. A design round passes only on
-`spec-contract`'s rule above. Decide pass or fail with that rule first, then
-record the round with `--score` as:
+the design rule in the companion table. Decide pass or fail with that rule
+first, then record the round with `--score` as:
 
 - a **passing** round: the total scaled to ten and rounded down
-  (`total × 10 / 15`; 11/15 logs as 7, 12/15 as 8);
+  (`total × 10 / 15`; 11/15 logs as 7, 12/15 as 8; an inline-rubric total is
+  already out of ten);
 - a **failing** round: the same, **capped at 6**, because the controller reads
-  a round score of 7 or more as a pass.
+  a round score of 7 or more as a pass (an inline 8/10 with an axis at 0 logs
+  as 6).
 
 Write `--score=N/10` for the round and one `--stratum=L:N/10:PASS|FAIL` per
-stratum with that stratum's own `spec-contract` verdict. Pass `--defect=yes`
+stratum with that stratum's own verdict under the same rule. Pass `--defect=yes`
 when the round located at least one checkable defect in the text (a
 contradiction, a wrong number, a gate that cannot be checked as written), `no`
-otherwise. Keep `R1..R5` and the unscaled total in the ledger. When the
-controller says to stop without a pass, stop: do not keep editing. Record the
+otherwise. Keep the axis scores (`R1..R5`, or the inline axes) and the
+unscaled total in the ledger. Without `cross-review` there is no controller and
+none of these flags is recorded; keep the same fields in the ledger. When the
+controller says to stop without a pass, or, without `cross-review`, the third
+scored round fails, stop: do not keep editing. Record the
 last round's objections as open, and the verdict follows the output contract.
 
 ### 6. Report
@@ -286,11 +310,13 @@ from step 5.6, or to an appendix where the repository requires one. **Draft only
 
 1. **Verdict**, decided by the first rule that matches:
    - **NOT READY** if any of these holds:
-     - a required claim-review packet is missing or invalid;
-     - the final text was never scored, or its last round failed;
-     - the last round scored R1 = 0, or R2 or R4 at 1 or less;
-     - `spec_check` does not exit 0 (or, without `spec-contract`, the inline
-       rubric in Requires does not pass);
+     - a claim-review packet is missing or invalid where the companion table
+       requires one (`cross-review` installed);
+     - the final text was never scored, or its last round failed the pass rule
+       of its companion-table row;
+     - with `spec-contract`: the last round scored R1 = 0, or R2 or R4 at 1 or
+       less, or `spec_check` does not exit 0;
+     - with the inline rubric: the last round scored below 7/10 or any axis 0;
      - a STALE or CONTRADICTED claim is unpatched;
      - a load-bearing claim is UNVERIFIABLE or BLOCKED and no owner has
        accepted the risk;
@@ -302,8 +328,9 @@ from step 5.6, or to an appendix where the repository requires one. **Draft only
    - **READY**: none of the above, and no residue.
 
    Add **(provisional)** to READY or READY WITH DECISIONS when the last score
-   came from Stratum B only. A missing Stratum A is a blind spot (item 7), not
-   residue: nobody has to decide anything about it.
+   came from Stratum B only, or when any companion-table row other than "both"
+   applied. A missing Stratum A or a missing companion is a blind spot
+   (item 7), not residue: nobody has to decide anything about it.
 2. **Text reviewed**: path and hash in, hash of the final text out.
 3. **Findings per lens**, each with one disposition from the same list the
    verdict rule uses: patched, residue, BLOCKED, dismissed with a reason, or a
@@ -354,7 +381,7 @@ from step 5.6, or to an appendix where the repository requires one. **Draft only
 |---|---|
 | `premortem` | lens 4 |
 | `spec-contract` | lens 5 for plans, strategy documents, specs, proposals and ADRs |
-| `cross-review` | lens 5 for code, and the round budget everywhere |
+| `cross-review` | lens 5 for code, the round budget and the claim funnel where installed (companion table) |
 | `kg` | building the evidence set where a knowledge graph exists |
 | `handback` | delivering the residue when the owner is away |
 | `grill-with-docs` | the interactive alternative; run it on the residue if the owner wants to talk it through |
