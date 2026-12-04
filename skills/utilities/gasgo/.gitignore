@@ -4,5 +4,3 @@ bun.lockb
 .DS_Store
 dist/
 
-# Control-gate hook audit scratch (created in cwd by workspace PreToolUse hook)
-.control/

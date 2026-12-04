@@ -33,7 +33,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - **`gjy9-tpph` historical gasoline/diesel is Bogotá-only** (all rows `BOGOTA D.C.`,
   `periodo=2022`), dominated by `OXIGENADA` variants.
 - Forward paths (both externally blocked): Google Places `fuelOptions` (needs a
-  licensed key) or a recovered SICOM birest endpoint. Tracked in BRO-1660.
+  licensed key) or a recovered SICOM birest endpoint.
 
 ## [0.1.0] — 2026-07-02
 
@@ -48,4 +48,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Encodes two Socrata gotchas as code: `updatedAt`-metadata-lies (assert
   `max(date)`) and non-zero-padded dates.
 - Tests: 17 (geo, date parsing, ranking, dedupe, COP parsing).
-- Hardened via P20 cross-model adversarial review (4 blocking findings fixed).
+- Hardened via cross-model adversarial review (4 blocking findings fixed).

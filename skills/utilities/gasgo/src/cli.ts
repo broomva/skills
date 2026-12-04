@@ -25,7 +25,7 @@ import { normalizeProduct, productLabel, productUnit } from "./products.ts";
 import type { Coord, Product } from "./types.ts";
 
 const CITY_PRESETS: Record<string, Coord & { name: string }> = {
-  bogota: { lat: 4.6533, lng: -74.0836, name: "Bogotá" },
+  bogota: { lat: 4.64925, lng: -74.107, name: "Bogotá" }, // DANE municipal centroid
   medellin: { lat: 6.2442, lng: -75.5812, name: "Medellín" },
   cali: { lat: 3.4516, lng: -76.532, name: "Cali" },
   barranquilla: { lat: 10.9685, lng: -74.7813, name: "Barranquilla" },

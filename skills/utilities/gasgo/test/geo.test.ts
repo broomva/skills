@@ -5,12 +5,12 @@ test("haversine: zero distance", () => {
   expect(haversineKm({ lat: 4.65, lng: -74.08 }, { lat: 4.65, lng: -74.08 })).toBeCloseTo(0, 5);
 });
 
-test("haversine: Bogotá centro → El Dorado airport ≈ 13 km", () => {
-  const centro = { lat: 4.6533, lng: -74.0836 };
+test("haversine: Bogotá DANE centroid → El Dorado airport ≈ 7 km", () => {
+  const centroid = { lat: 4.64925, lng: -74.107 };
   const eldorado = { lat: 4.7016, lng: -74.1469 };
-  const d = haversineKm(centro, eldorado);
-  expect(d).toBeGreaterThan(8);
-  expect(d).toBeLessThan(14);
+  const d = haversineKm(centroid, eldorado);
+  expect(d).toBeGreaterThan(5);
+  expect(d).toBeLessThan(9);
 });
 
 test("haversine: symmetric", () => {
