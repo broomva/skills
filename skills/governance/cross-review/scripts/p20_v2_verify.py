@@ -151,7 +151,10 @@ def format_pr_comment(
     qp = decision.get("quality_profile", {})
     min_tot = qp.get("min_total_15")
     min_ax = qp.get("min_axes", {})
-    strata_csv = ",".join(sorted({s.get("stratum", "") for s in qp.get("per_stratum", []) if s.get("stratum")})) or "A"
+    strata_set = sorted({s.get("stratum", "") for s in qp.get("per_stratum", []) if s.get("stratum")})
+    if not strata_set:
+        raise VerifyError("cannot format PR comment: decision carries no panel strata")
+    strata_csv = ",".join(strata_set)
     vendors = ",".join(decision.get("panel_vendors", []))
 
     if mode_tag == "P20-VERDICT":

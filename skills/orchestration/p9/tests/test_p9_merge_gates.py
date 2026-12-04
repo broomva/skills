@@ -1306,6 +1306,14 @@ def test_p20_v21_approve_passes_and_revise_structural_block(p9):
     ok, why = p9._p20_verdict(g, f, m)
     assert ok and "APPROVE 15/15" in why and "v=2.1" in why
 
+    # Live v2.1 APPROVE below mathematical floor 10/15 blocks
+    m_low = p9.latest_p20_marker(
+        [_c(f"P20-VERDICT: APPROVE score=9/15 strata=A,B,C sha={head} v=2.1 policy=majority packet={pkt}")],
+        (),
+    )
+    ok_low, why_low = p9._p20_verdict(g, f, m_low)
+    assert not ok_low and "10/15" in why_low
+
     # Live v2.1 REVISE and STRUCTURAL block
     for bad in ("REVISE", "STRUCTURAL"):
         mb = p9.latest_p20_marker(

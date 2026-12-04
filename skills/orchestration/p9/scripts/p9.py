@@ -1747,6 +1747,8 @@ def _p20_verdict(g: MergeGates, f: PRGateFacts,
     if m.version == "2":
         if m.verdict != "APPROVE":
             return False, f"latest v2.1 marker is {m.verdict} (by {m.author})"
+        if m.score < 10:
+            return False, f"v2.1 APPROVE score {m.score}/15 < 10/15 floor"
         if m.sha == f.head_sha:
             return True, f"APPROVE {m.score}/15 strata={','.join(m.strata)} v=2.1 policy={m.policy} at head"
     else:
@@ -4223,6 +4225,9 @@ def cmd_p20_record(args: argparse.Namespace) -> int:
             return EXIT_USAGE
         if not 0 <= args.score <= 15:
             print("v2.1 --score must be 0..15", file=sys.stderr)
+            return EXIT_USAGE
+        if verdict == "APPROVE" and args.score < 10:
+            print("v2.1 APPROVE requires score >= 10/15; record REVISE instead", file=sys.stderr)
             return EXIT_USAGE
         policy = (getattr(args, "policy", None) or "majority").strip()
         if policy not in ("majority", "majority_repro", "union"):
