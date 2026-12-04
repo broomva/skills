@@ -111,7 +111,7 @@
 * **Shared files**: new homes copy config.toml (root file-store setting forced), managed config and
   AGENTS.md, and symlink skills/rules/prompts directories. Auth, databases, logs, and session state
   stay local to the generation. Nothing deletes retained generations automatically.
-* **Workspace credits**: devteam@ and carlos@ share Team credits; team@ is in another workspace.
+* **Workspace credits**: seats in one Team workspace share its credits; a seat in another workspace does not.
   The balancer skips same/unknown-workspace candidates when the selected workspace is exhausted.
 * **Health**: per-grant fingerprints retain revoked/needs_login marks; fresh login generations clear
   them. Transient network or telemetry failures never start browser login.
@@ -249,7 +249,7 @@ window, a good read clears the entry, any other failure lets the claim lapse aft
 that started before the login is the old grant's and cannot put the backoff back. A new grant starts
 with one call.
 
-**Probe readout (BRO-3405).** Measured 2026-10-22/23: after team@ was logged in again and made active,
+**Probe readout (BRO-3405).** Measured 2026-10-22/23: after user3@ was logged in again and made active,
 the endpoint answered 429 with `Retry-After: 3600` to every retry (00:48, 01:52, 02:53, 03:54, 04:57,
 05:57Z), one call per window, for six hours. The backoff was working; the budget is per account and
 Claude Code 2.1.306 spends it (it calls `/api/oauth/usage` itself, on several paths). The probe runs

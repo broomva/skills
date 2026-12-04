@@ -1,6 +1,6 @@
 """BRO-3405, measured on the owner's Mac on 2026-10-22/23:
 
-team@ was logged in again (login-headless, 22:06Z) and switched to (00:01Z). From 00:48Z its usage
+user3@ was logged in again (login-headless, 22:06Z) and switched to (00:01Z). From 00:48Z its usage
 endpoint answered 429 with Retry-After 3600 to every call, one call per window (00:48, 01:52, 02:53,
 03:54, 04:57, 05:57Z), so `usage` showed THROTTLED with numbers 111, 237, 357 minutes old and the
 balancer was blind on the active account. Claude Code 2.1.306 calls the same endpoint with the same
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.new_only
 A = "a@example.com"
 B = "b@example.com"
 
-# The line 2.1.306 printed for a probe on team@ at 06:42Z on 2026-10-23 (ids trimmed).
+# The line 2.1.306 printed for a probe on user3@ at 06:42Z on 2026-10-23 (ids trimmed).
 MEASURED_EVENT = {"type": "rate_limit_event", "rate_limit_info": {
     "status": "allowed", "resetsAt": 1792752600, "rateLimitType": "five_hour", "overageStatus": "rejected",
     "overageDisabledReason": "org_level_disabled", "isUsingOverage": False, "unifiedWindows": {

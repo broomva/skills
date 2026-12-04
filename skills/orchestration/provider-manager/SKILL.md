@@ -132,8 +132,8 @@ keep their account, including across workspaces. A late refresh writes only its 
 - Switching to an account without a home first refreshes its saved standby copy (never a grant owned
   by a home) or re-logs it in if proven dead, then publishes a home and selects it. All outcomes are
   `codex.balance.decision` events. Usage thresholds, cooldown, Arc chooser and telemetry guards apply.
-- devteam@ and carlos@ share one Team workspace; changing user cannot restore exhausted workspace
-  credits. team@ is a Pro account in another workspace and can help in that case.
+- Seats that share one Team workspace share its credits; changing user cannot restore exhausted
+  workspace credits. Only a seat in another workspace (a Pro account, say) can help in that case.
 
 ### Session launchers
 
@@ -178,9 +178,32 @@ picker; the selection launcher handles automatic selection. Existing provider de
 Configuration: `~/.config/broomva/provider-manager.json` (keys: `autoBalance`, `threshold`,
 `weeklyThreshold`, `standbyMax`, `margin`, `cooldownMinutes`, `failoverMinGapMinutes`,
 `evalIntervalSeconds`, `probeTtlSeconds`, `probeModel`, `versionGate`, `verifiedClaudeVersions`,
-`staleNumbersMinutes`, `codexAccounts`). Set `"autoBalance": false` to log `would_switch` and never
-switch automatically. `codexAccounts` names the Arc space each Codex account re-logs in from:
-`{"codexAccounts": {"user@example.com": {"arcSpace": "Work"}}}`.
+`staleNumbersMinutes`, `codexAccounts`, `codexRoster`, `codexDefaultLoginEmail`, `codexArcSpace`).
+Set `"autoBalance": false` to log `would_switch` and never switch automatically.
+
+The Codex accounts are yours, so the tool ships none: it reads them from this file.
+
+- `codexRoster`: the Codex accounts to manage, each `{"id", "email", "organizationName",
+  "authMethod"}`. `id` is the key its saved copy lives under (default: uuid5 of the email);
+  `authMethod` defaults to `"chatgpt"`. Accounts in the Orca roster, registered homes and the
+  active `~/.codex` seat are added as before.
+- `codexDefaultLoginEmail`: the account `login-headless --provider codex` logs in without `--email`.
+- `codexArcSpace`: the Arc space a Codex re-login runs in; `codexAccounts.<email>.arcSpace`
+  overrides it per account, and `--space` overrides both.
+
+A login with no account or no Arc space stops and names the key to set. Example:
+
+```json
+{
+  "codexRoster": [
+    {"id": "acct-1", "email": "user1@example.com", "organizationName": "Example (user1)", "authMethod": "chatgpt"},
+    {"email": "user2@example.com", "organizationName": "Example (user2)"}
+  ],
+  "codexDefaultLoginEmail": "user1@example.com",
+  "codexArcSpace": "Work",
+  "codexAccounts": {"user2@example.com": {"arcSpace": "Personal"}}
+}
+```
 
 ## Commands
 
@@ -202,10 +225,10 @@ python3 $PM rotate [--force]           # failover now (orchestrator); probe-conf
 python3 $PM login-headless --email X   # re-login X from browser session; --force: over unidentifiable credential
 
 # OpenAI Codex commands
-python3 $PM list --provider codex                    # Codex accounts (devteam, carlos, team) & active store
+python3 $PM list --provider codex                    # Codex accounts (codexRoster) & active store
 python3 $PM status --provider codex                  # active Codex auth mode, email, plan, token freshness
 python3 $PM usage --provider codex [--force]         # 5h/7d Codex utilization, status, why a standby is not a candidate
-python3 $PM switch --provider codex devteam@...      # Codex selection: new sessions use this account; existing sessions retain theirs
+python3 $PM switch --provider codex user1@...      # Codex selection: new sessions use this account; existing sessions retain theirs
 python3 $PM balance --provider codex [--dry-run]     # evaluate Codex balance (5h threshold / credits depleted)
 python3 $PM login-headless --provider codex [--email X] [--space S] # Codex login via Arc into X's saved copy; the CLI stays put
 

@@ -88,7 +88,7 @@ def routing(monkeypatch, tmp_path):
     monkeypatch.setenv("PROVIDER_MANAGER_ANTIGRAVITY_ROOT", str(tmp_path / "routing"))
     monkeypatch.setattr(ag, "_refresh", lambda *a, **kw: None)
     config = Path.home() / ".config/broomva/provider-manager.json"
-    config.parent.mkdir(parents=True)
+    config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(json.dumps({"autoBalance": False}))
     with ag.registry() as state:
         for email, used in (("first@example.test", 95), ("second@example.test", 10)):
