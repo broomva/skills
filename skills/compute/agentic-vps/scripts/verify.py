@@ -113,7 +113,7 @@ def _ssh(host: str, cmd: str, timeout: int = 20) -> str:
     return out.stdout.strip()
 
 
-def collect_facts(host: str, public_ip: str | None) -> dict:
+def collect_facts(host: str, public_ip: str | None, user: str = "agent") -> dict:
     facts: dict = {}
     uid = _ssh(host, "id -u")
     facts["agent_uid"] = int(uid) if uid.isdigit() else None
@@ -135,7 +135,7 @@ def collect_facts(host: str, public_ip: str | None) -> dict:
         probe = subprocess.run(
             ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
              "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-             f"agent@{public_ip}", "true"],
+             f"{user}@{public_ip}", "true"],
             capture_output=True, text=True,
         )
         facts["public_ssh_open"] = classify_public_ssh(probe.returncode, probe.stderr)
@@ -146,7 +146,9 @@ def collect_facts(host: str, public_ip: str | None) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Verify agentic-vps capability-preserving invariants")
-    ap.add_argument("--host", help="ssh target over the tailnet, e.g. agent@100.x.y.z")
+    ap.add_argument("--host", help="ssh target over the tailnet, e.g. 100.x.y.z or agent@100.x.y.z")
+    ap.add_argument("--user", default="agent",
+                    help="agent login used for --host (when it has no user@) and the public :22 probe (default: agent)")
     ap.add_argument("--public-ip", help="public IP to probe for closed :22")
     ap.add_argument("--facts-json", help="evaluate a facts JSON file instead of SSH (testing/offline)")
     ap.add_argument("--strict", action="store_true", help="treat recommended gate failures as failures")
@@ -156,7 +158,8 @@ def main(argv=None) -> int:
         with open(args.facts_json) as fh:
             facts = json.load(fh)
     elif args.host:
-        facts = collect_facts(args.host, args.public_ip)
+        host = args.host if "@" in args.host else f"{args.user}@{args.host}"
+        facts = collect_facts(host, args.public_ip, args.user)
     else:
         ap.error("one of --host or --facts-json is required")
 

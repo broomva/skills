@@ -14,6 +14,9 @@
 #   MEM_MAX=7G  TASKS_MAX=8192  MEM_HIGH=6500M   # resource caps (host-survival)
 #   INSTALL_RUST=1 INSTALL_BUN=1 INSTALL_DOCKER=1 INSTALL_NODE=1  # toolchain toggles
 #
+# Vendor installers run as `curl | bash` (review first, or toggle off):
+#   NodeSource setup_22.x (root), rustup (agent), Bun (agent), Tailscale (root).
+#
 # Out-of-band by design (NOT done here): provider snapshot, Tailscale auth,
 # CLI login, public :22 close, edge firewall. See SKILL.md phases 0/2/3.
 # =============================================================================
@@ -37,6 +40,9 @@ chmod 440 "/etc/sudoers.d/90-$AGENT_USER"
 visudo -cf "/etc/sudoers.d/90-$AGENT_USER"
 AGENT_HOME="$(getent passwd "$AGENT_USER" | cut -d: -f6)"
 install -d -m 700 -o "$AGENT_USER" -g "$AGENT_USER" "$AGENT_HOME/.ssh"
+# Copy root's authorized_keys so the same keys can log in as the agent user.
+# Every key root accepts is then accepted for the agent too — prune it first if
+# that is not what you want. Overwrites the agent's file on re-run.
 if [ -f /root/.ssh/authorized_keys ]; then
   cp /root/.ssh/authorized_keys "$AGENT_HOME/.ssh/authorized_keys"
   chown "$AGENT_USER:$AGENT_USER" "$AGENT_HOME/.ssh/authorized_keys"
@@ -132,8 +138,8 @@ else
 SETTINGS
 fi
 
-if [ -n "$GIT_NAME" ]; then su - "$AGENT_USER" -c "git config --global user.name \"$GIT_NAME\""; fi
-if [ -n "$GIT_EMAIL" ]; then su - "$AGENT_USER" -c "git config --global user.email \"$GIT_EMAIL\""; fi
+if [ -n "$GIT_NAME" ]; then sudo -u "$AGENT_USER" -H git config --global user.name "$GIT_NAME"; fi
+if [ -n "$GIT_EMAIL" ]; then sudo -u "$AGENT_USER" -H git config --global user.email "$GIT_EMAIL"; fi
 su - "$AGENT_USER" -c 'git config --global init.defaultBranch main'
 
 log "10. Tailscale (auth is interactive)"

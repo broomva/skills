@@ -13,7 +13,7 @@ def _good_facts():
         "agent_passwordless_sudo": True,
         "slice_memory_max": "7516192768",
         "slice_tasks_max": "8192",
-        "tailscale_ip": "100.82.195.109",
+        "tailscale_ip": "100.64.0.1",
         "public_ssh_open": False,
         "secrets_in_env": [],
         "snapshot_exists": True,
@@ -142,3 +142,37 @@ def test_classify_too_many_auth_is_open():
 def test_classify_unknown_defaults_open():
     # unknown stderr with nonzero rc -> assume OPEN (fail closed for a security gate)
     assert verify.classify_public_ssh(255, "some unexpected ssh error") is True
+
+
+# ---- --user flag (I/O wrapper, with ssh stubbed) ----
+class _Done:
+    def __init__(self, stdout="", stderr="Connection refused", returncode=255):
+        self.stdout, self.stderr, self.returncode = stdout, stderr, returncode
+
+
+def _ssh_targets(monkeypatch, argv):
+    calls = []
+
+    def fake_run(cmd, **_kw):
+        calls.append(cmd)
+        return _Done()
+
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+    verify.main(argv)
+    # every ssh invocation's target is the argument right before the remote command
+    return {c[-2] for c in calls if c and c[0] == "ssh"}
+
+
+def test_user_defaults_to_agent(monkeypatch):
+    targets = _ssh_targets(monkeypatch, ["--host", "100.64.0.1", "--public-ip", "203.0.113.5"])
+    assert targets == {"agent@100.64.0.1", "agent@203.0.113.5"}
+
+
+def test_user_flag_sets_host_login_and_public_probe(monkeypatch):
+    targets = _ssh_targets(monkeypatch, ["--host", "100.64.0.1", "--public-ip", "203.0.113.5", "--user", "ops"])
+    assert targets == {"ops@100.64.0.1", "ops@203.0.113.5"}
+
+
+def test_explicit_user_at_host_is_kept(monkeypatch):
+    targets = _ssh_targets(monkeypatch, ["--host", "dev@100.64.0.1", "--public-ip", "203.0.113.5", "--user", "ops"])
+    assert targets == {"dev@100.64.0.1", "ops@203.0.113.5"}

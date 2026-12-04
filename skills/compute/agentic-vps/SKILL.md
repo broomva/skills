@@ -10,7 +10,7 @@ description: >-
   staged firewall/VPN lockout-safe sequence, and a deterministic verification gate.
   USE WHEN setting up a new VPS/cloud box for Claude Code / agentic development,
   hardening a machine to run coding agents unattended, "set up another machine
-  like srv1692698", provisioning an agent dev host, or auditing whether a box
+  like the last one", provisioning an agent dev host, or auditing whether a box
   meets the agentic-host security invariants. NOT FOR generic server hardening
   with no agent on it (that's standard CIS/Lynis), desktop/laptop setup, or
   Kubernetes/multi-tenant clusters. Triggers on "set up a vps for agents",
@@ -19,13 +19,13 @@ description: >-
 latent_only: false
 metadata:
   version: 0.1.0
-  provenance: BRO-1550 (srv1692698 hardening session, 2026-06-25/26)
+  provenance: distilled from a production hardening session (2026-06)
 ---
 
 # agentic-vps — provision & harden a box for autonomous agentic development
 
 The verb for "make me another machine like the one we just set up." Distilled
-from the srv1692698 session (BRO-1550). It does **not** reimplement server
+from a production hardening session. It does **not** reimplement server
 hardening — it encodes the *capability-preserving model* and the *lockout-safe
 staging sequence* so a future agent reaches for it instead of re-deriving it.
 
@@ -38,10 +38,13 @@ staging sequence* so a future agent reaches for it instead of re-deriving it.
 > the same freedom it has on a local machine — full sudo, open network, any dep,
 > YOLO mode — because a compromise is *contained and reversible*, not *prevented*.
 
-This is the user's standing constraint: **"secure but don't limit capability/autonomy."**
-The model and its threat-model rationale live in
-`research/entities/concept/lethal-trifecta-denial.md` and the playbook at
-`docs/security/2026-06-24-vps-agentic-hardening-playbook.html`.
+Design principle: **secure, but don't limit capability or autonomy.**
+
+Threat model in two lines: an agent that holds private data, reads untrusted
+input, and can talk to the outside world can be steered into leaking that data
+(the "lethal trifecta"). This design denies the first leg — no long-lived broad
+secret in the agent's reach — and makes any compromise contained (non-root,
+VPN-only, isolated box) and reversible (snapshot), instead of leashing the agent.
 
 ## Hard rules (the lockout-safety sequence)
 
@@ -78,6 +81,17 @@ generous resource caps (host-survival, not throttle), a `bypassPermissions`
 Claude config, and git identity. Tailscale is installed but **auth is
 interactive** (prints a login URL).
 
+It copies root's `/root/.ssh/authorized_keys` to the agent user (mode `600`), so
+every key that can log in as root can also log in as the agent. Prune that file
+first if root carries keys the agent user should not accept.
+
+It runs these vendor installers as `curl | bash` (review them, or set the
+`INSTALL_*` toggles to 0 and install by hand): NodeSource
+(`deb.nodesource.com/setup_22.x`, as root), rustup (`sh.rustup.rs`, as the agent
+user), Bun (`bun.sh/install`, as the agent user) and Tailscale
+(`tailscale.com/install.sh`, as root). gh and Docker come from their signed apt
+repositories.
+
 > The config also sets `denyRead` on credential dirs, but that **only takes
 > effect if you flip `sandbox.enabled=true`** — in the default capability-
 > preserving (sandbox-off) mode it is inert. The *primary* secrets protection is
@@ -94,17 +108,30 @@ broad keys into env**:
 ### Phase 3 — perimeter (deterministic order; see Hard rules)
 - `tailscale up --hostname=<name>` → user authorizes the printed URL.
 - Verify `ssh agent@<tailnet-ip>` in a fresh session.
+- Enable UFW first, while public SSH is still allowed:
+  `ufw default deny incoming`, `ufw default allow outgoing`, `ufw allow OpenSSH`,
+  `ufw enable`.
 - UFW: `allow in on tailscale0` + `allow 41641/udp`, then `delete allow OpenSSH`.
 - Edge firewall: add UDP 41641, remove TCP/22, sync.
+
+> **Docker-published ports bypass UFW.** Docker writes its own iptables rules, so
+> `-p 8080:8080` is reachable from the internet even with UFW denying it. Bind
+> container ports to `127.0.0.1` or the tailnet IP (`-p 127.0.0.1:8080:8080`).
 
 ### Phase 4 — verify (deterministic: `scripts/verify.py`)
 Collect facts from the box and assert the capability-preserving invariants:
 ```
-python3 scripts/verify.py --host agent@<tailnet-ip> [--public-ip <ip>]
+python3 scripts/verify.py --host <tailnet-ip> --public-ip <ip> [--user agent]
 ```
+`--user` (default `agent`) is the login used for `--host` (when it has no
+`user@`) and for the public :22 probe.
+
 Gates (required): non-root agent user · resource caps set · Tailscale up ·
-public :22 closed · no long-lived secret in agent env. Recommended: snapshot
-exists · sandbox config present · git identity set.
+public :22 closed (needs `--public-ip`; without it the gate fails) · no
+long-lived secret in agent env. Recommended (WARN only, FAIL with `--strict`):
+passwordless sudo · Claude settings in `bypassPermissions` mode · snapshot
+exists. The snapshot lives in the provider's control plane, so `verify.py`
+cannot see it over SSH; it reports WARN unless you pass it in `--facts-json`.
 
 ## What's deterministic vs latent
 
@@ -125,7 +152,7 @@ exists · sandbox config present · git identity set.
 | "Skip the snapshot, it's a fresh box." | The snapshot is the only reversibility. Hard rule 1. |
 
 ## References
-- `research/entities/concept/lethal-trifecta-denial.md` — the security model
-- `docs/security/2026-06-24-vps-agentic-hardening-playbook.html` — full rationale
-- `docs/security/srv1692698-runbook.html` — operations (access/recover/rebuild)
-- `docs/security/srv1692698-provision.sh` — the original instance this generalizes
+- `scripts/provision.sh`, `scripts/staging_check.py`, `scripts/verify.py` — the
+  deterministic parts, in this folder.
+- Tests live in the source repo (github.com/broomva/skills):
+  `python3 -m pytest tests/ -v`.

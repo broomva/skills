@@ -5,7 +5,7 @@ the **capability-preserving model**: the box *is* the sandbox — full agent aut
 inside it, contained by isolation (non-root user + VPN-only access + snapshot +
 no-long-lived-secrets), **not** by restricting the agent.
 
-> Standing constraint: *"secure but don't limit capability/autonomy."*
+> Design principle: *secure, but don't limit capability or autonomy.*
 
 ## Install
 
@@ -25,7 +25,7 @@ python3 scripts/staging_check.py snapshot oob_console_confirmed vpn_up \
         vpn_ssh_verified allow_vpn_ssh close_public_ssh
 
 # 3. verify the capability-preserving invariants hold
-python3 scripts/verify.py --host agent@<tailnet-ip> --public-ip <public-ip>
+python3 scripts/verify.py --host <tailnet-ip> --public-ip <public-ip> --user agent
 ```
 
 ## What's deterministic
@@ -39,9 +39,11 @@ python3 scripts/verify.py --host agent@<tailnet-ip> --public-ip <public-ip>
 The latent parts (which provider, which toolchains, how the user authenticates)
 stay in the agent's judgment per `SKILL.md`.
 
-## See also
-- `research/entities/pattern/capability-preserving-agent-host.md` — the pattern
-- `research/entities/concept/lethal-trifecta-denial.md` — the security model
-- `docs/security/2026-06-24-vps-agentic-hardening-playbook.html` — full rationale
+## Threat model
 
-Provenance: BRO-1550 (srv1692698 hardening session).
+An agent holding private data, reading untrusted input and able to reach the
+outside world can be steered into leaking that data. This design keeps
+long-lived secrets out of its reach and makes any compromise contained
+(non-root, VPN-only) and reversible (snapshot). See `SKILL.md`.
+
+Provenance: distilled from a production hardening session.
