@@ -27,7 +27,7 @@ npx skills add broomva/skills --skill colombia-conflict
 | `data/*.json` | Structured datasets: statistics, actors, 67 recommendations, concepts. |
 | `sources/MANIFEST.json` | The 11 downloadable source units (10 PDFs + Colombia-adentro ZIP) with sha256. |
 | `scripts/cc.py` | The kg/LLM-wiki engine: `load`, `rec`, `stat`, `actor`, `concept`, `source`, `align`, `index`. |
-| `scripts/fetch_sources.sh` | Fetch + sha256-verify the 385 MB of source PDFs on demand (not committed). |
+| `scripts/fetch_sources.sh` | Fetch + sha256-verify the 385 MB of source PDFs on demand (not committed; provenance only, not searched by `cc.py`). |
 | `scripts/build_manifest.py` | Regenerate `sources/MANIFEST.json` from a local corpus. |
 | `tests/test_cc.py` | Unit + data-integrity tests (stdlib pytest, no network). |
 
@@ -39,7 +39,7 @@ python3 scripts/cc.py rec --theme drug-policy                    # recommendatio
 python3 scripts/cc.py stat homicides                             # sourced statistic
 python3 scripts/cc.py source "Bojayá iglesia"                    # verbatim full-text grounding
 python3 scripts/cc.py align "an agrarian reform with land restitution"  # non-repetition check
-scripts/fetch_sources.sh                                         # pull the 385 MB source PDFs (verified)
+scripts/fetch_sources.sh                                         # pull the 385 MB source PDFs (provenance only)
 ```
 
 ## Architecture
@@ -60,7 +60,11 @@ volume's credits.
 
 Licensing: the skill's code is MIT; the bundled report text and digests are the
 Commission's work under its terms above. The catalog build bundles 8 core
-volumes; run scripts/fetch_sources.sh for the rest (sha256-verified source PDFs).
+volumes for full-text search; `cc.py source` searches only the volumes present
+under references/fulltext/. For full-text search across all 24 volumes, clone
+https://github.com/broomva/skills, which carries all 24 under
+skills/knowledge/colombia-conflict/references/fulltext/. scripts/fetch_sources.sh
+downloads the source PDFs for provenance only; it does not add searchable text.
 
 `align` measures consistency with the Commission's recommendations, not policy
 correctness; the report's conclusions are politically contested.

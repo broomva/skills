@@ -22,8 +22,11 @@ Follows an LLM-as-index (knowledge-graph / LLM-wiki) pattern:
   extracted text of all 24 volumes (~3.67M words, gzipped ~7.7 MB). `cc.py
   source` greps this for **verbatim** source passages — the digests summarize,
   the full text lets you quote the report exactly. The catalog build bundles 8
-  core volumes; run scripts/fetch_sources.sh for the rest (it downloads the
-  sha256-verified source PDFs). `source` searches whichever volumes are present.
+  core volumes; `source` searches whichever volumes are present. For all 24,
+  clone https://github.com/broomva/skills (it carries every volume under
+  `skills/knowledge/colombia-conflict/references/fulltext/`).
+  `scripts/fetch_sources.sh` downloads the source PDFs for provenance only; it
+  does not add searchable text.
 - **Source binaries (on demand)** — `sources/MANIFEST.json` lists the 11
   downloadable units (10 digital PDFs + the Colombia-adentro ZIP, each with
   sha256). `scripts/fetch_sources.sh` pulls + verifies the 385 MB of PDFs when
@@ -139,7 +142,8 @@ python3 scripts/build_manifest.py      # regenerate the manifest from a local co
 - This is **collective** (ethical-political) responsibility as the CEV framed it
   — not individual criminal guilt (the JEP's domain).
 - The **full extracted text** (all 24 volumes, gzipped) **is** bundled under
-  `references/fulltext/` for verbatim grounding. The 385 MB of source **PDFs**
+  `references/fulltext/` in the repository for verbatim grounding (the catalog
+  build carries 8 of them). The 385 MB of source **PDFs**
   are not committed — they are fetched + sha256-verified on demand via
   `scripts/fetch_sources.sh` (`sources/MANIFEST.json`).
 
