@@ -173,4 +173,4 @@ The MCP server does not expose the dubbing endpoint. The full transcribe → tra
 
 Backend Swagger / OpenAPI: `http://127.0.0.1:3900/docs` (when backend is up).
 
-Upstream: github.com/debpalash/OmniVoice-Studio — FSL-1.1-ALv2 (free for personal/internal/non-commercial; auto-converts to Apache-2.0 two years after each release).
+Upstream: github.com/debpalash/VoiceStudio (formerly OmniVoice-Studio) — AGPL-3.0 since the 2026-06-06 relicense, with a paid commercial licence; releases before that were FSL-1.1-ALv2.
