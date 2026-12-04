@@ -4,7 +4,7 @@ Esto no es vibe coding. Es una especie nueva.
 
 Construida alrededor de dos ideas: harness engineering — flujos deterministas con gates de seguridad — y orquestación de agentes — un daemon Rust que convierte tickets en PRs autónomos.
 
-Este es el playbook con el que creo sistemas de forma escalable y automática — el mismo flujo con el que desplegamos soluciones que utilizan empresas como FIFA para el Mundial 2026 dentro de Stimulus, y con el que creo proyectos personales en tiempo récord.
+Este es el playbook con el que creo sistemas de forma escalable y automática — el mismo flujo con el que desplegamos soluciones que utilizan empresas como FIFA para el Mundial 2026 en mi trabajo, y con el que creo proyectos personales en tiempo récord.
 
 bstack — 24 agent skills, 7 capas, un comando:
 npx skills add broomva/bstack

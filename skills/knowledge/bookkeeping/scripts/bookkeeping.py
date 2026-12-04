@@ -54,7 +54,7 @@ from render import render_markdown_to_html  # noqa: E402
 #      .control/policy.yaml (found by walking up from CWD). Keys: root,
 #      entities_dir, catalog_path — each root-relative unless absolute. A
 #      non-empty block anchors the root at the repo owning that policy file,
-#      letting a consumer repo (e.g. SRI → docs/research) opt in with no env
+#      letting a consumer repo (e.g. ACME → docs/research) opt in with no env
 #      vars. Distinct from the nested `plants.knowledge` control-plant block —
 #      only the top-level `knowledge:` key is read here.
 #   2. Env override — KG_ROOT / KG_ENTITIES_DIR / KG_CATALOG. Legacy

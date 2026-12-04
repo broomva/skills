@@ -9,7 +9,7 @@ description = "Broomva-stack Health skill — personal health knowledge graph wi
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
-authors = [{ name = "Broomva", email = "devteam@getstimulus.ai" }]
+authors = [{ name = "Broomva", email = "carlosdavidescobar@gmail.com" }]
 keywords = ["health", "nutrition", "garmin", "apple-health", "whoop", "oura", "hrv", "longevity", "knowledge-graph", "local-first"]
 classifiers = [
   "Development Status :: 3 - Alpha",

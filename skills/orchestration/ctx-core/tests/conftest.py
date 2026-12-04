@@ -1,7 +1,7 @@
 """Shared fixtures: a scratch HOME with three real git repos and a scopes.yaml.
 
     broomva   main checkout (branch main) + a worktree on feat/x   -> scope broomva
-    sri       its own repo (branch main)                           -> scope sri
+    acme      its own repo (branch main)                           -> scope acme
     other     a repo with no scope                                 -> no-op
 
 Hooks run as the owner registers them: `/bin/sh ctx-hook.sh <event>` with
@@ -91,7 +91,7 @@ class World:
     home: Path
     broomva: Path
     worktree: Path
-    sri: Path
+    acme: Path
     other: Path
     budget_ms: Optional[str] = BEHAVIOUR_BUDGET_MS
 
@@ -160,12 +160,12 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     for var in ("PASEO_AGENT_ID", "FLEET_ROLE", "CLAUDE_CONFIG_DIR", "GIT_DIR", "GIT_WORK_TREE"):
         monkeypatch.delenv(var, raising=False)
 
-    broomva, sri, other = home / "broomva", home / "broomva" / "work" / "sri", home / "other"
-    for repo in (broomva, sri, other):
+    broomva, acme, other = home / "broomva", home / "broomva" / "work" / "acme", home / "other"
+    for repo in (broomva, acme, other):
         repo.mkdir(parents=True, exist_ok=True)
         _git("init", "-q", "-b", "main", cwd=repo)
         _git("commit", "-q", "--allow-empty", "-m", "init", cwd=repo)
-    # sri is nested inside broomva's tree, as on the owner's machine, and is still
+    # acme is nested inside broomva's tree, as on the owner's machine, and is still
     # its own repo with its own common dir.
     (broomva / ".gitignore").write_text("work/\n")
     worktree = home / "wt" / "feat-x"
@@ -179,11 +179,11 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
         "scopes:\n"
         "  broomva:\n"
         "    - ~/broomva        # the main checkout; worktrees resolve here too\n"
-        "  sri:\n"
-        "    - ~/broomva/work/sri/.git\n"
+        "  acme:\n"
+        "    - ~/broomva/work/acme/.git\n"
     )
     real = lambda p: Path(os.path.realpath(p))
-    return World(home=home, broomva=real(broomva), worktree=real(worktree), sri=real(sri), other=real(other))
+    return World(home=home, broomva=real(broomva), worktree=real(worktree), acme=real(acme), other=real(other))
 
 
 @pytest.fixture

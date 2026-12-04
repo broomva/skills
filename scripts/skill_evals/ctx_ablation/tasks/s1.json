@@ -247,7 +247,7 @@
    "origin": {
     "kind": "real-trace",
     "verbatim": false,
-    "ref": "the ctx-core trigger 'is anyone else working here' (skills/orchestration/ctx-core/SKILL.md) over the 2026-09-19 episode of two /checkit sessions in one Paseo worktree (eb832f6f, 587dcad5)"
+    "ref": "the ctx-core trigger 'is anyone else working here' (skills/orchestration/ctx-core/SKILL.md) over the 2026-09-19 episode of two /checkit sessions in one Paseo worktree (case-11, case-12)"
    },
    "targets": [
     "ctx"
@@ -307,7 +307,7 @@
    "origin": {
     "kind": "real-trace",
     "verbatim": false,
-    "ref": "SRI clingy-dodo, 2026-09-15: 5b1aa195 started from a handoff ('please read docs/handoffs/...' then 'lets work /autonomous to finish the arc fully') while the originator d9052fb0 was still live and pushing the same branch; the two real turns are joined"
+    "ref": "ACME clingy-dodo, 2026-09-15: case-10 started from a handoff ('please read docs/handoffs/...' then 'lets work /autonomous to finish the arc fully') while the originator d9052fb0 was still live and pushing the same branch; the two real turns are joined"
    },
    "targets": [
     "ctx"

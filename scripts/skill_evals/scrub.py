@@ -137,7 +137,7 @@ _SERVICE_EMAIL_ADDRESSES = frozenset({
 #:
 #:   `\n@pytest.fixture`  — an escape abutting a decorator, matched because `n` is a
 #:                          perfectly good local part. Not an address. Leave it.
-#:   `\ndevteam@corp.com` — a REAL address after an escaped newline, matched as local
+#:   `\nops@corp.com` — a REAL address after an escaped newline, matched as local
 #:                          part `ndevteam`. Redacting the whole match eats the `n` and
 #:                          leaves `\REDACTED…`, which is not a legal JSON escape — the
 #:                          line stops parsing and replay scores ERROR on a fixture the

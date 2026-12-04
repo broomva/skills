@@ -24,7 +24,7 @@ reads them.
 | `ctx/<scope>/events.jsonl` | ctx-core's event log | `observe` (the board) |
 | `meta.json` | capture time and version | tests |
 
-Paths are templates (`{HOME}/broomva`, `{HOME}/client/sri`,
+Paths are templates (`{HOME}/broomva`, `{HOME}/client/acme`,
 `{HOME}/wt/<scope>-<n>`, `{HOME}/gone/<n>`); `tests/conftest.py` builds repos
 that match them in a scratch HOME. `FixtureSources` reads a directory laid out
 this way in place of the machine.

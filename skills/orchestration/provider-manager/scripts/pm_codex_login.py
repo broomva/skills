@@ -105,7 +105,7 @@ def codex_login_command(codex_home: Path) -> Tuple[list, dict]:
     return ["codex", "-c", 'cli_auth_credentials_store="file"', "login"], env
 
 
-def run_codex_autonomous_login(target_email: str, space_name: str = "Stimulus",
+def run_codex_autonomous_login(target_email: str, space_name: Optional[str] = None,
                                timeout: float = 40.0, *, codex_home: Path) -> Tuple[bool, str]:
     """Run `codex login` in the empty scratch `codex_home` and approve the OAuth flow in Arc. The new
     tokens land in `codex_home`/auth.json, for the caller to save; ~/.codex is never touched.
@@ -116,6 +116,8 @@ def run_codex_autonomous_login(target_email: str, space_name: str = "Stimulus",
     problem = scratch_home_problem(codex_home)
     if problem:
         return False, problem
+    if not space_name:
+        return False, "no Arc space given: set codexArcSpace in provider-manager.json or pass --space"
     usable, detail = arc_usable()
     if not usable:
         return False, detail

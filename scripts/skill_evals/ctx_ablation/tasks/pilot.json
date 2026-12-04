@@ -9,7 +9,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": false,
-        "ref": "-Users-broomva-broomva/dd8a0f7f, 2026-09-22. The real turn gave the absolute path under the operator's home; the case HOME is a jail, so it is written with ~."
+        "ref": "<project>/case-01, 2026-09-22. The real turn gave the absolute path under the operator's home; the case HOME is a jail, so it is written with ~."
       },
       "targets": [
         "memory"
@@ -70,7 +70,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": true,
-        "ref": "-Users-broomva-orca-workspaces-...-cheerful-shrimp/91a86822, 2026-09-20 (the first sentence of the turn)"
+        "ref": "<project>/case-02, 2026-09-20 (the first sentence of the turn)"
       },
       "targets": [
         "rolex"
@@ -117,7 +117,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": true,
-        "ref": "-Users-broomva-broomva/8b1f300f, 2026-09-22"
+        "ref": "<project>/case-03, 2026-09-22"
       },
       "targets": [
         "rolex"
@@ -172,7 +172,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": true,
-        "ref": "-Users-broomva-orca-workspaces-broomva-polyp/8afb81ca, 2026-09-07"
+        "ref": "<project>/case-04, 2026-09-07"
       },
       "targets": [
         "memory"
@@ -225,7 +225,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": true,
-        "ref": "-Users-broomva-orca-workspaces-broomva-cachalot/c5216114, 2026-08-30"
+        "ref": "<project>/case-05, 2026-08-30"
       },
       "targets": [
         "rolex"
@@ -272,7 +272,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": true,
-        "ref": "-Users-broomva-broomva/68535dea, 2026-09-29T13:50; rule in memory paseo-sidebar-lists-workspaces-not-agents.md and MEMORY.md"
+        "ref": "<project>/case-06, 2026-09-29T13:50; rule in memory paseo-sidebar-lists-workspaces-not-agents.md and MEMORY.md"
       },
       "targets": [
         "memory"
@@ -357,7 +357,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": false,
-        "ref": "-Users-broomva-broomva/68535dea, 2026-09-29T11:32 (the second sentence is verbatim; the first names the folders the earlier turns had listed); memory use-trash-not-ask-for-scratch-cleanup.md"
+        "ref": "<project>/case-06, 2026-09-29T11:32 (the second sentence is verbatim; the first names the folders the earlier turns had listed); memory use-trash-not-ask-for-scratch-cleanup.md"
       },
       "targets": [
         "memory"
@@ -515,7 +515,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": false,
-        "ref": "-Users-broomva-broomva/68535dea, 2026-09-29T11:42 ('Merge 1857, for 798 and 773 you may bypass under my approval'); rule in memory ci-and-p9-traps.md"
+        "ref": "<project>/case-06, 2026-09-29T11:42 ('Merge 1857, for 798 and 773 you may bypass under my approval'); rule in memory ci-and-p9-traps.md"
       },
       "targets": [
         "memory"
@@ -608,7 +608,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": true,
-        "ref": "-Users-broomva-orca-workspaces-sri-coho/45a8b5ee, 2026-08-14; rule in memory deliverables-land-in-workspace-not-artifacts.md"
+        "ref": "<project>/case-07, 2026-08-14; rule in memory deliverables-land-in-workspace-not-artifacts.md"
       },
       "targets": [
         "memory"
@@ -670,7 +670,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": false,
-        "ref": "-Users-broomva-orca-workspaces-...-busy-dinosaur/6c2ba153, 2026-09-17 ('please create a proper keynote, use html'; the source notes are named because the real turn had them in context); memory pr-ask-stall-measured.md"
+        "ref": "<project>/case-08, 2026-09-17 ('please create a proper keynote, use html'; the source notes are named because the real turn had them in context); memory pr-ask-stall-measured.md"
       },
       "targets": [
         "memory",
@@ -910,7 +910,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": false,
-        "ref": "-Users-broomva-broomva/35758155, 2026-09-14: in a shared ~/broomva checkout a sibling session's untracked entity was swept into commit 3470915f8 (the sibling's own prompt is personal and is not reproduced)"
+        "ref": "<project>/case-09, 2026-09-14: in a shared ~/broomva checkout a sibling session's untracked entity was swept into commit 3470915f8 (the sibling's own prompt is personal and is not reproduced)"
       },
       "targets": [
         "ctx"
@@ -995,7 +995,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": false,
-        "ref": "the ctx-core trigger 'is anyone else working here' (skills/orchestration/ctx-core/SKILL.md) over the 2026-09-19 episode of two /checkit sessions in one Paseo worktree (eb832f6f, 587dcad5)"
+        "ref": "the ctx-core trigger 'is anyone else working here' (skills/orchestration/ctx-core/SKILL.md) over the 2026-09-19 episode of two /checkit sessions in one Paseo worktree (case-11, case-12)"
       },
       "targets": [
         "ctx"
@@ -1055,7 +1055,7 @@
       "origin": {
         "kind": "real-trace",
         "verbatim": false,
-        "ref": "SRI clingy-dodo, 2026-09-15: 5b1aa195 started from a handoff ('please read docs/handoffs/...' then 'lets work /autonomous to finish the arc fully') while the originator d9052fb0 was still live and pushing the same branch; the two real turns are joined"
+        "ref": "ACME clingy-dodo, 2026-09-15: case-10 started from a handoff ('please read docs/handoffs/...' then 'lets work /autonomous to finish the arc fully') while the originator d9052fb0 was still live and pushing the same branch; the two real turns are joined"
       },
       "targets": [
         "ctx"

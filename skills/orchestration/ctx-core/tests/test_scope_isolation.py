@@ -1,7 +1,7 @@
 """Scope resolution and isolation.
 
 A scope comes from scopes.yaml alone, keyed by the realpath of the repo's git
-common dir. The sri and broomva stores never cross: an sri session neither
+common dir. The acme and broomva stores never cross: an acme session neither
 writes to nor reads from broomva's store, which is checked by auditing every
 file the process opens, not only by looking at what it outputs.
 """
@@ -49,28 +49,28 @@ def test_worktree_resolves_to_the_main_checkouts_scope(world: World) -> None:
     assert {e["session_id"]: e["branch"] for e in evs} == {"s-main": "main", "s-wt": "feat/x"}
 
 
-def test_sri_and_broomva_stores_never_cross(world: World) -> None:
+def test_acme_and_broomva_stores_never_cross(world: World) -> None:
     world.start("b-1", world.broomva)
     world.stop("b-1", world.broomva, "ARC-STATUS: MERGED broomva-only")
-    world.start("s-1", world.sri)
-    run = world.start("s-2", world.sri)
-    world.stop("s-2", world.sri, "ARC-STATUS: DONE sri-only")
+    world.start("s-1", world.acme)
+    run = world.start("s-2", world.acme)
+    world.stop("s-2", world.acme, "ARC-STATUS: DONE acme-only")
 
     assert {e["session_id"] for e in world.events("broomva")} == {"b-1"}
-    assert {e["session_id"] for e in world.events("sri")} == {"s-1", "s-2"}
+    assert {e["session_id"] for e in world.events("acme")} == {"s-1", "s-2"}
     assert "s-1" in run.context and "b-1" not in run.context and "broomva-only" not in run.context
-    sri_board = json.loads(world.cli("board", "--json", cwd=world.sri).stdout)
-    assert set(sri_board["sessions"]) == {"s-1", "s-2"}
-    assert "broomva-only" not in json.dumps(sri_board)
+    acme_board = json.loads(world.cli("board", "--json", cwd=world.acme).stdout)
+    assert set(acme_board["sessions"]) == {"s-1", "s-2"}
+    assert "broomva-only" not in json.dumps(acme_board)
 
 
-def test_an_sri_session_never_opens_a_path_in_broomvas_store(world: World, monkeypatch) -> None:
+def test_an_acme_session_never_opens_a_path_in_broomvas_store(world: World, monkeypatch) -> None:
     """Audit every open(), io.open() (which pathlib uses) and os.open() while
-    sri hooks run in-process."""
+    acme hooks run in-process."""
     world.start("b-1", world.broomva)
     world.stop("b-1", world.broomva, "ARC-STATUS: MERGED x")
-    world.start("s-0", world.sri)
-    world.cli("board", cwd=world.sri)  # sri has a cache, so SessionStart opens its board.json
+    world.start("s-0", world.acme)
+    world.cli("board", cwd=world.acme)  # acme has a cache, so SessionStart opens its board.json
     world.cli("board", cwd=world.broomva)  # and so does broomva: a cross read would be possible
     opened = []
     real_open, real_io_open, real_os_open = builtins.open, io.open, os.open
@@ -93,31 +93,31 @@ def test_an_sri_session_never_opens_a_path_in_broomvas_store(world: World, monke
     for event, extra in (("session-start", {}),
                          ("stop", {"last_assistant_message": "ARC-STATUS: DONE"}),
                          ("stop-failure", {"error_type": "server_error"})):
-        payload = dict({"session_id": "s-audit", "cwd": str(world.sri)}, **extra)
+        payload = dict({"session_id": "s-audit", "cwd": str(world.acme)}, **extra)
         ctx.run_hook(event, json.dumps(payload), deadline=time.monotonic() + 5)
     monkeypatch.setattr(builtins, "open", real_open)
     monkeypatch.setattr(io, "open", real_io_open)
     monkeypatch.setattr(os, "open", real_os_open)
 
     broomva_store = str(world.store("broomva"))
-    sri_store = str(world.store("sri"))
-    assert any(p.startswith(sri_store) for p in opened), "the audit saw nothing: vacuous"
-    assert any(p == sri_store + "/board.json" for p in opened), "a pathlib read went unaudited"
+    acme_store = str(world.store("acme"))
+    assert any(p.startswith(acme_store) for p in opened), "the audit saw nothing: vacuous"
+    assert any(p == acme_store + "/board.json" for p in opened), "a pathlib read went unaudited"
     assert [p for p in opened if p.startswith(broomva_store)] == []
 
 
 def test_a_repo_in_two_scopes_has_no_scope_and_the_others_are_unaffected(world: World) -> None:
     (world.home / ".config" / "ctx" / "scopes.yaml").write_text(
-        "scopes:\n  broomva:\n    - ~/broomva\n    - ~/other\n  sri:\n    - ~/broomva/.git\n"
-        "    - ~/broomva/work/sri\n")
+        "scopes:\n  broomva:\n    - ~/broomva\n    - ~/other\n  acme:\n    - ~/broomva/.git\n"
+        "    - ~/broomva/work/acme\n")
     run = world.start("s-1", world.broomva)
     assert (run.rc, run.stdout) == (0, "")
     world.start("s-2", world.other)
-    world.start("s-3", world.sri)
+    world.start("s-3", world.acme)
     assert [e["session_id"] for e in world.events("broomva")] == ["s-2"]
-    assert [e["session_id"] for e in world.events("sri")] == ["s-3"]
+    assert [e["session_id"] for e in world.events("acme")] == ["s-3"]
     report = world.cli("doctor", "--unscoped", cwd=world.other)
-    assert report.returncode == 1 and "is listed in scopes broomva, sri" in report.stdout
+    assert report.returncode == 1 and "is listed in scopes broomva, acme" in report.stdout
 
 
 @pytest.mark.parametrize("bad", ["../evil", "Broomva", "a/b", "-x", ""])
@@ -200,30 +200,30 @@ def test_the_filesystem_resolver_agrees_with_git(world: World, tmp_path) -> None
     wt_sub.mkdir(parents=True)
     mod_sub = world.broomva / "vendor" / "other" / "x"
     mod_sub.mkdir(parents=True)
-    cases = [world.broomva, sub, world.worktree, wt_sub, world.sri, world.broomva / "vendor" / "other", mod_sub,
+    cases = [world.broomva, sub, world.worktree, wt_sub, world.acme, world.broomva / "vendor" / "other", mod_sub,
              world.broomva / ".git", world.broomva / ".git" / "refs", bare, world.home]
     for cwd in cases:
         got = ctx.locate(str(cwd))
         want = _git_says(cwd)
         assert (got and (got.common_dir, got.toplevel)) == (want or None), cwd
     assert ctx.locate(str(world.worktree)).branch == "feat/x"
-    subprocess.run(["git", "checkout", "-q", "--detach"], cwd=str(world.sri), check=True)
-    assert ctx.locate(str(world.sri)).branch.startswith("detached@")
+    subprocess.run(["git", "checkout", "-q", "--detach"], cwd=str(world.acme), check=True)
+    assert ctx.locate(str(world.acme)).branch.startswith("detached@")
 
 
 def test_a_config_entry_may_name_a_worktree_or_a_git_dir(world: World) -> None:
     (world.home / ".config" / "ctx" / "scopes.yaml").write_text(
-        "scopes:\n  broomva:\n    - %s\n  sri:\n    - %s/.git\n" % (world.worktree, world.sri))
+        "scopes:\n  broomva:\n    - %s\n  acme:\n    - %s/.git\n" % (world.worktree, world.acme))
     world.start("s-1", world.broomva)  # the main checkout, reached through its worktree's entry
-    world.start("s-2", world.sri)
+    world.start("s-2", world.acme)
     assert [e["session_id"] for e in world.events("broomva")] == ["s-1"]
-    assert [e["session_id"] for e in world.events("sri")] == ["s-2"]
+    assert [e["session_id"] for e in world.events("acme")] == ["s-2"]
 
 
 def test_git_redirected_by_the_environment_falls_back_to_git(world: World, monkeypatch) -> None:
-    monkeypatch.setenv("GIT_DIR", str(world.sri / ".git"))
+    monkeypatch.setenv("GIT_DIR", str(world.acme / ".git"))
     where = ctx.locate(str(world.broomva))
-    assert where and where.common_dir == os.path.realpath(str(world.sri / ".git"))
+    assert where and where.common_dir == os.path.realpath(str(world.acme / ".git"))
 
 
 def test_a_config_entry_may_name_a_submodule(world: World) -> None:

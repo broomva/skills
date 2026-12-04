@@ -79,7 +79,7 @@ fleet, and add specialization workflows like reconcile").
   release (was `orchestration/fleet-reconcile/{scripts,templates}`).
 - Kept on purpose: the launchd labels `com.broomva.fleet-reconcile.<scope>`,
   `~/.local/state/fleet-reconcile/`, `~/.local/share/fleet-reconcile/releases/`,
-  the loop rows `fleet-reconcile-{broomva,sri}`, the Maestro initiative and
+  the loop rows `fleet-reconcile-{broomva,acme}`, the Maestro initiative and
   alert titles, and the module names `fleet_reconcile.py` and `fleetlib/`.
   Maestro (`server/fleet.ts`, `server/paths.ts`) and the loop ledger read the
   runtime names; renaming them would break the Fleet view and the loop ledger
@@ -168,7 +168,7 @@ which parses this shape, is BRO-2839).
   parenthetical kept, cut at a word boundary to 90 characters with
   `…`), then ` (+N more)` for the rest of the batch, then the unchanged marker:
   `<question>[ (+N more)] [fleet-reconcile <scope> batch <id>]`. It was
-  `1 ask (tick 7) [fleet-reconcile sri batch 7-3]`. The 160-character bound
+  `1 ask (tick 7) [fleet-reconcile acme batch 7-3]`. The 160-character bound
   cuts the question, never the marker.
 - **Brief.** Two sections, the owner's first. `## For you`: what this is and
   that `fleet asks --scope <scope>` lists them too, the asks as

@@ -256,7 +256,7 @@ def _sess(i, **kw):
     ([], {"surfaces": {"listing": {"ok": True}, "jobs": {"ok": True}, "transcripts": {"ok": False}, "board": {}}},
      "transcripts surface wasn't read"),
     ([], {"surfaces": {"listing": {"ok": True}, "jobs": {"ok": True}, "transcripts": {"ok": True},
-                       "board": {"sri": {"ok": False}}}}, "board of sri"),
+                       "board": {"acme": {"ok": False}}}}, "board of acme"),
 ])
 def test_the_driver_rules_that_need_a_whole_observation(world, sessions, extra, why):
     a = _act(world)

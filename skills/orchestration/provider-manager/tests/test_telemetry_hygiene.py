@@ -3,7 +3,7 @@
 - usage telemetry for the active account had been THROTTLED for over two hours: the 429 backoff must
   honour Retry-After (or back off exponentially, capped), persist, and keep every kick off the endpoint;
   `usage` and the balancer must say how old the last good numbers are, and what the balancer still does;
-- a dead grant (team@, NEEDS_LOGIN) was refreshed every ~5 minutes, 205 times in a day;
+- a dead grant (user3@, NEEDS_LOGIN) was refreshed every ~5 minutes, 205 times in a day;
 - `pendingSignals` from three days earlier sat in the state, past their 15-minute TTL.
 """
 

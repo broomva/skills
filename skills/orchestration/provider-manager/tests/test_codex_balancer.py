@@ -10,34 +10,34 @@ import pytest
 import pm_cli
 import pm_store
 import provider_manager as pm
+from world import SYNTH_CODEX_ROSTER, write_pm_config
 from test_codex_provider import _make_dummy_jwt
 
 pytestmark = pytest.mark.new_only
 # A small fake Codex machine: a dict keychain, ~/.codex/auth.json in the scratch HOME (conftest), the
-# token and usage endpoints stubbed. Measured 2026-10-19: devteam@ and carlos@ are two users of one
+# token and usage endpoints stubbed. Measured 2026-10-19: user1@ and user2@ are two users of one
 # Team workspace. `codex login` revokes the account its CODEX_HOME holds (BRO-3346): codex_login models
 # that, so a login run in the CLI's own home kills the seat here as it did on the Mac.
 
 
-DEV = "devteam@getstimulus.ai"
-CARLOS = "carlos@getstimulus.ai"
-DEV_ID = "d24aa235-8a59-5d76-852d-c66136a9c2fc"
-CARLOS_ID = "dc906358-ff8c-5ad9-8e71-86e423b49425"
-WS = "45663a8d-d52d-4b55-8dd3-2af5ce5e6779"
+DEV = "user1@example.com"
+CARLOS = "user2@example.com"
+DEV_ID = "40bce0c8-d070-52bd-8c04-e56e68d9caad"
+CARLOS_ID = "d2bf9686-d830-5b7e-aa50-70d41545c0af"
+WS = "00000000-0000-4000-8000-00000000a001"
 
 
-TEAM = "team@getstimulus.ai"
-TEAM_ID = "85d13ea4-eb2b-58e3-acf9-e31e60aeb26e"
-PRO_WS = "e19a630b-pro-workspace"
+TEAM = "user3@example.com"
+TEAM_ID = "8ddaebc7-a7d4-5e2c-b069-20667876664e"
+PRO_WS = "00000000-pro-workspace"
 
 
 class CodexWorld:
     def __init__(self, monkeypatch, seats=(DEV, CARLOS)):
         # The default world is the two Team-workspace seats these tests were measured on. The roster
-        # also holds team@ (BRO-3222), and a seat with no copy is a re-login candidate, so a test that
-        # did not pin the roster would find team@ where it expects "no candidate".
-        monkeypatch.setattr(pm, "DEFAULT_CODEX_ROSTER",
-                            [a for a in pm.DEFAULT_CODEX_ROSTER if a["email"] in seats])
+        # also holds user3@ (BRO-3222), and a seat with no copy is a re-login candidate, so a test that
+        # did not pin the roster would find user3@ where it expects "no candidate".
+        write_pm_config(pm.CONFIG_PATH, codexRoster=[a for a in SYNTH_CODEX_ROSTER if a["email"] in seats])
         self.kc = {}
         self.writes = []
         self.refreshed = []
@@ -82,7 +82,7 @@ class CodexWorld:
 
     def fake_login(self, rt, calls=None, during=None):
         """A stand-in for pm_codex_login.run_codex_autonomous_login that logs in as `rt`."""
-        def login(email, space_name="Stimulus", timeout=40.0, *, codex_home):
+        def login(email, space_name="Work", timeout=40.0, *, codex_home):
             if calls is not None:
                 calls.append((email, space_name))
             if during:
@@ -169,7 +169,7 @@ def test_token_revoked_marks_the_copy_revoked_and_stops_spending_calls_on_it(cx)
     dev = cx.tokens(DEV, "rt-dev-1")
     cx.save_copy(DEV_ID, DEV, dev)
     cx.login(CARLOS, "rt-carlos-1")
-    cx.revoked.add("rt-dev-1")  # a pre-BRO-3346 login of carlos@ in ~/.codex revoked devteam@'s seat
+    cx.revoked.add("rt-dev-1")  # a pre-BRO-3346 login of user2@ in ~/.codex revoked user1@'s seat
     rows = _rows()
     assert rows[DEV]["telemetry"] == "revoked" and rows[DEV]["usageStatus"] == "REVOKED"
     assert rows[DEV]["healthReason"] == "token_revoked" and rows[DEV]["needsLogin"]
@@ -181,7 +181,7 @@ def test_token_revoked_marks_the_copy_revoked_and_stops_spending_calls_on_it(cx)
     _rows()
     assert cx.usage_calls.count("rt-dev-1") == calls, "a revoked grant is not sent to the endpoint again"
 
-    cx.login(DEV, "rt-dev-2")  # devteam@ logs in again: its new grant is snapshotted, the mark is left behind
+    cx.login(DEV, "rt-dev-2")  # user1@ logs in again: its new grant is snapshotted, the mark is left behind
     rows = _rows()
     assert rows[DEV]["telemetry"] == "ok" and rows[DEV]["isActive"]
     assert DEV_ID not in pm.load_state().get("codexHealth", {})
@@ -228,6 +228,22 @@ def test_every_codex_balance_outcome_is_logged_with_its_reason(cx, monkeypatch):
     assert len(_events("codex.balance.decision")) == 2
 
 
+def test_a_dead_standby_without_an_arc_space_is_not_a_relogin_candidate(cx, monkeypatch):
+    """The dry run must not promise a switch the real login cannot make: with Arc usable and no
+    Arc space configured for the dead standby, the real login raises, so both hold instead."""
+    import pm_codex_login
+    write_pm_config(pm.CONFIG_PATH, codexArcSpace=None, codexAccounts={})
+    monkeypatch.setattr(pm_codex_login, "arc_usable", lambda timeout=3.0: (True, "ok"))
+    cx.save_copy(DEV_ID, DEV, cx.tokens(DEV, "rt-dev-1"))
+    cx.login(CARLOS, "rt-carlos-1")
+    cx.revoked.add("rt-dev-1")
+    cx.limit_type["rt-carlos-1"] = "usage_limit_reached"
+    for dry in (True, False):
+        res = pm.evaluate_codex_balance(dry_run=dry)
+        assert res["action"] == "hold" and res["code"] == "relogin_space_unset", res
+        assert "codexArcSpace" in res["reason"]
+
+
 def test_usage_says_why_a_standby_is_not_a_candidate(cx, capsys, monkeypatch):
     cx.save_copy(DEV_ID, DEV, cx.tokens(DEV, "rt-dev-1"))
     cx.login(CARLOS, "rt-carlos-1")
@@ -256,8 +272,7 @@ def test_shared_workspace_out_of_credits_never_switches_seats(cx, monkeypatch):
 
 def test_relogin_forces_the_account_chooser_in_the_configured_arc_space(cx, monkeypatch):
     import pm_codex_login
-    pm.CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    pm.CONFIG_PATH.write_text(json.dumps({"codexAccounts": {CARLOS: {"arcSpace": "Carlos"}}}))
+    write_pm_config(pm.CONFIG_PATH, codexAccounts={CARLOS: {"arcSpace": "Second"}})
     calls = []
     monkeypatch.setattr(pm_codex_login, "arc_usable", lambda timeout=3.0: (True, "ok"))
     monkeypatch.setattr(pm_codex_login, "run_codex_autonomous_login", cx.fake_login("rt-carlos-new", calls))
@@ -271,7 +286,7 @@ def test_relogin_forces_the_account_chooser_in_the_configured_arc_space(cx, monk
     cx.limit_type["rt-dev-1"] = "usage_limit_reached"
     res = pm.evaluate_codex_balance(reason="hook")
     assert res["action"] == "switched" and res["method"] == "autonomous_browser_login"
-    assert calls == [(CARLOS, "Carlos")]
+    assert calls == [(CARLOS, "Second")]
     assert cx.kc[CARLOS_ID]["tokens"]["refresh_token"] == "rt-carlos-new"
     assert cx.auth_tokens()["refresh_token"] == "rt-dev-1", "the outgoing home remains authoritative"
     assert "rt-dev-1" not in cx.revoked, "the login revoked the outgoing seat (BRO-3346)"
@@ -317,7 +332,7 @@ def test_an_unanswering_arc_is_reported_in_seconds_and_no_login_starts(monkeypat
     assert not ok and why.startswith("Arc not answering AppleScript")
     scratch = tmp_path / "scratch-home"
     scratch.mkdir()
-    ok, msg = mod.run_codex_autonomous_login(CARLOS, space_name="Carlos", codex_home=scratch)
+    ok, msg = mod.run_codex_autonomous_login(CARLOS, space_name="Second", codex_home=scratch)
     assert not ok and "Arc not answering AppleScript" in msg
 
 
@@ -414,7 +429,7 @@ def test_a_switch_whose_target_copy_changed_meanwhile_never_relogs_in(cx, monkey
     real_read = cx._read
     reads = {"n": 0}
 
-    def rotating_read(key):  # another writer rotates carlos@'s copy right after the switch reads it
+    def rotating_read(key):  # another writer rotates user2@'s copy right after the switch reads it
         if key == CARLOS_ID:
             reads["n"] += 1
             if reads["n"] == 3:
@@ -543,8 +558,8 @@ def test_a_dead_seat_known_to_be_in_another_workspace_may_still_be_relogged_in(c
 
 
 def test_the_pro_seat_is_the_failover_while_the_team_workspace_is_out_of_credits(monkeypatch):
-    """BRO-3222: team@ sits in its own workspace, so with the Team workspace out of credits it is the
-    one standby worth a re-login, while carlos@ in the same workspace is still refused."""
+    """BRO-3222: user3@ sits in its own workspace, so with the Team workspace out of credits it is the
+    one standby worth a re-login, while user2@ in the same workspace is still refused."""
     w = CodexWorld(monkeypatch, seats=(DEV, CARLOS, TEAM))
     logins = _no_login(monkeypatch)
     w.save_copy(CARLOS_ID, CARLOS, w.tokens(CARLOS, "rt-carlos-1"))
@@ -558,7 +573,7 @@ def test_the_pro_seat_is_the_failover_while_the_team_workspace_is_out_of_credits
 
 
 def test_the_real_roster_never_relogs_a_pro_seat_with_no_copy_while_credits_are_out(monkeypatch):
-    """P20 r1 on PR 289: with the default three-seat roster (no pin), a team@ that was never logged in
+    """P20 r1 on PR 289: with the default three-seat roster (no pin), a user3@ that was never logged in
     on this machine has no copy and so no known workspace. While the Team workspace is out of credits
     it must not be re-logged in, since that would revoke the live seat for nothing (guard M54)."""
     w = CodexWorld(monkeypatch, seats=(DEV, CARLOS, TEAM))
@@ -571,7 +586,7 @@ def test_the_real_roster_never_relogs_a_pro_seat_with_no_copy_while_credits_are_
 
 
 def test_an_orca_id_for_the_pro_seat_still_finds_its_copy_by_email(monkeypatch):
-    """P20 r1 on PR 289: if Orca lists team@ under its own id, codex_roster keeps Orca's record. The
+    """P20 r1 on PR 289: if Orca lists user3@ under its own id, codex_roster keeps Orca's record. The
     copy is saved under both id and email, so the email key still finds it, and a live copy is not
     read as "no copy" (which could start a re-login)."""
     w = CodexWorld(monkeypatch, seats=(DEV, CARLOS, TEAM))
@@ -591,7 +606,7 @@ def test_a_login_never_revokes_the_cli_seat(cx, monkeypatch):
     homes = []
     login = cx.fake_login("rt-carlos-new")
     monkeypatch.setattr(pm_codex_login, "run_codex_autonomous_login",
-                        lambda email, space_name="Stimulus", timeout=40.0, *, codex_home:
+                        lambda email, space_name="Work", timeout=40.0, *, codex_home:
                         homes.append(Path(codex_home)) or login(email, space_name, codex_home=codex_home))
     cx.login(DEV, "rt-dev-1")
     res = pm.login_codex_headless(CARLOS)
@@ -631,10 +646,10 @@ def test_a_login_signing_in_the_wrong_account_saves_nothing(cx, monkeypatch):
     import pm_codex_login
     wrong = cx.fake_login("rt-dev-x")
     monkeypatch.setattr(pm_codex_login, "run_codex_autonomous_login",
-                        lambda email, space_name="Stimulus", timeout=40.0, *, codex_home:
+                        lambda email, space_name="Work", timeout=40.0, *, codex_home:
                         wrong(DEV, space_name, codex_home=codex_home))
     cx.login(DEV, "rt-dev-1")
-    with pytest.raises(pm_store.StoreError, match="not carlos"):
+    with pytest.raises(pm_store.StoreError, match="not user2"):
         pm.login_codex_headless(CARLOS)
     assert CARLOS_ID not in cx.kc and cx.auth_tokens()["refresh_token"] == "rt-dev-1"
 

@@ -608,7 +608,7 @@ def generate_session_doc(session_id: str, meta: dict, transcript: dict) -> str:
             pass
 
     # Build tags
-    tags = ["stimulus/conversations"]
+    tags = ["project/conversations"]
     if branch:
         tag_branch = branch.replace("/", "-").replace("_", "-")
         tags.append(f"branch/{tag_branch}")
@@ -783,7 +783,7 @@ def generate_moc(session_docs: list, output_dir: Path) -> str:
     lines.append("title: Conversations")
     lines.append("description: Map of Content for Claude Code conversation history sessions")
     lines.append("tags:")
-    lines.append("  - stimulus/conversations")
+    lines.append("  - project/conversations")
     lines.append("  - moc")
     lines.append("type: moc")
     lines.append("status: active")

@@ -213,7 +213,7 @@ def _toplevel_for(abs_path: str, where, scope_id: Optional[str] = None) -> Tuple
     `.git` on the way up: a few stats); otherwise it is found the way git does,
     no process. A path in no repo is keyable (as `~/...`); a path in another
     repo only when scopes.yaml puts that repo in the session's scope, so a read
-    of a nested Stimulus checkout is not keyed, or logged, as this scope's."""
+    of a nested client checkout is not keyed, or logged, as this scope's."""
     top = getattr(where, "toplevel", None)
     d = os.path.dirname(abs_path)
     nested = None

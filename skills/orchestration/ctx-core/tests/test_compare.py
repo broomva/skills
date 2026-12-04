@@ -78,7 +78,7 @@ def scene(world):
     _transcript(world, s["G"], T - 5.8 * H)                        # before registration
     _event(world, "session.start", s["H"], b, T - 7 * H)           # one long turn
     _transcript(world, s["H"], T - 0.3 * H)
-    _transcript(world, s["I"], T - 0.1 * H, cwd=world.sri)         # another scope
+    _transcript(world, s["I"], T - 0.1 * H, cwd=world.acme)         # another scope
     _event(world, "session.start", s["K"], b, T - 2 * H)
     _event(world, "session.died", s["K"], b, T - 1 * H + 1)        # died after its last entry, stayed dead,
     _transcript(world, s["K"], T - 1 * H, mtime=T - 0.02 * H)      # though its mtime moved an hour later
@@ -86,7 +86,7 @@ def scene(world):
     _event(world, "session.start", s["M"], b, T - 20 * H)          # an idle session: mtime moved, no entry in the window
     _transcript(world, s["M"], T - 20 * H, mtime=T - 0.1 * H)
     listing = [_row(s["A"], b), _row(s["D"], b), _row(s["J"], gone), _row(s["E"], b), _row(s["F"], b),
-               _row(s["G"], b), _row(s["H"], b), _row(s["I"], world.sri), _row(s["K"], b), _row(s["M"], b)]
+               _row(s["G"], b), _row(s["H"], b), _row(s["I"], world.acme), _row(s["K"], b), _row(s["M"], b)]
     lf = world.home / "listing.json"
     lf.write_text(json.dumps(listing))
     return s, lf
@@ -150,9 +150,9 @@ def test_a_matching_board_passes_with_exit_0(world):
 
 
 def test_no_evidence_is_not_a_pass(world, capsys):
-    _transcript(world, _sid(1), T - 0.1 * H, cwd=world.sri)
+    _transcript(world, _sid(1), T - 0.1 * H, cwd=world.acme)
     lf = world.home / "listing.json"
-    lf.write_text(json.dumps([_row(_sid(1), world.sri)]))
+    lf.write_text(json.dumps([_row(_sid(1), world.acme)]))
     res = ctx_compare.compare("broomva", ctx_compare.load_listing(str(lf)), ctx_compare.transcripts(), T,
                               ctx.parse_ts(REG))
     assert res["evidence"] is False and res["pass"] is False and res["board_pct"] is None

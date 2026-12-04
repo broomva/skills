@@ -42,6 +42,31 @@ def default_paths(home):
     }
 
 
+# The provider-manager.json every test starts from (conftest writes it into the scratch HOME): a
+# synthetic Codex roster, since the tool ships none. user1@ and user2@ share one workspace; user3@
+# is a seat in another. The ids are uuid5(NAMESPACE_DNS, email), the fallback codex_roster gives.
+SYNTH_CODEX_ROSTER = [
+    {"id": "40bce0c8-d070-52bd-8c04-e56e68d9caad", "email": "user1@example.com", "organizationName": "Example (user1)", "authMethod": "chatgpt"},
+    {"id": "d2bf9686-d830-5b7e-aa50-70d41545c0af", "email": "user2@example.com", "organizationName": "Example (user2)", "authMethod": "chatgpt"},
+    {"id": "8ddaebc7-a7d4-5e2c-b069-20667876664e", "email": "user3@example.com", "organizationName": "Example (user3, Pro)", "authMethod": "chatgpt"},
+]
+SYNTH_PM_CONFIG = {"codexRoster": SYNTH_CODEX_ROSTER, "codexDefaultLoginEmail": "user1@example.com",
+                   "codexArcSpace": "Work"}
+
+
+def write_pm_config(path, replace=False, **updates):
+    """Merge `updates` into the provider-manager.json at `path` (or replace it with them)."""
+    import json
+    path = Path(path)
+    cur = {}
+    if path.exists() and not replace:
+        cur = json.loads(path.read_text() or "{}")
+    cur.update(updates)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cur))
+    return cur
+
+
 class World:
     def __init__(self, tmp_path, monkeypatch, pm):
         self.pm = pm

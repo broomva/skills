@@ -37,7 +37,7 @@ persona and org entities (by directory and by type: an org entity holds facts
 about people at one remove), memory files of type `user`, fork PRs
 (`isCrossRepository` not false: a fork's title is anyone's text), and anything
 outside the scope's own repos, memory dirs and PRs. A failed PR fetch is
-counted (`pr-fetch-failed`), never read as "no PRs". Stimulus (`sri`) builds its own cache from its own repo.
+counted (`pr-fetch-failed`), never read as "no PRs". A client scope (`acme`) builds its own cache from its own repo.
 
 ## Keys (`ctx_keys.py`)
 
@@ -216,6 +216,24 @@ to pass. BM25 and System 1 run on
 hashed keys exactly as on raw ones (a test pins live/replay parity), and an
 item keeps only the keys some event names plus its field lengths, which leaves
 BM25's scores unchanged.
+
+
+### Excluding other organisations' transcripts
+
+The replay never needs another organisation's work, and the list of what to leave out
+is local, not code. Set `replayExcludePaths` in `~/.config/broomva/ctx-core.json`
+(`CTX_CORE_CONFIG` names another file), or `CTX_REPLAY_EXCLUDE` with segments joined
+by the path separator, which wins over the file:
+
+```json
+{"replayExcludePaths": ["client-a", "client-b"]}
+```
+
+A transcript whose working directory has one of those names as a whole path segment
+gets no scope, so it is never replayed; its records are still read from the log
+before that check. No file means nothing is excluded. A file that is not valid JSON,
+or a list that is not a list of strings, stops the replay with `ReplayConfigError`
+rather than reading as an empty list.
 
 ## E3: the tune loop
 
