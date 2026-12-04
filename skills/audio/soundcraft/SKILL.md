@@ -8,6 +8,12 @@ description: >-
   loudness and true-peak checks, clipping or early stem cutoffs, A/V duration
   mismatches, or a visual inspection sheet for a rendered mix. Includes a local
   FFmpeg QA CLI and optional perceptual triage with earshot.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/audio/soundcraft"
+  repository: "https://github.com/broomva/skills"
+  credits: "Craft and perceptual workflow draw on earshot and real-sound by Leon Lin (MIT), https://github.com/Leonxlnx/earshot"
 ---
 
 # Soundcraft

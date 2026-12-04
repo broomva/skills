@@ -18,6 +18,8 @@ license: Apache-2.0
 metadata:
   version: "0.1.0"
   homepage: "https://github.com/broomva/liquid-midnight"
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  repository: "https://github.com/broomva/skills"
 primitive: null
 category: design
 required: false

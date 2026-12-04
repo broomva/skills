@@ -6,6 +6,11 @@ description: >
   a strategy drift report. Uses git log, vault priorities, and project docs to detect
   misalignment. Use when the user says "drift check", "am I on track", "priority alignment",
   "where did my time go", "strategy drift", or wants to audit focus vs intention.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/cadence/drift-check"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Drift Check

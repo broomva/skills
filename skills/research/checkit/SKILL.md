@@ -18,6 +18,11 @@ description: >
   retrospective "what have I been doing repeatedly" (a discovery/look-back task);
   fully-specified artifact asks ("summarize this PDF in 3 bullets", "fix the bug
   in this file" — answer directly). Triggers on those phrases + a shared artifact.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/research/checkit"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # checkit — ingest an artifact, integrate it, act on it

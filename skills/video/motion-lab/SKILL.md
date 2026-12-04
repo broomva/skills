@@ -24,6 +24,12 @@ description: >-
   Motion library), editing recorded footage (video-cut), AI-generated video
   footage or people (higgsfield, ltx-video), or a fixed-aesthetic Remotion recipe
   (launch-video).
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/motion-lab"
+  repository: "https://github.com/broomva/skills"
+  credits: "Method and numbers credited to Florence (@flxrnc), https://x.com/flxrnc/status/2105311836190978392"
 ---
 
 # motion-lab — directed, reproducible code-first motion

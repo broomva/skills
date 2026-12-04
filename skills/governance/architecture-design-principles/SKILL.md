@@ -24,14 +24,13 @@ description: >
   developer platform", "IDP", "platform migration", "code churn", "long-term
   maintenance", "mentoring vs teaching".
 metadata:
-  source:
-    talk: "I was laid off by Atlassian"
-    speaker: Vasilios Syrakis
-    date: 2026-05-10
-    duration: 40:05
-    url: https://www.youtube.com/watch?v=55pTFVoclvE
   type: distillation
   domain: platform-engineering
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/architecture-design-principles"
+  repository: "https://github.com/broomva/skills"
+  credits: "Distilled from the talk 'I was laid off by Atlassian' by Vasilios Syrakis (2026-05-10), https://www.youtube.com/watch?v=55pTFVoclvE"
+license: MIT
 ---
 
 # Architecture & Design Principles — Platform Engineering at Scale

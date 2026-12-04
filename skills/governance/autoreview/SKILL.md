@@ -19,6 +19,11 @@ description: |
   "autoreview", "/autoreview". NOT for a code diff alone (use code-review or
   cross-review) and NOT when the user wants to be interviewed live (use
   grill-with-docs).
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/autoreview"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # autoreview: every review type, run unattended

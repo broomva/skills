@@ -10,6 +10,11 @@ description: >
   (5) integrating Colab GPU compute with /autoany EGRI optimization loops, (6) reconnecting
   to a Colab session after timeout. Triggers on: "colab", "colab-remote", "colab ssh",
   "colab training", "remote GPU", "colab pro", "train on colab", "google colab".
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/compute/colab-remote"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Colab Remote — SSH-Operated GPU Training

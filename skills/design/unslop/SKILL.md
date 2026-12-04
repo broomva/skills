@@ -20,6 +20,12 @@ description: >-
   or before shipping any LLM-built UI. NOT FOR: designing a new surface from
   scratch (impeccable new-work / frontend-design), a11y/perf audits alone
   (impeccable audit), backend-only repos, or a one-line style tweak.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/design/unslop"
+  repository: "https://github.com/broomva/skills"
+  credits: "Pattern catalogue draws on petergyang/no-ai-slop (MIT), https://github.com/petergyang/no-ai-slop"
 ---
 
 # unslop — remove the vibecoded look at the root, prove the crafted floor

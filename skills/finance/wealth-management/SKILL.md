@@ -14,6 +14,11 @@ description: >
   Triggers on: 'wealth management', 'compound interest', 'asset allocation',
   'portfolio projection', 'net worth forecast', 'retirement planning',
   'investment strategy', 'rebalancing', 'monte carlo', 'financial plan'.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/finance/wealth-management"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Wealth Management

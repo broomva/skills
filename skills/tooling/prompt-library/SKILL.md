@@ -11,6 +11,11 @@ description: >
   a reusable system prompt for a task like code review, research, or architecture analysis,
   (5) user says "use the X prompt" referring to a named prompt. Default distribution endpoint:
   https://broomva.tech/api/prompts
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/prompt-library"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Prompt Library

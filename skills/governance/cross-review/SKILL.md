@@ -4,6 +4,12 @@ tier: D
 primitive: P20
 category: governance
 description: "bstack P20 — Cross-Model Adversarial Review Gate. The model that wrote the code cannot be the final judge of the code. Before substantive PRs merge, fire a cross-model adversarial gate — different evaluator than writer, anti-slop scoring ≥7/10, a dynamic round budget (3 free, later rounds earned by a continuation verdict carrying a falsifiable prediction; a regression, refuted predictions, defect-free rounds and round 8 are signals the agent answers with a recorded decision, never an owner permission gate), verdict logged in PR. Three strata: (A) Codex CLI cross-vendor for true different-model verdict, (B) fresh-context subagent under devils-advocate brief, (C) composed existing adversarial-review skills in parallel on code (a knowledge-only diff takes one stratum on a claims rubric). Use cross-review when: (1) about to push a substantive PR (>200 LOC OR public API OR multi-file OR governance-class), (2) reviewing a draft plan/design before implementation, (3) auditing a feature spec against single-model blind spots, (4) integrating with the /autonomous skill's pre-push gate. Triggers on 'cross-review', 'P20', 'adversarial review', 'anti-slop', 'cross-model gate', 'different evaluator', 'devils advocate gate', 'self-review prohibition'."
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/cross-review"
+  repository: "https://github.com/broomva/skills"
+  credits: "Inspired by Dallionking/cross-model-agents, https://github.com/Dallionking/cross-model-agents; the discipline only, no code copied"
 ---
 
 # cross-review — bstack P20 Cross-Model Adversarial Review Gate

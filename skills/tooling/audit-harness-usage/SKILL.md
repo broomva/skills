@@ -20,6 +20,12 @@ description: >-
   FOR: provider invoices, non-Antigravity
   subscription quota windows, remote API metering, prompt-content analysis, or
   scraping credentials.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/audit-harness-usage"
+  repository: "https://github.com/broomva/skills"
+  credits: "One parser ports logic from CodexBar by Peter Steinberger (MIT), https://github.com/steipete/CodexBar; see references/CODEXBAR-NOTICE.md"
 ---
 
 # Audit harness usage

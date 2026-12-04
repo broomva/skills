@@ -6,6 +6,11 @@ description: >
   a focused "start your day" brief. Use when the user says "morning briefing", "daily brief",
   "what's on my plate", "start my day", "what should I focus on today", or at the start of
   a work session.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/cadence/morning-briefing"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Morning Briefing

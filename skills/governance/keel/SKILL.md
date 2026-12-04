@@ -24,6 +24,8 @@ license: MIT
 metadata:
   version: "1.0.0"
   homepage: "https://github.com/broomva/skills/tree/main/skills/governance/keel"
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  repository: "https://github.com/broomva/skills"
 primitive: null
 category: governance
 required: false

@@ -21,6 +21,11 @@ description: >-
   ingesting an external artifact (use /checkit); retrospective "what have I done
   repeatedly" discovery alone (use the look-back lens); a one-off task with no
   reusable procedure.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/skillify"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # skillify — turn a working session into a tested, permanent skill

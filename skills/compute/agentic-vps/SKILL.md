@@ -20,6 +20,10 @@ latent_only: false
 metadata:
   version: 0.1.0
   provenance: BRO-1550 (srv1692698 hardening session, 2026-06-25/26)
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/compute/agentic-vps"
+  repository: "https://github.com/broomva/skills"
+license: MIT
 ---
 
 # agentic-vps — provision & harden a box for autonomous agentic development

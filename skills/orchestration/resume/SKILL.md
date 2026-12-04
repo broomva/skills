@@ -21,6 +21,11 @@ description: |
   expired login, or an interrupt.
   NOT FOR: starting new work; a deliberate fresh-session pickup that has a
   handoff doc (read the doc); a finished arc the user is asking about.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/resume"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # resume — continue the arc, do not conclude it

@@ -16,6 +16,11 @@ compounding:
   - content-engine-loop
   - blog-post
   - content-creation
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/content-engine/skills/content-engine-dna"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # content-engine-dna -- Visual DNA Compiler

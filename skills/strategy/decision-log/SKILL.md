@@ -6,6 +6,11 @@ description: >
   it to the relevant project doc in the vault. Creates a searchable decision record.
   Use when the user says "decision log", "log this decision", "record this choice",
   "document why we chose", "decision record", "ADR", or has just made an important decision.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/strategy/decision-log"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Decision Log

@@ -10,7 +10,6 @@ tags:
   - data-synthesis
   - investigation
   - orchestration
-author: Claude Code
 version: 1.1.0
 risk-level: low
 context: fork
@@ -41,6 +40,11 @@ outputs:
   - deep-dives
   - analysis
   - synthesis
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/research/deep-dive-research-orchestrator"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Deep-Dive Research Orchestrator

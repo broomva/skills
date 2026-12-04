@@ -6,6 +6,9 @@ compatibility: Any agent that can read files and run shell commands. Scripts nee
 metadata:
   version: "0.1.0"
   author: broomva
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/mod-anything"
+  repository: "https://github.com/broomva/skills"
+  credits: "Adapted from rehan-remade/universal-modder (MIT), https://github.com/rehan-remade/universal-modder; see NOTICE"
 category: tooling
 tier: D
 ---

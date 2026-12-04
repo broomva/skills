@@ -6,6 +6,11 @@ description: >
   scores them by likelihood and impact, and outputs a mitigation plan. Use when starting
   a new project, before a major launch, evaluating risky decisions, or when the user says
   "pre-mortem", "what could go wrong", "risk analysis", "failure modes", "red team this plan".
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/strategy/pre-mortem"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Pre-Mortem

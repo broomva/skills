@@ -8,6 +8,11 @@ description: |
   Deprecated alias of the fleet skill (renamed in fleet 0.6.0, BRO-3122;
   removed after one release). Use fleet; its reconcile workflow is this
   skill's old content.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/fleet-reconcile"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # fleet-reconcile → fleet

@@ -32,6 +32,8 @@ author: broomva
 license: MIT
 metadata:
   homepage: "https://broomva.tech/skills/swapit"
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  repository: "https://github.com/broomva/skills"
 tags:
   - health
   - household

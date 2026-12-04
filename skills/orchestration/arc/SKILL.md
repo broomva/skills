@@ -26,6 +26,11 @@ primitive: null
 required: false
 introduced_in: "0.39.0"
 argument-hint: "[goal condition]  — omit for the default artifact checklist"
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/arc"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # arc

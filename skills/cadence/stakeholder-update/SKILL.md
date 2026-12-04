@@ -7,6 +7,11 @@ description: >
   says "stakeholder update", "write an update", "communicate this to different audiences",
   "translate for leadership", "customer-facing version", or needs to communicate the same
   information to different audiences.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/cadence/stakeholder-update"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Stakeholder Update

@@ -2,6 +2,11 @@
 name: correct
 tier: D
 description: "Turn the mistakes agents keep repeating in a repo into checks that make them impossible. Find each mistake class (two occurrences make a class), fix it at the highest level that works (architecture, then types, then a lint or CI check whose error names the fix, then a test, then a hook, prose last), prove each check refuses a real past mistake and allows a nearby legitimate input, and keep a rule-to-enforcer registry. Ships the registry's runner: `scripts/correct.py init` gives a repository a registry with one proven rule, and `scripts/correct.py check` replays every row against its real enforcer. Use when the operator corrects an agent, says 'stop doing X', 'again?', '/correct', 'make this impossible', 'why does this keep happening', when a rule exists in docs that nothing enforces, or to set up or replay a rule registry ('rules check', 'is this rule enforced', 'add a rule registry')."
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/correct"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # correct

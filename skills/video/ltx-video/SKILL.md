@@ -9,6 +9,11 @@ description: >
   (FP8, quantization, low-VRAM modes), (7) Building content-generation pipelines with LTX-2,
   (8) Writing prompts for video generation, (9) Integrating LTX-2 into ComfyUI workflows.
   Triggers on: ltx, ltx-video, ltx-2, lightricks video, text-to-video generation, video diffusion model.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/ltx-video"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # LTX-2 Video Generation

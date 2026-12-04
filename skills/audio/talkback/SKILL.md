@@ -38,6 +38,10 @@ when_to_use: >
   `--fast` for throwaway lines or when network latency matters. Speak a
   written-for-the-ear summary, never a read-aloud of raw markdown; the listener
   cannot scroll back, so lead with the conclusion.
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/audio/talkback"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # talkback — hear it instead of reading it

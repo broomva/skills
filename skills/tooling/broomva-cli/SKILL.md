@@ -11,6 +11,11 @@ triggers:
   - pull prompt
   - broomva skills
   - broomva context
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/broomva-cli"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # @broomva/cli

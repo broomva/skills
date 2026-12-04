@@ -40,6 +40,11 @@ compounding:
   - deep-research
   - technical-research
   - bookkeeping
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/commerce/procurer"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # procurer — Grounded Procurement Research

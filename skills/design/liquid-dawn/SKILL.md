@@ -19,6 +19,10 @@ description: |
 license: MIT
 metadata:
   version: "0.1.0"
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/design/liquid-dawn"
+  repository: "https://github.com/broomva/skills"
+  credits: "Vendors pretext.js (MIT, see its bundled LICENSE) and fonts under the SIL Open Font License 1.1"
 primitive: null
 category: design
 required: false

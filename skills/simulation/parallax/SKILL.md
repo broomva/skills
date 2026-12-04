@@ -12,6 +12,11 @@ triggers:
   - run receipt
   - observed vs simulated
 effort: low
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/simulation/parallax"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # parallax

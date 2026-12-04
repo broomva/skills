@@ -15,6 +15,11 @@ description: >-
   QA on an MP4. NOT FOR: audio-only work with no video deliverable (route to
   `soundcraft`), static UI design (`broomva-design`, `liquid-midnight`,
   `liquid-dawn`), or remote `bypassPermissions` daemons.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/video/filmcraft"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # filmcraft — terminal-first video production router

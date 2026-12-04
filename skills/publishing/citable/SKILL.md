@@ -28,6 +28,11 @@ tags:
   - answer-engine
   - publishing
   - linkedin
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/citable"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # citable

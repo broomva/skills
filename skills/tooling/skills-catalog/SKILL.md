@@ -13,6 +13,11 @@ description: >
   "what skills are available", "skills catalog", "skills showcase", "skills video",
   "showcase skills", "skills reference", or any request to browse, search, or visualize
   the skills monorepo.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/skills-catalog"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # Skills

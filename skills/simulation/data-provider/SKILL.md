@@ -11,6 +11,11 @@ triggers:
   - data provider
   - feed parallax
 effort: medium
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/simulation/data-provider"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # data-provider

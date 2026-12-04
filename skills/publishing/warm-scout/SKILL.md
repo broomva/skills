@@ -18,6 +18,11 @@ description: >
   / `content-flow` `cf-release` with byte-bound owner approval), neutral outlier
   scraping for `reels.tsv` (use `cf-scout.sense` in a non-publishing session), or
   Moltbook/X loops (use `social-intelligence`).
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/publishing/warm-scout"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # warm-scout

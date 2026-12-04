@@ -13,6 +13,11 @@ description: >-
   a gate went green after a rename, a test suite is suspiciously fast, or before
   trusting any tool that emits a negative verdict. NOT FOR general linting, dead
   code, or type errors — it answers exactly one question.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/attempt-audit"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # attempt-audit — an absence with no attempt-record is not evidence

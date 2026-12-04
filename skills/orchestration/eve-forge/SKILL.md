@@ -31,6 +31,11 @@ provenance:
   - docs/reports/2026-07-04-life-vs-eve-benchmark.html
   - research/entities/concept/eve-agent-orchestrator.md
   - BRO-1677
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/orchestration/eve-forge"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # eve-forge — turn a business into a deployed eve agent

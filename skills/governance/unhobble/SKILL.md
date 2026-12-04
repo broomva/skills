@@ -21,6 +21,11 @@ description: >
   CLAUDE.md, audit my CLAUDE.md, is my CLAUDE.md too long, context
   engineering, prune governance, over-constrained, improve this prompt, my
   agent ignores instructions, conflicting instructions, prompt too long.
+license: MIT
+metadata:
+  author: "Carlos D. Escobar-Valbuena (Broomva)"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/governance/unhobble"
+  repository: "https://github.com/broomva/skills"
 ---
 
 # unhobble
