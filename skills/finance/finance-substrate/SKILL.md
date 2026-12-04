@@ -223,7 +223,9 @@ See `references/dian-muisca-automation.md` for the complete technical reference 
 
 Automate filling and submitting the declaración de renta (Form 210) on DIAN MUISCA using `agent-browser`.
 
-**Script:** `scripts/fill_form210.py --year 2024 --genero "<casilla 286>" --anticipo <amount>`
+**Script:** `scripts/fill_form210.py --year 2024 --genero "<casilla 286>" --anticipo <amount> [--ciiu "<CIIU from RUT>"]`
+
+Casilla 24 (actividad económica) must match the CIIU code on your RUT, so there is no default: without `--ciiu` the script leaves casilla 24 untouched and prints a notice.
 
 **How it works:**
 1. Runs `tax_projection.py` to compute all casilla values
@@ -425,7 +427,8 @@ finance-substrate/
 │   ├── gmail_collector.py        # Gmail search for tax docs & salary payments
 │   ├── self_heal.py              # Validation, anomaly detection, self-healing
 │   ├── test_runtime_guard.py     # Regression: every script carries the 3.10 guard
-│   └── test_gmail_collector.py   # Regression: attachment names cannot escape
+│   ├── test_gmail_collector.py   # Regression: attachment names cannot escape
+│   └── test_fill_form210.py      # Regression: casilla 24 is never guessed
 ├── importers/
 │   ├── davivienda.json           # Column mappings & date format
 │   ├── nubank.json               # Column mappings & date format
