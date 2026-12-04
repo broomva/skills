@@ -196,6 +196,11 @@ red. Two things make its verdicts mean something:
   control before any mutation and called that pairing; replacing the whole script
   with `sys.exit(3)` scored every arm KILLED.
 
+One arm mutates the test file instead of the script: the opt-in
+`ATTEMPT_AUDIT_REFERENCE_CASE` check skips only when the variable is unset, and
+an empty value fails. The arm proves that treating `""` as unset goes red. The
+script is untouched there, so that arm has no sanity probe.
+
 The negative tests assert an empty finding list, which is a one-bit check; the
 positive and dogfood tests assert the function, the guard name and the returned
 value. Where a one-bit assertion is load-bearing, the mutation arm is what gives

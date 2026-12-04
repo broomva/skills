@@ -112,15 +112,18 @@ REFERENCE_ENV = "ATTEMPT_AUDIT_REFERENCE_CASE"
 
 
 def reference_case_path(environ=None) -> Path | None:
-    """The opt-in real reference file: None when unset, an error when set but missing.
+    """The opt-in real reference file: None only when unset; an error otherwise.
 
-    Set-but-missing must FAIL, not skip: a typo in the path (or in this lookup)
-    would otherwise turn the one real-world check into a silent skip.
+    Set-but-empty and set-but-missing must FAIL, not skip: an empty expansion
+    (`ATTEMPT_AUDIT_REFERENCE_CASE=$UNSET_VAR`) or a typo in the path would
+    otherwise turn the one real-world check into a silent skip.
     """
     import os
     ref = (os.environ if environ is None else environ).get(REFERENCE_ENV)
-    if not ref:
+    if ref is None:
         return None
+    if not ref:
+        raise ValueError(f"{REFERENCE_ENV} is set but empty; unset it to skip")
     path = Path(ref)
     if not path.is_file():
         raise FileNotFoundError(f"{REFERENCE_ENV}={ref} is set but is not a file")
@@ -142,7 +145,8 @@ def test_dogfood_catches_the_bundled_reference_shape():
 
 def test_dogfood_catches_the_real_reference_case():
     # Opt-in: point ATTEMPT_AUDIT_REFERENCE_CASE at a copy of the original
-    # (unfixed) video-ingest script. Skipped ONLY when the variable is unset.
+    # (unfixed) video-ingest script. Skipped ONLY when the variable is unset;
+    # an empty value fails.
     real = reference_case_path()
     if real is None:
         import pytest
@@ -154,7 +158,12 @@ def test_reference_lookup_reads_the_variable():
     ref = FIXTURES / "reference_case.py"
     assert reference_case_path({"ATTEMPT_AUDIT_REFERENCE_CASE": str(ref)}) == ref
     assert reference_case_path({}) is None
-    assert reference_case_path({"ATTEMPT_AUDIT_REFERENCE_CASE": ""}) is None
+
+
+def test_reference_lookup_fails_on_an_empty_value():
+    import pytest
+    with pytest.raises(ValueError, match="is set but empty"):
+        reference_case_path({"ATTEMPT_AUDIT_REFERENCE_CASE": ""})
 
 
 def test_reference_lookup_fails_on_a_missing_path(tmp_path):
