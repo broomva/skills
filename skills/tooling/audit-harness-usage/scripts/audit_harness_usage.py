@@ -641,6 +641,15 @@ def scan(args: argparse.Namespace) -> dict[str, Any]:
     overrides = parse_overrides(args.path)
     diagnostics = Diagnostics()
     providers = list(PROVIDERS) if args.provider == "all" else [args.provider]
+    # The Antigravity backend probes local processes and a localhost port, so
+    # `--provider all` includes it only when asked: an explicit export path or
+    # --include-antigravity. `--provider antigravity` always runs it.
+    if (
+        args.provider == "all"
+        and "antigravity" not in overrides
+        and not getattr(args, "include_antigravity", False)
+    ):
+        providers.remove("antigravity")
     deduped: dict[str, UsageEvent] = {}
     quota_windows: list[dict[str, Any]] = []
     for provider in providers:
@@ -804,6 +813,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", help="write the rendered report to this file instead of stdout")
     parser.add_argument("--force", action="store_true", help="allow --output to replace an existing file")
     parser.add_argument("--max-files", type=int, help="diagnostic cap per provider; newest files first")
+    parser.add_argument("--include-antigravity", action="store_true", help="with --provider all, also probe a running Antigravity app/IDE/CLI on localhost (off by default)")
     parser.add_argument("--quota-timeout", type=float, default=2.0, help="seconds allowed for the read-only Antigravity localhost probe (default: 2)")
     return parser
 
