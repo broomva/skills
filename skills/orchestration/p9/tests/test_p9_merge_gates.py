@@ -1372,3 +1372,47 @@ def test_cmd_p20_record_v21_dry_run(p9, capsys):
         (),
     )
     assert m is not None and m.verdict == "APPROVE" and m.version == "2" and m.packet == pkt
+
+
+def test_p20_v21_governance_strata_passes_and_blocks(p9, capsys):
+    """Finding #1 regression: evaluate_merge_gates must accept v2.1 APPROVE strata on governance PRs."""
+    pkt = "sha256:" + "d" * 64
+    head = "a" * 40
+    g = p9.MergeGates(
+        p20=p9.P20Requirement(pass_score=7, max_loc=200, max_files=1),
+        governance=p9.GovernanceTier(paths=("RULES.md",), required_strata=("A", "B", "C")),
+    )
+    def _c(body: str):
+        return {"author": {"login": "owner"}, "authorAssociation": "OWNER", "createdAt": "2026-12-04T12:00:00Z", "body": body}
+
+    base_facts = dict(
+        pr=99, head_sha=head, base="main", files=["RULES.md"], changed_files=1,
+        mergeable="MERGEABLE", merge_state="CLEAN", unresolved_threads=0,
+    )
+    # Full A,B,C v2.1 APPROVE clears governance_strata
+    res_ok = p9.evaluate_merge_gates(
+        g, p9.PRGateFacts(**base_facts, comments=[_c(f"P20-VERDICT: APPROVE score=15/15 strata=A,B,C sha={head} v=2.1 policy=majority packet={pkt}")]),
+    )
+    gov_check = next(c for c in res_ok if c.gate == "governance_strata")
+    assert gov_check.ok, gov_check.reason
+
+    # Missing stratum C still blocks governance_strata
+    res_miss = p9.evaluate_merge_gates(
+        g, p9.PRGateFacts(**base_facts, comments=[_c(f"P20-VERDICT: APPROVE score=15/15 strata=A,B sha={head} v=2.1 policy=majority packet={pkt}")]),
+    )
+    gov_miss = next(c for c in res_miss if c.gate == "governance_strata")
+    assert not gov_miss.ok and "C" in gov_miss.reason
+
+    # v2.1 REVISE blocks governance_strata too
+    res_rev = p9.evaluate_merge_gates(
+        g, p9.PRGateFacts(**base_facts, comments=[_c(f"P20-VERDICT: REVISE score=12/15 strata=A,B,C sha={head} v=2.1 policy=majority packet={pkt}")]),
+    )
+    assert not next(c for c in res_rev if c.gate == "governance_strata").ok
+
+    # --v2 without --verdict defaults to APPROVE
+    args = p9.build_parser().parse_args([
+        "p20-record", "42", "--repo", "broomva/workspace",
+        "--score", "15", "--strata", "A,B,C", "--sha", head, "--v2", "--packet", pkt, "--dry-run",
+    ])
+    assert p9.cmd_p20_record(args) == p9.EXIT_OK
+    assert capsys.readouterr().out.strip().startswith("P20-VERDICT: APPROVE score=15/15")

@@ -9,11 +9,13 @@ on:
   pull_request:
     paths:
       - 'skills/governance/cross-review/**'
+      - 'skills/orchestration/p9/scripts/p9.py'
       - '.github/workflows/test-cross-review.yml'
   push:
     branches: [main]
     paths:
       - 'skills/governance/cross-review/**'
+      - 'skills/orchestration/p9/scripts/p9.py'
       - '.github/workflows/test-cross-review.yml'
   workflow_dispatch:
 

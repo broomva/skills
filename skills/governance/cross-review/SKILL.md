@@ -3,7 +3,7 @@ name: cross-review
 tier: D
 primitive: P20
 category: governance
-description: "bstack P20 (v2.1 Live) — Domain-General Cross-Model Adversarial Review Gate. The model that wrote the change cannot be its final judge. Builds a verified Neutral Review Packet (`p20_v2_verify.py packet`) with tier-scoped constraints (`code`, `ops`, `spec`, `knowledge`, `general`), dispatches blinded cross-vendor reviewers (`p20-review-prompt.v2.1.md`), and lets deterministic code (`p20_v2_verify.py decide --policy majority`) derive the 5-axis profile (/15), enforce majority quorum with reproduced-BLOCKER bypass, emit a live `P20-VERDICT: APPROVE|REVISE|STRUCTURAL score=N/15 ... v=2.1` marker read natively by `p9`, and log daily telemetry (`daily-digest`). Legacy v1 rubric & `round-budget.sh` remain supported. Triggers on 'cross-review', 'P20', 'adversarial review', 'anti-slop', 'cross-model gate'."
+description: "bstack P20 (v2.1 Live) — Domain-General Cross-Model Adversarial Review Gate. Builds a verified Neutral Review Packet (`p20_v2_verify.py packet`) with tier-scoped constraints (`code`/`ops`/`spec`/`knowledge`/`general`), dispatches blinded cross-vendor reviewers (Strata A/B/C), derives the /15 profile with majority quorum + reproduced-BLOCKER bypass, emits live `P20-VERDICT: APPROVE|REVISE|STRUCTURAL ... v=2.1` enforced by `p9`, and logs daily telemetry. Legacy v1 rubric & `round-budget.sh` stay supported. Use when: (1) substantive PR (>200 LOC, public API, multi-file, or governance), (2) plan/spec review before implementation, (3) auditing against single-model blind spots, (4) `/autonomous` pre-push gate. Triggers on 'cross-review', 'P20', 'adversarial review', 'anti-slop', 'cross-model gate', 'different evaluator', 'devils advocate gate', 'self-review prohibition'."
 ---
 
 # cross-review — bstack P20 Cross-Model Adversarial Review Gate
@@ -26,7 +26,7 @@ Every substantive PR (`> 200 LOC`, `> 1 file`, public API, always-review path, o
      --intent-source issue_description \
      --out-dir /tmp/p20-review
    ```
-2. **Dispatch blinded cross-vendor reviewers (3 vendors for `majority` quorum `2/3`: OpenAI Stratum A, Anthropic Stratum B, Google Stratum C):** give each reviewer ONLY `references/p20-review-prompt.v2.1.md`, `/tmp/p20-review/review-packet.txt`, and `packet_sha256` from `review-packet.meta.json`. Save raw JSON replies untouched to `/tmp/p20-review/{openai,anthropic,google}.raw.txt`.
+2. **Dispatch 3 blinded independent vendor reviewers (`majority` quorum `2/3` — Stratum A: OpenAI/Codex, Stratum B: Anthropic/Claude independent context, Stratum C: Google/Gemini or composed independent evaluator; see legacy v1 section below for the older single-vendor B/C fallback):** give each reviewer ONLY `references/p20-review-prompt.v2.1.md`, `/tmp/p20-review/review-packet.txt`, and `packet_sha256` from `review-packet.meta.json`. Save raw JSON replies untouched to `/tmp/p20-review/{openai,anthropic,google}.raw.txt`.
 3. **Compute the live `P20-VERDICT` & log daily telemetry:**
    ```bash
    python3 -I -B scripts/p20_v2_verify.py decide \

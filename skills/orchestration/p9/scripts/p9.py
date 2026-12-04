@@ -1886,7 +1886,7 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
     gov = governance_paths_touched(g, f)
     if gov:
         need = g.governance.required_strata
-        have = marker.strata if marker and marker.verdict == "PASS" else ()
+        have = marker.strata if (marker and ((marker.version == "2" and marker.verdict == "APPROVE" and marker.score >= 10) or (marker.version != "2" and marker.verdict == "PASS" and marker.score >= g.p20.pass_score))) else ()
         missing = [s for s in need if s not in have]
         gate("governance_strata", not missing,
              f"governance-class ({', '.join(gov)}) needs strata {','.join(need)}; "
@@ -4203,7 +4203,7 @@ def cmd_p20_record(args: argparse.Namespace) -> int:
     the head (only commits that touch no reviewed or PR file carry)."""
     pr = int(args.pr)
     repo = resolve_repo(args.repo)
-    verdict = args.verdict.upper()
+    verdict = (args.verdict or ("APPROVE" if getattr(args, "v2", False) else "PASS")).upper()
     strata = [s.strip().upper() for s in args.strata.split(",") if s.strip()]
     if not strata or not set(strata) <= set(_P20_STRATA):
         print(f"--strata must be a subset of {','.join(_P20_STRATA)}", file=sys.stderr)
@@ -6459,7 +6459,7 @@ def build_parser() -> argparse.ArgumentParser:
                               "merge gate reads, pinned to the reviewed commit")
     ppr.add_argument("pr")
     ppr.add_argument("--repo", default=None)
-    ppr.add_argument("--verdict", default="PASS", choices=["PASS", "FAIL", "STOP", "APPROVE", "REVISE", "STRUCTURAL"])
+    ppr.add_argument("--verdict", default=None, choices=["PASS", "FAIL", "STOP", "APPROVE", "REVISE", "STRUCTURAL"])
     ppr.add_argument("--v2", action="store_true", help="Emit canonical P20 v2.1 marker (score/15, v=2.1, policy, packet)")
     ppr.add_argument("--policy", default="majority", choices=["majority", "majority_repro", "union"])
     ppr.add_argument("--packet", default="", help="Packet sha256:<64-hex> digest (required for v2.1)")
