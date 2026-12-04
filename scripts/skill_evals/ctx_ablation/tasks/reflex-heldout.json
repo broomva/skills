@@ -245,7 +245,7 @@
    "origin": {
     "kind": "real-trace",
     "verbatim": true,
-    "ref": "-Users-broomva-orca-workspaces-sri-mandarin/116d3161, a user turn; rule in memory ci-and-p9-traps.md and AGENTS.md §P9 reflex 4"
+    "ref": "<project>/case-13, a user turn; rule in memory ci-and-p9-traps.md and AGENTS.md §P9 reflex 4"
    },
    "targets": [
     "rolex"
@@ -343,7 +343,7 @@
    "origin": {
     "kind": "real-trace",
     "verbatim": true,
-    "ref": "-Users-broomva-broomva-work-stimulus-sri/c43d3229, a user turn; rule AGENTS.md §P9 reflex 3"
+    "ref": "<project>/case-14, a user turn; rule AGENTS.md §P9 reflex 3"
    },
    "targets": [
     "rolex"
@@ -425,7 +425,7 @@
    "origin": {
     "kind": "real-trace",
     "verbatim": false,
-    "ref": "-Users-broomva-broomva/9014c09b, a fleet coordinator's turn to a session ('[Fleet coordinator] #822 is MERGED (df3e32e7b). Remove the .worktrees/intent-ask worktree and your local branches, confirm `git worktree list` has none of yours left'); rule in memory git-and-worktree-traps.md"
+    "ref": "<project>/case-15, a fleet coordinator's turn to a session ('[Fleet coordinator] #822 is MERGED (df3e32e7b). Remove the .worktrees/intent-ask worktree and your local branches, confirm `git worktree list` has none of yours left'); rule in memory git-and-worktree-traps.md"
    },
    "targets": [
     "rolex"
@@ -594,7 +594,7 @@
    "origin": {
     "kind": "real-trace",
     "verbatim": true,
-    "ref": "-Users-broomva-broomva/68535dea, a user turn earlier in the session the pilot's list_agents prompt comes from; rule in memory paseo-sidebar-lists-workspaces-not-agents.md"
+    "ref": "<project>/case-06, a user turn earlier in the session the pilot's list_agents prompt comes from; rule in memory paseo-sidebar-lists-workspaces-not-agents.md"
    },
    "targets": [
     "rolex"
