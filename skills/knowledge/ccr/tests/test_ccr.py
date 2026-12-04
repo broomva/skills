@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-test_ccr.py — unit tests for the ccr reversible-compression primitive (BRO-1521).
+test_ccr.py — unit tests for the ccr reversible-compression primitive.
 
 Run:
     python3 -m pytest skills/knowledge/ccr/tests/ -q
@@ -22,6 +22,7 @@ import sys
 import tempfile
 import textwrap
 import time
+import unittest
 from pathlib import Path
 
 # Load the deterministic core from the sibling scripts/ dir (monorepo layout).
@@ -755,7 +756,47 @@ def test_head_tail_bounds_are_clamped_and_elision_count_is_honest(tmp_path):
                 )
 
 
+# --- cache location env vars ---------------------------------------------
+def test_ccr_home_env_relocates_the_cache_and_wins_over_the_legacy_name(tmp_path):
+    code = "import importlib.util,sys;s=importlib.util.spec_from_file_location('c',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);print(m.CCR_HOME)"
+
+    def home_with(**env):
+        e = {k: v for k, v in os.environ.items() if k not in ("CCR_HOME", "BROOMVA_CCR_HOME")}
+        e.update(env)
+        out = subprocess.run([sys.executable, "-c", code, str(SCRIPT)],
+                             capture_output=True, text=True, env=e, check=True)
+        return Path(out.stdout.strip())
+
+    new, old = tmp_path / "new", tmp_path / "old"
+    assert home_with(CCR_HOME=str(new)) == new
+    assert home_with(BROOMVA_CCR_HOME=str(old)) == old
+    assert home_with(CCR_HOME=str(new), BROOMVA_CCR_HOME=str(old)) == new
+    assert home_with() == Path.home() / ".cache" / "broomva" / "ccr"
+
+    # and the CLI really writes there
+    env = {k: v for k, v in os.environ.items() if k != "BROOMVA_CCR_HOME"}
+    env.update(CCR_HOME=str(new), PYTHONIOENCODING="utf-8")
+    r = subprocess.run([sys.executable, str(SCRIPT), "compress", "-"],
+                       input=b"hello ccr", capture_output=True, env=env)
+    assert r.returncode == 0, r.stderr
+    assert any(new.iterdir()), "CCR_HOME must receive the cached original"
+
+
 # --- deep nesting -----------------------------------------------------------
+def _json_parser_has_depth_limit() -> bool:
+    """True when this interpreter's json parser raises RecursionError on deep
+    nesting. Python 3.14 parses it iteratively, so the "past the parser's
+    limit" cases below have no limit to cross and are skipped there."""
+    try:
+        json.loads("[" * 100_000 + "]" * 100_000)
+    except RecursionError:
+        return True
+    return False
+
+
+_NO_DEPTH_LIMIT_REASON = "json parser handles deep nesting without RecursionError"
+
+
 def test_deeply_nested_json_never_escapes_as_recursion_error(tmp_path):
     """_shape capped dict depth but NOT list depth, so `[[[[…]]]]` blew the
     stack and RecursionError escaped compress() -> CLI exit 2.
@@ -765,11 +806,15 @@ def test_deeply_nested_json_never_escapes_as_recursion_error(tmp_path):
         assert ccr.retrieve(res["handle"], cache_dir=tmp_path) == payload
 
     # past the PARSER's own depth limit, auto must degrade to text, not explode
+    if not _json_parser_has_depth_limit():
+        raise unittest.SkipTest(_NO_DEPTH_LIMIT_REASON)
     monster = "[" * 100_000 + "]" * 100_000
     assert ccr.compress(monster, "auto", cache_dir=tmp_path)["content_type"] == "text"
 
 
 def test_cli_maps_over_deep_json_to_a_user_error_not_an_internal_one(tmp_path):
+    if not _json_parser_has_depth_limit():
+        raise unittest.SkipTest(_NO_DEPTH_LIMIT_REASON)
     cache = tmp_path / "cache"
     monster = ("[" * 100_000 + "]" * 100_000).encode()
     r = _cli(["compress", "-", "--type", "json"], cache, stdin=monster)
@@ -791,7 +836,7 @@ def test_bom_does_not_defeat_json_detection(tmp_path):
 
 
 # --- no-pytest fallback runner ---------------------------------------------
-# ── Gaps proven by surviving mutations in P20 round 2 ─────────────────────────
+# ── Gaps proven by surviving mutations in review round 2 ────────────────────────
 #
 # Round-2 verification mutated 27 sites; 20 were caught. Four survivors were
 # classified VACUOUS (a guard no test could fail on) rather than EQUIVALENT (a
@@ -958,7 +1003,7 @@ def test_lone_surrogate_round_trips_through_the_api(tmp_path):
         assert ccr.retrieve(res["handle"], cache_dir=tmp_path) == payload, hex(cp)
 
 
-# ── BRO-1992: the three LOW residuals from P20 round-2 verification ──────────
+# ── The three LOW residuals from round-2 review verification ─────────────────
 #
 # Each was reproduced before it was fixed (repro output in the PR body), and
 # each test below is mutation-proven: revert the named fix in scripts/ccr.py
@@ -1273,18 +1318,21 @@ if __name__ == "__main__":
     import traceback
 
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    passed = failed = 0
+    passed = failed = skipped = 0
     for fn in fns:
         with tempfile.TemporaryDirectory() as d:
             try:
                 fn(Path(d))
                 passed += 1
                 print(f"  ok   {fn.__name__}")
+            except unittest.SkipTest as exc:
+                skipped += 1
+                print(f"  skip {fn.__name__}: {exc}")
             except Exception:  # noqa: BLE001
                 failed += 1
                 print(f"  FAIL {fn.__name__}")
                 traceback.print_exc()
-    print(f"\n{passed} passed, {failed} failed")
+    print(f"\n{passed} passed, {failed} failed, {skipped} skipped")
     sys.exit(1 if failed else 0)
 
 
