@@ -3,7 +3,7 @@ name: cross-review
 tier: D
 primitive: P20
 category: governance
-description: "bstack P20 — Cross-Model Adversarial Review Gate. The model that wrote the code cannot be the final judge of the code. Before substantive PRs merge, fire a cross-model adversarial gate — different evaluator than writer, anti-slop scoring ≥7/10, a dynamic round budget (3 free, later rounds earned by a continuation verdict carrying a falsifiable prediction; a regression, refuted predictions, defect-free rounds and round 8 are signals the agent answers with a recorded decision, never an owner permission gate), verdict logged in PR. Three strata: (A) Codex CLI cross-vendor for true different-model verdict, (B) fresh-context subagent under devils-advocate brief, (C) composed existing adversarial-review skills in parallel on code (a knowledge-only diff takes one stratum on a claims rubric). Use cross-review when: (1) about to push a substantive PR (>200 LOC OR public API OR multi-file OR governance-class), (2) reviewing a draft plan/design before implementation, (3) auditing a feature spec against single-model blind spots, (4) integrating with the /autonomous skill's pre-push gate. Triggers on 'cross-review', 'P20', 'adversarial review', 'anti-slop', 'cross-model gate', 'different evaluator', 'devils advocate gate', 'self-review prohibition'."
+description: "bstack P20 (v2.1 Live) — Domain-General Cross-Model Adversarial Review Gate. The model that wrote the change cannot be its final judge. Builds a verified Neutral Review Packet (`p20_v2_verify.py packet`) with tier-scoped constraints (`code`, `ops`, `spec`, `knowledge`, `general`), dispatches blinded cross-vendor reviewers (`p20-review-prompt.v2.1.md`), and lets deterministic code (`p20_v2_verify.py decide --policy majority`) derive the 5-axis profile (/15), enforce majority quorum with reproduced-BLOCKER bypass, emit a live `P20-VERDICT: APPROVE|REVISE|STRUCTURAL score=N/15 ... v=2.1` marker read natively by `p9`, and log daily telemetry (`daily-digest`). Legacy v1 rubric & `round-budget.sh` remain supported. Triggers on 'cross-review', 'P20', 'adversarial review', 'anti-slop', 'cross-model gate'."
 ---
 
 # cross-review — bstack P20 Cross-Model Adversarial Review Gate
@@ -12,7 +12,42 @@ description: "bstack P20 — Cross-Model Adversarial Review Gate. The model that
 
 When the same AI model plans, implements, and reviews, it will not challenge its own assumptions. It has systematic blind spots baked into its training. A different model — trained differently, with different biases and pattern preferences — catches what the first one misses.
 
-`cross-review` is the bstack gate that enforces this discipline. Substantive PRs cannot merge until a *different evaluator* than the writer scores the work ≥ 7/10 against an anti-slop rubric.
+`cross-review` is the bstack gate that enforces this discipline. **As of 2026-12-04, P20 v2.1 is the live default** (parsed natively by `p9` and `p20_at_merge.py`, with legacy v1 markers still accepted for backward compatibility).
+
+## Live P20 v2.1 Default Workflow
+
+Every substantive PR (`> 200 LOC`, `> 1 file`, public API, always-review path, or governance tier) runs the 3-step deterministic v2.1 pipeline — reviewers never pick a raw 0–10 score or compute the merge verdict:
+
+1. **Build a verified Neutral Review Packet** (auto-classifies touched domain tiers `code` / `ops` / `spec` / `knowledge` / `general`, emits union Block 2 constraints including all 5 knowledge-tier claim checks, pins `core.abbrev=9`, and writes `.meta.json` with `packet_sha256`):
+   ```bash
+   python3 -I -B scripts/p20_v2_verify.py packet \
+     --repo . --base origin/main --head HEAD \
+     --intent "<verbatim PR / ticket intent>" \
+     --intent-source issue_description \
+     --out-dir /tmp/p20-review
+   ```
+2. **Dispatch blinded cross-vendor reviewers (3 vendors for `majority` quorum `2/3`: OpenAI Stratum A, Anthropic Stratum B, Google Stratum C):** give each reviewer ONLY `references/p20-review-prompt.v2.1.md`, `/tmp/p20-review/review-packet.txt`, and `packet_sha256` from `review-packet.meta.json`. Save raw JSON replies untouched to `/tmp/p20-review/{openai,anthropic,google}.raw.txt`.
+3. **Compute the live `P20-VERDICT` & log daily telemetry:**
+   ```bash
+   python3 -I -B scripts/p20_v2_verify.py decide \
+     --meta /tmp/p20-review/review-packet.meta.json \
+     --packet /tmp/p20-review/review-packet.txt \
+     --repo . \
+     --raw openai:gpt-6.2-sol:A:/tmp/p20-review/openai.raw.txt \
+     --raw anthropic:claude-sonnet-5-5:B:/tmp/p20-review/anthropic.raw.txt \
+     --raw google:gemini-4-neon:C:/tmp/p20-review/google.raw.txt \
+     --policy majority \
+     --pr <PR_NUMBER> \
+     --ledger docs/specs/data/p20-v2-observe.jsonl \
+     --comment-out /tmp/p20-review/pr-comment.md
+   ```
+   - Exit codes: `0` = `APPROVE`, `1` = `REVISE` or `STRUCTURAL`, `2` = `INVALID` (fail-closed on spoofed/tampered packet, schema drift, empty coverage, or missing `resolution_check`).
+   - Line 1 of `pr-comment.md` is the live canonical marker enforced by `p9`:
+     `P20-VERDICT: APPROVE score=15/15 strata=A,B,C sha=<40-hex> v=2.1 policy=majority packet=sha256:<64-hex>`
+   - **Quorum rule (`majority`):** any `in_change` `MAJOR`/`BLOCKER` finding corroborated by `>= floor(N/2) + 1` distinct vendors blocks; **any lone reproduced `BLOCKER`** (e.g., secret/path leak) bypasses quorum and blocks immediately; lone non-blocker `MAJOR` findings surface as `Advisory Single-Vendor Findings`.
+   - **Continuous daily iteration:** inspect `python3 -I -B scripts/p20_v2_verify.py daily-digest --ledger docs/specs/data/p20-v2-observe.jsonl --days 1` daily to tune prompt/constraints from real PR outcomes. Run `python3 -I -B scripts/p20_v2_verify.py doctor` (`10` adversarial self-tests) after any prompt/gate edit.
+
+*(The legacy v1 sections below — `rubric.md`, `claims-rubric.md`, `round-budget.sh`, and `P20-VERDICT: PASS score=N/10` — remain documented and supported for backward compatibility.)*
 
 ## Origin
 

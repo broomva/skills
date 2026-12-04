@@ -85,4 +85,4 @@ jobs:
       - name: Claim funnel contract
         run: |
           python3 -m pip install pytest
-          python3 -m pytest tests/test_review_packet.py -v
+          python3 -m pytest tests/test_review_packet.py tests/test_p20_v2_skill.py -v

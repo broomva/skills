@@ -1561,6 +1561,12 @@ _P20_MARKER_RE = re.compile(
     r"P20-VERDICT:[ \t]*(PASS|FAIL|STOP)[ \t]+score=(10|\d)(?:/10)?"
     r"[ \t]+strata=([ABC](?:,[ABC])*)[ \t]+sha=([0-9a-f]{40})"
 )
+_P20_MARKER_RE_V2 = re.compile(
+    r"P20-VERDICT:[ \t]*(APPROVE|REVISE|STRUCTURAL)[ \t]+score=(1[0-5]|[0-9])/15"
+    r"[ \t]+strata=([ABC](?:,[ABC])*)[ \t]+sha=([0-9a-f]{40})"
+    r"[ \t]+v=2(?:\.\d+)?[ \t]+policy=(majority|majority_repro|union)"
+    r"[ \t]+packet=sha256:([0-9a-f]{64})"
+)
 # Only people with write access can record a verdict. Anyone can comment on a
 # public PR, and a marker from a drive-by account is not a review.
 _TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
@@ -1594,6 +1600,10 @@ class P20Marker:
     strata: tuple[str, ...]
     sha: str
     author: str
+    version: str = "1"
+    scale: int = 10
+    policy: str = ""
+    packet: str = ""
 
 
 def latest_p20_marker(comments: Iterable[dict], bots: Iterable[str]) -> P20Marker | None:
@@ -1612,12 +1622,27 @@ def latest_p20_marker(comments: Iterable[dict], bots: Iterable[str]) -> P20Marke
         body = c.get("body") or ""
         if "p20-verdict" not in body.lower():
             continue
-        m = _P20_MARKER_RE.fullmatch(body.strip().split("\n", 1)[0].strip())
-        found = (P20Marker(verdict=m.group(1), score=int(m.group(2)),
-                           strata=tuple(m.group(3).split(",")),
-                           sha=m.group(4), author=login) if m
-                 else P20Marker(verdict="MALFORMED", score=0, strata=(), sha="",
-                                author=login))
+        first = body.strip().split("\n", 1)[0].strip()
+        m2 = _P20_MARKER_RE_V2.fullmatch(first)
+        if m2:
+            found = P20Marker(
+                verdict=m2.group(1),
+                score=int(m2.group(2)),
+                strata=tuple(m2.group(3).split(",")),
+                sha=m2.group(4),
+                author=login,
+                version="2",
+                scale=15,
+                policy=m2.group(5),
+                packet=f"sha256:{m2.group(6)}",
+            )
+        else:
+            m = _P20_MARKER_RE.fullmatch(first)
+            found = (P20Marker(verdict=m.group(1), score=int(m.group(2)),
+                               strata=tuple(m.group(3).split(",")),
+                               sha=m.group(4), author=login) if m
+                     else P20Marker(verdict="MALFORMED", score=0, strata=(), sha="",
+                                    author=login))
     return found
 
 
@@ -1719,12 +1744,18 @@ def _p20_verdict(g: MergeGates, f: PRGateFacts,
     if m is None:
         return False, ("no P20-VERDICT marker from a trusted, non-bot author "
                        "(record one with `p9 p20-record`)")
-    if m.verdict != "PASS":
-        return False, f"latest marker is {m.verdict} (by {m.author})"
-    if m.score < g.p20.pass_score:
-        return False, f"score {m.score} < {g.p20.pass_score}"
-    if m.sha == f.head_sha:
-        return True, f"PASS {m.score}/10 strata={','.join(m.strata)} at head"
+    if m.version == "2":
+        if m.verdict != "APPROVE":
+            return False, f"latest v2.1 marker is {m.verdict} (by {m.author})"
+        if m.sha == f.head_sha:
+            return True, f"APPROVE {m.score}/15 strata={','.join(m.strata)} v=2.1 policy={m.policy} at head"
+    else:
+        if m.verdict != "PASS":
+            return False, f"latest marker is {m.verdict} (by {m.author})"
+        if m.score < g.p20.pass_score:
+            return False, f"score {m.score} < {g.p20.pass_score}"
+        if m.sha == f.head_sha:
+            return True, f"PASS {m.score}/10 strata={','.join(m.strata)} at head"
     # The verdict names an older commit. It carries forward only across commits
     # that leave every reviewed file and every current PR file untouched, i.e.
     # an update from the base branch. Anything else is new, unreviewed code.
@@ -1740,7 +1771,8 @@ def _p20_verdict(g: MergeGates, f: PRGateFacts,
     if overlap:
         return False, (f"reviewed at {m.sha[:12]}, but later commits changed "
                        f"{overlap[:5]}; record a new verdict")
-    return True, (f"PASS {m.score}/10 at {m.sha[:12]}; later commits touch "
+    label = f"APPROVE {m.score}/15 v=2.1" if m.version == "2" else f"PASS {m.score}/10"
+    return True, (f"{label} at {m.sha[:12]}; later commits touch "
                   f"no reviewed or PR file")
 
 
@@ -4174,13 +4206,7 @@ def cmd_p20_record(args: argparse.Namespace) -> int:
     if not strata or not set(strata) <= set(_P20_STRATA):
         print(f"--strata must be a subset of {','.join(_P20_STRATA)}", file=sys.stderr)
         return EXIT_USAGE
-    if not 0 <= args.score <= 10:
-        print("--score must be 0..10", file=sys.stderr)
-        return EXIT_USAGE
-    if verdict == "PASS" and args.score < _P20_PASS_FLOOR:
-        print(f"a PASS needs score >= {_P20_PASS_FLOOR}; record FAIL instead",
-              file=sys.stderr)
-        return EXIT_USAGE
+    is_v2 = bool(getattr(args, "v2", False)) or verdict in ("APPROVE", "REVISE", "STRUCTURAL")
     head = (args.sha or "").strip().lower()
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         print("--sha must be the full 40-hex commit the reviewers read", file=sys.stderr)
@@ -4191,7 +4217,31 @@ def cmd_p20_record(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return EXIT_USAGE
     ordered = ",".join(s for s in _P20_STRATA if s in strata)
-    body = f"P20-VERDICT: {verdict} score={args.score} strata={ordered} sha={head}"
+    if is_v2:
+        if verdict not in ("APPROVE", "REVISE", "STRUCTURAL"):
+            print("v2.1 --verdict must be APPROVE, REVISE, or STRUCTURAL", file=sys.stderr)
+            return EXIT_USAGE
+        if not 0 <= args.score <= 15:
+            print("v2.1 --score must be 0..15", file=sys.stderr)
+            return EXIT_USAGE
+        policy = (getattr(args, "policy", None) or "majority").strip()
+        if policy not in ("majority", "majority_repro", "union"):
+            print("v2.1 --policy must be majority, majority_repro, or union", file=sys.stderr)
+            return EXIT_USAGE
+        packet = (getattr(args, "packet", None) or "").strip().lower()
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", packet):
+            print("v2.1 requires --packet sha256:<64-hex>", file=sys.stderr)
+            return EXIT_USAGE
+        body = f"P20-VERDICT: {verdict} score={args.score}/15 strata={ordered} sha={head} v=2.1 policy={policy} packet={packet}"
+    else:
+        if not 0 <= args.score <= 10:
+            print("--score must be 0..10", file=sys.stderr)
+            return EXIT_USAGE
+        if verdict == "PASS" and args.score < _P20_PASS_FLOOR:
+            print(f"a PASS needs score >= {_P20_PASS_FLOOR}; record FAIL instead",
+                  file=sys.stderr)
+            return EXIT_USAGE
+        body = f"P20-VERDICT: {verdict} score={args.score} strata={ordered} sha={head}"
     if args.note:
         body += f"\n\n{args.note}"
     if args.dry_run:
@@ -6404,7 +6454,10 @@ def build_parser() -> argparse.ArgumentParser:
                               "merge gate reads, pinned to the reviewed commit")
     ppr.add_argument("pr")
     ppr.add_argument("--repo", default=None)
-    ppr.add_argument("--verdict", default="PASS", choices=["PASS", "FAIL", "STOP"])
+    ppr.add_argument("--verdict", default="PASS", choices=["PASS", "FAIL", "STOP", "APPROVE", "REVISE", "STRUCTURAL"])
+    ppr.add_argument("--v2", action="store_true", help="Emit canonical P20 v2.1 marker (score/15, v=2.1, policy, packet)")
+    ppr.add_argument("--policy", default="majority", choices=["majority", "majority_repro", "union"])
+    ppr.add_argument("--packet", default="", help="Packet sha256:<64-hex> digest (required for v2.1)")
     ppr.add_argument("--score", type=int, required=True)
     ppr.add_argument("--strata", required=True, help="Comma list from A,B,C")
     ppr.add_argument("--sha", required=True,

@@ -1278,3 +1278,89 @@ class TestUpToDateDisjointBase:
     def test_unknown_position_never_passes(self, p9, gates):
         for over in ({"behind_by": None, "base_delta_files": []}, {"base_sha": "", "behind_by": 1, "base_delta_files": []}):
             assert not self._reason(p9, gates, _good(p9, **over)).ok, over
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# P20 v2.1 live marker support (APPROVE|REVISE|STRUCTURAL score=N/15 v=2.1)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_p20_v21_approve_passes_and_revise_structural_block(p9):
+    pkt = "sha256:" + "d" * 64
+    head = "a" * 40
+    old = "b" * 40
+    g = p9.MergeGates(
+        p20=p9.P20Requirement(pass_score=7, max_loc=200, max_files=1),
+        governance=p9.GovernanceTier(paths=("RULES.md",), required_strata=("A", "B", "C")),
+    )
+
+    def _c(body: str, ts: str = "2026-12-04T12:00:00Z"):
+        return {"author": {"login": "owner"}, "authorAssociation": "OWNER", "createdAt": ts, "body": body}
+
+    # Live v2.1 APPROVE at head passes
+    m = p9.latest_p20_marker(
+        [_c(f"P20-VERDICT: APPROVE score=15/15 strata=A,B,C sha={head} v=2.1 policy=majority packet={pkt}\n\nreceipt")],
+        (),
+    )
+    assert m is not None and m.version == "2" and m.verdict == "APPROVE" and m.score == 15 and m.scale == 15
+    f = p9.PRGateFacts(pr=1, head_sha=head, base="main", files=["a.py", "b.py"], changed_files=2)
+    ok, why = p9._p20_verdict(g, f, m)
+    assert ok and "APPROVE 15/15" in why and "v=2.1" in why
+
+    # Live v2.1 REVISE and STRUCTURAL block
+    for bad in ("REVISE", "STRUCTURAL"):
+        mb = p9.latest_p20_marker(
+            [_c(f"P20-VERDICT: {bad} score=12/15 strata=A,B,C sha={head} v=2.1 policy=majority packet={pkt}")],
+            (),
+        )
+        assert mb is not None and mb.version == "2" and mb.verdict == bad
+        ok_b, why_b = p9._p20_verdict(g, f, mb)
+        assert not ok_b and bad in why_b
+
+    # Missing packet=sha256:... fails closed as MALFORMED
+    mm = p9.latest_p20_marker(
+        [_c(f"P20-VERDICT: APPROVE score=15/15 strata=A,B,C sha={head} v=2.1 policy=majority")],
+        (),
+    )
+    assert mm is not None and mm.verdict == "MALFORMED"
+
+    # Carry-forward works identically for v2.1 APPROVE
+    f_carry = p9.PRGateFacts(
+        pr=1, head_sha=head, base="main", files=["a.py", "b.py"], changed_files=2,
+        marker_is_ancestor=True, marker_delta_files=["unrelated.md"], reviewed_files=["a.py", "b.py"],
+    )
+    m_old = p9.latest_p20_marker(
+        [_c(f"P20-VERDICT: APPROVE score=14/15 strata=A,B,C sha={old} v=2.1 policy=majority packet={pkt}")],
+        (),
+    )
+    ok_c, why_c = p9._p20_verdict(g, f_carry, m_old)
+    assert ok_c and "APPROVE 14/15 v=2.1" in why_c
+
+    # Latest wins across v1 -> v2.1 and v2.1 -> v1
+    m_latest = p9.latest_p20_marker(
+        [
+            _c(f"P20-VERDICT: PASS score=9 strata=A,B sha={head}", "2026-12-04T10:00:00Z"),
+            _c(f"P20-VERDICT: REVISE score=11/15 strata=A,B,C sha={head} v=2.1 policy=majority packet={pkt}", "2026-12-04T11:00:00Z"),
+        ],
+        (),
+    )
+    assert m_latest is not None and m_latest.verdict == "REVISE" and m_latest.version == "2"
+
+
+def test_cmd_p20_record_v21_dry_run(p9, capsys):
+    pkt = "sha256:" + "e" * 64
+    head = "f" * 40
+    args = p9.build_parser().parse_args([
+        "p20-record", "42", "--repo", "broomva/workspace",
+        "--verdict", "APPROVE", "--score", "15", "--strata", "A,B,C",
+        "--sha", head, "--v2", "--policy", "majority", "--packet", pkt, "--dry-run",
+    ])
+    rc = p9.cmd_p20_record(args)
+    assert rc == p9.EXIT_OK
+    out = capsys.readouterr().out.strip()
+    assert out == f"P20-VERDICT: APPROVE score=15/15 strata=A,B,C sha={head} v=2.1 policy=majority packet={pkt}"
+    # Round-trip through latest_p20_marker
+    m = p9.latest_p20_marker(
+        [{"author": {"login": "owner"}, "authorAssociation": "OWNER", "createdAt": "2026-12-04T12:00:00Z", "body": out}],
+        (),
+    )
+    assert m is not None and m.verdict == "APPROVE" and m.version == "2" and m.packet == pkt
