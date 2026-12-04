@@ -134,4 +134,3 @@ Ordered by *value ÷ blocker*. The 2026-07-02 probes (above) reset the top items
 **Dropped:** the `ba2i-v4xx` station-registry join — the registry is
 municipal-centroid, not exact-pump, so it adds no coordinate precision (proven
 2026-07-02).
-
