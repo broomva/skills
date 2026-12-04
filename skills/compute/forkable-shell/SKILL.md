@@ -97,7 +97,7 @@ turn count, or file list.
 
 ## Constraints worth knowing before you trust it
 
-Measured. The first five have regression tests in this skill; the Bun, turn-budget
+Measured. The first five have regression tests in this skill; the Bun, `diff`, turn-budget
 and custom-backend notes are findings from the session that produced it, recorded here
 because they will bite you, and are **not** covered by these tests:
 
@@ -124,6 +124,9 @@ because they will bite you, and are **not** covered by these tests:
   `DefenseInDepthBox: critical patches failed: Module._resolveFilename` on the first
   `exec()` under Bun. `defenseInDepth: false` fixes the core shell but not `sqlite3`
   (a separate worker guard). Use Node.
+- **Bare `diff` prints normal format, not unified.** Since just-bash 3.6
+  (vercel-labs/just-bash#413), `diff a b` prints `2c2` / `< b` / `> c` like GNU diff.
+  When a caller parses unified output (`---`, `+++`, `@@`), run `diff -u`.
 - **Budget turns generously when driving.** A `--max-turns` cap that is too low produces
   an empty result that looks like a capability failure. The default here is 60.
 - **A custom filesystem backend boots empty.** just-bash seeds `/bin`, `/tmp`, `/dev`,
