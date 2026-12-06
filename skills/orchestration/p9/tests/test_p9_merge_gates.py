@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -1416,3 +1417,115 @@ def test_p20_v21_governance_strata_passes_and_blocks(p9, capsys):
     ])
     assert p9.cmd_p20_record(args) == p9.EXIT_OK
     assert capsys.readouterr().out.strip().startswith("P20-VERDICT: APPROVE score=15/15")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# BRO-4391: a policy judging a repo it does not belong to
+# ─────────────────────────────────────────────────────────────────────────────
+NONE_REQUIRED = _Run(stderr="no required checks reported on the 'docs/primer' branch\n", returncode=1)
+NO_CHECKS = _Run(stderr="no checks reported on the 'docs/primer' branch\n", returncode=1)
+
+
+class TestBorrowedPolicy:
+    @pytest.fixture()
+    def unpinned(self, p9, monkeypatch, tmp_path):
+        monkeypatch.delenv("BROOMVA_P9_POLICY", raising=False)
+        monkeypatch.chdir(tmp_path)
+        return p9
+
+    def _decide(self, p9, monkeypatch, *, required=NONE_REQUIRED, ran=None, base_policy=None,
+                tier=_Run(stderr="gh: Not Found (HTTP 404)", returncode=1), **view):
+        """A two-file primer PR, judged as `gate-check` judges it, with gh's own replies."""
+        view = _view(**{"files": [{"path": "AGENTS.md"}, {"path": "CLAUDE.md"}],
+                        "comments": [_comment(_marker(strata="A"))], **view})
+        inner = _fake_gh(view, calls=[], base_policy=base_policy)
+
+        def run(cmd, *a, **k):
+            if any("/contents/.github/workflows/l3-stability.yml?ref=" + BASE in c for c in cmd):
+                if isinstance(tier, Exception):
+                    raise tier
+                return tier
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                reply = required if "--required" in cmd else (
+                    [{"name": "Test", "bucket": "pass"}] if ran is None else ran)
+                return reply if isinstance(reply, _Run) else _Run(json.dumps(reply))
+            return inner(cmd, *a, **k)
+        monkeypatch.setattr(p9.subprocess, "run", run)
+        d = p9.decide_auto_merge(p9.load_policy(_GATED).auto_merge, pr=760, repo="broomva/test",
+                                 listing=_listing(p9, view))
+        return d, {g["gate"] for g in d["gates"] if not g["ok"]}
+
+    def test_a_reviewed_green_primer_pr_merges(self, unpinned, monkeypatch):
+        d, failed = self._decide(unpinned, monkeypatch)
+        assert (d["action"], failed) == ("auto", set()), d["reason"]
+        assert "borrowed" in d["source"]
+
+    def test_the_same_pr_is_held_where_the_policy_is_the_repos_own(self, unpinned, monkeypatch):
+        d, failed = self._decide(unpinned, monkeypatch, base_policy=_GATED.read_text())
+        assert d["action"] == "notify"
+        assert failed == {"required_checks", "governance_strata", "governance_checks"}
+
+    @pytest.mark.parametrize("tier", [
+        _Run("name: l3-stability"), _Run(stderr="HTTP 502", returncode=1),
+        _Run(stderr="gh: No commit found for the ref x: Not Found (HTTP 404)", returncode=1),
+        subprocess.TimeoutExpired("gh", 30)])
+    def test_a_repo_whose_base_runs_the_check_keeps_the_whole_tier(self, unpinned, monkeypatch, tier):
+        _, failed = self._decide(unpinned, monkeypatch, tier=tier)
+        assert failed == {"governance_strata", "governance_checks"}
+        d, _ = self._decide(unpinned, monkeypatch, tier=tier, comments=[_comment(_marker(strata="A,B,C"))],
+                            ran=[{"name": "stability-check", "bucket": "pass"}])
+        assert d["action"] == "auto", d["reason"]
+
+    @pytest.mark.parametrize("path", ["AGENTS.md", "claude.md", "METALAYER.md", ".control/rcs-parameters.toml"])
+    def test_a_one_file_governance_path_still_needs_a_p20_pass(self, unpinned, monkeypatch, path):
+        _, failed = self._decide(unpinned, monkeypatch, files=[{"path": path}], changedFiles=1, comments=[],
+                                 required=[{"name": "Test", "bucket": "pass"}])
+        assert failed == {"p20"}
+
+    @pytest.mark.parametrize("bucket", ["fail", "pending", "cancel", None, "new-bucket"])
+    def test_any_check_that_is_not_green_holds_it(self, unpinned, monkeypatch, bucket):
+        _, failed = self._decide(unpinned, monkeypatch, ran=[
+            {"name": "Test", "bucket": "pass"}, {"name": "Lint", "bucket": bucket}])
+        assert failed == {"required_checks"}
+
+    def test_a_skipped_check_and_a_review_bot_are_neutral(self, unpinned, monkeypatch):
+        d, _ = self._decide(unpinned, monkeypatch, ran=[
+            {"name": "Test", "bucket": "pass"}, {"name": "Build", "bucket": "skipping"},
+            {"name": "CodeRabbit", "bucket": "fail"}])
+        assert d["action"] == "auto", d["reason"]
+
+    @pytest.mark.parametrize("ran", [
+        [], NO_CHECKS, [{"name": "Build", "bucket": "skipping"}], [{"name": "CodeRabbit", "bucket": "pass"}],
+        [{"name": "Merge Gate", "bucket": "pass"}], _Run(stderr="HTTP 502", returncode=1)])
+    def test_nothing_that_ran_is_not_green(self, unpinned, monkeypatch, ran):
+        _, failed = self._decide(unpinned, monkeypatch, ran=ran)
+        assert "required_checks" in failed
+
+    @pytest.mark.parametrize("comments", [[], [_comment(_marker(verdict="FAIL"))], [_comment(_marker(score=6))]])
+    def test_a_small_code_change_needs_a_p20_pass_too(self, unpinned, monkeypatch, comments):
+        _, failed = self._decide(unpinned, monkeypatch, files=[{"path": "src/a.py"}], changedFiles=1,
+                                 comments=comments)
+        assert "required_checks" in failed
+
+    @pytest.mark.parametrize("reply", [
+        _Run(stderr="HTTP 502", returncode=1), _Run(returncode=1), NO_CHECKS, _Run("{}"), _Run("not json"),
+        _Run(stderr="error: no required checks reported on the server", returncode=1)])
+    def test_only_ghs_own_sentence_reads_as_none_required(self, unpinned, monkeypatch, reply):
+        d, failed = self._decide(unpinned, monkeypatch, required=reply)
+        assert failed == {"required_checks"} and "could not be read" in d["reason"]
+
+    def test_a_required_check_that_is_red_still_holds_it(self, unpinned, monkeypatch):
+        _, failed = self._decide(unpinned, monkeypatch, required=[{"name": "Test", "bucket": "fail"}])
+        assert failed == {"required_checks"}
+
+    def test_a_required_check_that_has_not_reported_is_held_by_the_merge_state(self, unpinned, monkeypatch):
+        _, failed = self._decide(unpinned, monkeypatch, mergeStateStatus="BLOCKED")
+        assert failed == {"mergeable"}
+
+    def test_no_yaml_marks_a_policy_borrowed(self, p9, tmp_path):
+        with pytest.raises(p9.PolicyError):
+            _policy(p9, tmp_path, "  gates:\n    borrowed: true\n")
+
+    def test_a_policy_without_gates_is_borrowed_unchanged(self, p9):
+        legacy = p9.load_policy(_FIXTURES / "policy-with-auto-merge.yaml").auto_merge
+        assert p9.borrowed_policy(legacy, runs_tier=False) == legacy

@@ -892,6 +892,9 @@ class MergeGates:
     aggregate_checks: tuple[str, ...] = _DEFAULT_AGGREGATE_CHECKS
     p20: P20Requirement = field(default_factory=P20Requirement)
     governance: GovernanceTier = field(default_factory=GovernanceTier)
+    # True only through `borrowed_policy`: these gates come from another repo's
+    # policy. No YAML key sets it.
+    borrowed: bool = False
 
 
 @dataclass(frozen=True)
@@ -1664,7 +1667,7 @@ class PRGateFacts:
     deletions: int = 0
     changed_files: int = 0
     files: list = field(default_factory=list)          # repo-relative paths
-    required_checks: list | None = None                # [{name, bucket}]
+    required_checks: list | None = None                # [{name, bucket}]; [] = GitHub says none is required
     all_checks: list | None = None                     # [{name, bucket}]
     behind_by: int | None = None
     base_delta_files: list | None = None               # files the base changed since this branch forked
@@ -1799,6 +1802,29 @@ def _p20_recorded_binds(g: MergeGates, f: PRGateFacts, m: P20Marker | None) -> s
             f"mentions P20-VERDICT can be edited")
 
 
+def _unprotected_checks(g: MergeGates, f: PRGateFacts) -> tuple[bool, str]:
+    """`required_checks` for a repo that has no policy and requires no check (BRO-4391).
+
+    Nothing server-side names the checks that matter, so all of them do: every check that is not a
+    review bot's must have passed (a skipped one is neutral), at least one must have run that is not
+    an aggregate, and a P20 pass must cover the head at any size. A repo with no CI does not pass."""
+    if f.all_checks is None:
+        return False, "no check is required here, and the checks that ran could not be read"
+    real = [c for c in f.all_checks if not _is_bot(c.get("name") or "", g.review_bots)]
+    red = [f"{c.get('name')}={c.get('bucket')}" for c in real
+           if c.get("bucket") not in ("pass", "skipping")]
+    if red:
+        return False, "no check is required here, so every check must pass; not green: " + ", ".join(red)
+    ran = [c.get("name") or "?" for c in real
+           if c.get("bucket") == "pass" and (c.get("name") or "") not in g.aggregate_checks]
+    if not ran:
+        return False, "no check is required here and none ran, so nothing vouches for this PR"
+    ok, why = _p20_verdict(g, f, latest_p20_marker(f.comments, g.review_bots))
+    if not ok:
+        return False, f"no check is required here, so a P20 pass is needed at any size: {why}"
+    return True, "no check is required here; every check that ran is green: " + ", ".join(ran)
+
+
 def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
     """Pure: judge one PR's facts against the gates. Merge iff every result is
     ok. Every gate is evaluated (no short-circuit) so a block names ALL causes."""
@@ -1820,6 +1846,8 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
 
     if f.required_checks is None:
         gate("required_checks", False, "required checks could not be read")
+    elif g.borrowed and not f.required_checks:
+        gate("required_checks", *_unprotected_checks(g, f))
     else:
         real = [c for c in f.required_checks
                 if not _is_bot(c.get("name") or "", g.review_bots)]
@@ -1943,6 +1971,27 @@ def _compare_files(repo: str, basehead: str) -> tuple[str | None, list | None]:
     return data.get("status"), paths
 
 
+def _required_checks(pr: int, repo: str) -> list | None:
+    """The PR's required checks; [] when gh says none is reported; None when unreadable.
+
+    gh has no JSON for "none": it exits 1 with a sentence on stderr. A required check that has not
+    reported yet reads the same way, but GitHub then holds the PR BLOCKED, which the `mergeable` gate
+    refuses."""
+    try:
+        out = subprocess.run(["gh", "pr", "checks", str(pr), "--repo", repo, "--required",
+                              "--json", "name,bucket"],
+                             capture_output=True, text=True, timeout=60, check=False)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    if not out.stdout.strip():
+        return [] if out.stderr.startswith("no required checks reported on ") else None
+    try:
+        data = json.loads(out.stdout)
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, list) else None
+
+
 def gather_pr_gate_facts(pr: int, repo: str, g: MergeGates,
                          listing: "PRListing | None" = None,
                          base_sha: str | None = None) -> PRGateFacts:
@@ -1978,9 +2027,7 @@ def gather_pr_gate_facts(pr: int, repo: str, g: MergeGates,
         f.files = list(listing.paths)
         f.unmeasured = list(listing.unmeasured)
 
-    req = _gh_json(["gh", "pr", "checks", str(pr), "--repo", repo, "--required",
-                    "--json", "name,bucket"], any_rc=True)
-    f.required_checks = req if isinstance(req, list) else None
+    f.required_checks = _required_checks(pr, repo)
 
     if f.base and f.head_sha:
         # With a pinned base (the commit the policy was read at), compare
@@ -2009,6 +2056,41 @@ def gather_pr_gate_facts(pr: int, repo: str, g: MergeGates,
     return f
 
 
+def _gh_file(repo: str, path: str, ref: str) -> "subprocess.CompletedProcess[str]":
+    import urllib.parse
+    return subprocess.run(
+        ["gh", "api", "-H", "Accept: application/vnd.github.raw",
+         f"repos/{repo}/contents/{path}?ref={urllib.parse.quote(ref, safe='')}"],
+        capture_output=True, text=True, timeout=30, check=False)
+
+
+def _absent(out: "subprocess.CompletedProcess[str]") -> bool:
+    """The file is not there. "No commit found for the ref" is also a 404, but it means the ref is
+    unreadable."""
+    return (out.returncode != 0 and "Not Found" in out.stderr
+            and "No commit found" not in out.stderr)
+
+
+# The workflow bstack installs to run `stability-check`, under this name in every repo that has it.
+_TIER_WORKFLOW = ".github/workflows/l3-stability.yml"
+
+
+def borrowed_policy(am: AutoMergePolicy, *, runs_tier: bool) -> AutoMergePolicy:
+    """`am` as it applies to a repo it does not belong to (BRO-4391).
+
+    The governance tier asks for `stability-check`. A repo whose base carries the workflow that runs it
+    (`runs_tier`) keeps the tier whole. In any other repo the tier could never pass, so its paths need a
+    P20 pass at any size instead. Every other gate and every blocking rule stays."""
+    if am.gates is None:
+        return am
+    g = dataclasses.replace(am.gates, borrowed=True)
+    if not runs_tier:
+        g = dataclasses.replace(
+            g, p20=dataclasses.replace(g.p20, public_api_paths=g.p20.public_api_paths + g.governance.paths),
+            governance=dataclasses.replace(g.governance, paths=()))
+    return dataclasses.replace(am, gates=g)
+
+
 def authoritative_auto_merge_policy(
     local: AutoMergePolicy, repo: str, base: str, touched: Iterable[str],
 ) -> tuple[AutoMergePolicy | None, str]:
@@ -2024,13 +2106,8 @@ def authoritative_auto_merge_policy(
         return local, "BROOMVA_P9_POLICY pin"
     if not repo or "/" not in repo or not base:
         return None, "no repo/base to read the governing policy from"
-    import urllib.parse
     try:
-        out = subprocess.run(
-            ["gh", "api", "-H", "Accept: application/vnd.github.raw",
-             f"repos/{repo}/contents/.control/policy.yaml"
-             f"?ref={urllib.parse.quote(base, safe='')}"],
-            capture_output=True, text=True, timeout=30, check=False)
+        out = _gh_file(repo, ".control/policy.yaml", base)
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
         return None, f"base policy unreadable: {e}"
     if out.returncode == 0:
@@ -2038,13 +2115,18 @@ def authoritative_auto_merge_policy(
             return load_policy_text(out.stdout).auto_merge, f"{repo}@{base}"
         except PolicyError as e:
             return None, f"base policy on {repo}@{base} is malformed: {e}"
-    # "No commit found for the ref" is also a 404, but it means the base is
-    # unreadable, not that the repo has no policy.
-    if "Not Found" in out.stderr and "No commit found" not in out.stderr:
+    if _absent(out):
         if any(p.lower().endswith(".control/policy.yaml") for p in touched):
             return None, ("the PR adds a policy file its base does not have; "
                           "a policy cannot authorize its own introduction")
-        return local, "local policy (the PR's repo has none on its base)"
+        try:
+            tier = _gh_file(repo, _TIER_WORKFLOW, base)
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            tier = None
+        # Only a plain "not there" drops the tier; an unreadable answer keeps it.
+        runs_tier = tier is None or not _absent(tier)
+        return (borrowed_policy(local, runs_tier=runs_tier),
+                "local policy, borrowed (the PR's repo has none on its base)")
     return None, f"base policy unreadable: {out.stderr.strip()[:160]}"
 
 
