@@ -895,6 +895,8 @@ class MergeGates:
     # True only through `borrowed_policy`: these gates come from another repo's
     # policy. No YAML key sets it.
     borrowed: bool = False
+    # True only for a borrowed policy whose repo's base has no `stability-check` workflow.
+    tier_absent: bool = False
 
 
 @dataclass(frozen=True)
@@ -1912,7 +1914,9 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
                    "no P20 pass covers the PR: nothing independent vouches for it"))
 
     gov = governance_paths_touched(g, f)
-    if gov:
+    tier_ran = f.all_checks is None or any(
+        c.get("name") in g.governance.required_checks for c in f.all_checks)
+    if gov and (tier_ran or not g.tier_absent):
         need = g.governance.required_strata
         have = marker.strata if (marker and ((marker.version == "2" and marker.verdict == "APPROVE" and marker.score >= 10) or (marker.version != "2" and marker.verdict == "PASS" and marker.score >= g.p20.pass_score))) else ()
         missing = [s for s in need if s not in have]
@@ -2078,17 +2082,14 @@ _TIER_WORKFLOW = ".github/workflows/l3-stability.yml"
 def borrowed_policy(am: AutoMergePolicy, *, runs_tier: bool) -> AutoMergePolicy:
     """`am` as it applies to a repo it does not belong to (BRO-4391).
 
-    The governance tier asks for `stability-check`. A repo whose base carries the workflow that runs it
-    (`runs_tier`) keeps the tier whole. In any other repo the tier could never pass, so its paths need a
-    P20 pass at any size instead. Every other gate and every blocking rule stays."""
+    The governance tier asks for `stability-check`. Where the base does not carry the workflow that
+    runs it (`runs_tier` False), the tier's two gates could never pass, so `evaluate_merge_gates` skips
+    them unless the check ran on the PR anyway. Its paths stay governance-class: they need a P20 pass at
+    any size and a current branch. Every other gate and every blocking rule stays."""
     if am.gates is None:
         return am
-    g = dataclasses.replace(am.gates, borrowed=True)
-    if not runs_tier:
-        g = dataclasses.replace(
-            g, p20=dataclasses.replace(g.p20, public_api_paths=g.p20.public_api_paths + g.governance.paths),
-            governance=dataclasses.replace(g.governance, paths=()))
-    return dataclasses.replace(am, gates=g)
+    return dataclasses.replace(am, gates=dataclasses.replace(
+        am.gates, borrowed=True, tier_absent=not runs_tier))
 
 
 def authoritative_auto_merge_policy(

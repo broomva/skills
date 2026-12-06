@@ -1476,6 +1476,23 @@ class TestBorrowedPolicy:
                             ran=[{"name": "stability-check", "bucket": "pass"}])
         assert d["action"] == "auto", d["reason"]
 
+    @pytest.mark.parametrize("bucket", ["fail", "pending", "pass"])
+    def test_a_stability_check_that_ran_keeps_the_tier_whatever_its_workflow_is_called(
+            self, unpinned, monkeypatch, bucket):
+        d, failed = self._decide(unpinned, monkeypatch, required=[{"name": "Test", "bucket": "pass"}], ran=[
+            {"name": "Test", "bucket": "pass"}, {"name": "stability-check", "bucket": bucket}])
+        assert "governance_strata" in failed and d["action"] == "notify"
+        assert ("governance_checks" in failed) == (bucket != "pass")
+
+    @pytest.mark.parametrize("files,base_files", [
+        (["AGENTS.md", "CLAUDE.md"], ["docs/x.md"]),   # a governance PR must be current
+        (["src/a.py", "src/b.py"], ["AGENTS.md"])])    # the base moved a governance path
+    def test_the_up_to_date_gate_stays_strict_about_governance_paths(self, unpinned, gates, files, base_files):
+        g = unpinned.borrowed_policy(unpinned.load_policy(_GATED).auto_merge, runs_tier=False).gates
+        f = _good(unpinned, files=files, changed_files=2, behind_by=3, base_delta_files=base_files,
+                  comments=[_comment(_marker())])
+        assert _failed(unpinned, g, f) == {"up_to_date"}
+
     @pytest.mark.parametrize("path", ["AGENTS.md", "claude.md", "METALAYER.md", ".control/rcs-parameters.toml"])
     def test_a_one_file_governance_path_still_needs_a_p20_pass(self, unpinned, monkeypatch, path):
         _, failed = self._decide(unpinned, monkeypatch, files=[{"path": path}], changedFiles=1, comments=[],
