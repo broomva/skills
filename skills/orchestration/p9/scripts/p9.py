@@ -878,6 +878,10 @@ class P20Requirement:
     public_api_paths: tuple[str, ...] = _ALWAYS_REVIEW_PATHS  # any match needs P20
 
 
+# The check the governance tier turns on. The parser refuses a policy whose tier drops it.
+_TIER_CHECK = "stability-check"
+
+
 @dataclass(frozen=True)
 class GovernanceTier:
     """The stricter gate for L3 paths, in place of a human click."""
@@ -1717,6 +1721,13 @@ def up_to_date(g: MergeGates, f: PRGateFacts) -> tuple[bool, str]:
     return True, where + "; the base's new commits touch none of this PR's files"
 
 
+def tier_check_absent(g: MergeGates, f: PRGateFacts) -> bool:
+    """`stability-check` cannot run here: a borrowed policy, no workflow on the base names it, and no
+    run of that name is on the PR. Unreadable checks are not an absence."""
+    return (g.tier_absent and f.all_checks is not None
+            and not any((c.get("name") or "").split(" / ")[-1] == _TIER_CHECK for c in f.all_checks))
+
+
 def governance_paths_touched(g: MergeGates, f: PRGateFacts) -> list[str]:
     return [p for p in f.files if _path_matches(p, g.governance.paths)]
 
@@ -1808,8 +1819,6 @@ def _unprotected_checks(g: MergeGates, f: PRGateFacts) -> tuple[bool, str]:
     Nothing server-side names the checks that matter, so all of them do: every check that is not a
     review bot's must have passed (a skipped one is neutral), at least one must have run that is not
     an aggregate, and a P20 pass must cover the head at any size. A repo with no CI does not pass."""
-    if f.all_checks is None:
-        return False, "no check is required here, and the checks that ran could not be read"
     real = [c for c in f.all_checks if not _is_bot(c.get("name") or "", g.review_bots)]
     red = [f"{c.get('name')}={c.get('bucket')}" for c in real
            if c.get("bucket") not in ("pass", "skipping")]
@@ -1846,7 +1855,7 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
 
     if f.required_checks is None:
         gate("required_checks", False, "required checks could not be read")
-    elif g.tier_absent and not f.required_checks:
+    elif tier_check_absent(g, f) and not f.required_checks:
         gate("required_checks", *_unprotected_checks(g, f))
     else:
         real = [c for c in f.required_checks
@@ -1912,8 +1921,7 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
                    "no P20 pass covers the PR: nothing independent vouches for it"))
 
     gov = governance_paths_touched(g, f)
-    tier_ran = f.all_checks is None or any(c.get("name") == _TIER_CHECK for c in f.all_checks)
-    if gov and (tier_ran or not g.tier_absent):
+    if gov:
         need = g.governance.required_strata
         have = marker.strata if (marker and ((marker.version == "2" and marker.verdict == "APPROVE" and marker.score >= 10) or (marker.version != "2" and marker.verdict == "PASS" and marker.score >= g.p20.pass_score))) else ()
         missing = [s for s in need if s not in have]
@@ -1926,13 +1934,15 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
             # Every run carrying the name must pass: with a duplicate name, a
             # later green run must not mask a red one.
             bad = []
-            for n in g.governance.required_checks:
+            names = [n for n in g.governance.required_checks
+                     if n != _TIER_CHECK or not tier_check_absent(g, f)]
+            for n in names:
                 runs = [c.get("bucket") for c in f.all_checks if c.get("name") == n]
                 if not runs or any(b != "pass" for b in runs):
                     bad.append(f"{n}={','.join(runs) or 'absent'}")
             gate("governance_checks", not bad,
                  ("not passing: " + ", ".join(bad)) if bad
-                 else "passing: " + ", ".join(g.governance.required_checks))
+                 else "passing: " + (", ".join(names) or f"none asked, {_TIER_CHECK} does not run here"))
     return out
 
 
@@ -2057,10 +2067,6 @@ def gather_pr_gate_facts(pr: int, repo: str, g: MergeGates,
     return f
 
 
-# The check the governance tier turns on. The parser refuses a policy whose tier drops it.
-_TIER_CHECK = "stability-check"
-
-
 def _base_runs_tier(repo: str, sha: str) -> bool:
     """Whether a workflow on the base names `stability-check`. Only a complete read that finds none is
     a no: an unreadable, truncated or malformed answer keeps the tier."""
@@ -2089,11 +2095,9 @@ def _base_runs_tier(repo: str, sha: str) -> bool:
 def borrowed_policy(am: AutoMergePolicy, *, runs_tier: bool) -> AutoMergePolicy:
     """`am` as it applies to a repo it does not belong to (BRO-4391).
 
-    The governance tier asks for `stability-check`. Where no workflow on the base names it
-    (`runs_tier` False), the tier's two gates could never pass, so `evaluate_merge_gates` skips
-    them unless the check ran on the PR anyway. Its paths stay governance-class: they need a P20 pass at
-    any size and a current branch. There, too, `_unprotected_checks` judges a PR with no required check.
-    Every other gate and every blocking rule stays, and a repo that runs the check keeps them all."""
+    The governance tier asks for `stability-check`. Where that check cannot run (`tier_check_absent`)
+    the tier asks everything but that check, strata A, B and C included, and `_unprotected_checks`
+    judges a PR with no required check. Every other gate and every blocking rule stays."""
     if am.gates is None or runs_tier:
         return am
     return dataclasses.replace(am, gates=dataclasses.replace(am.gates, tier_absent=True))

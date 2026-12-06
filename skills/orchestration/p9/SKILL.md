@@ -558,9 +558,9 @@ checkout let a PR be judged by its own policy edit. The fallbacks:
 
 - **No policy file on base:** the local one applies, borrowed, unless the PR is
   the one introducing it. A borrowed policy's governance tier applies whole where
-  a workflow on the base names `stability-check`, or where that check ran on the PR. Elsewhere `governance_strata` and `governance_checks` could never pass
-  and are skipped; the paths stay governance-class, so they still need a P20 pass
-  at any size and a current branch (BRO-4391). A repo with no policy and no CI does
+  a workflow on the base names `stability-check`, or where that check ran on the PR.
+  Elsewhere the check cannot run, so the tier asks everything but that one check:
+  strata A, B and C, any other check it lists, and a current branch (BRO-4391). A repo with no policy and no CI does
   not auto-merge.
 - **Base ref missing** (`No commit found for the ref`) or **an unreadable
   policy:** blocks.

@@ -1447,7 +1447,7 @@ class TestBorrowedPolicy:
                 tier=_workflows("jobs: {test: {}}"), policy=_GATED, **view):
         """A two-file primer PR, judged as `gate-check` judges it, with gh's own replies."""
         view = _view(**{"files": [{"path": "AGENTS.md"}, {"path": "CLAUDE.md"}],
-                        "comments": [_comment(_marker(strata="A"))], **view})
+                        "comments": [_comment(_marker(strata="A,B,C"))], **view})
         inner = _fake_gh(view, calls=[], base_policy=base_policy)
 
         def run(cmd, *a, **k):
@@ -1474,7 +1474,7 @@ class TestBorrowedPolicy:
     def test_the_same_pr_is_held_where_the_policy_is_the_repos_own(self, unpinned, monkeypatch):
         d, failed = self._decide(unpinned, monkeypatch, base_policy=_GATED.read_text())
         assert d["action"] == "notify"
-        assert failed == {"required_checks", "governance_strata", "governance_checks"}
+        assert failed == {"required_checks", "governance_checks"}
 
     @pytest.mark.parametrize("tier", [
         _workflows("jobs: {test: {}}", "name: ci\njobs:\n  x:\n    name: stability-check\n"),
@@ -1482,33 +1482,41 @@ class TestBorrowedPolicy:
         _Run("{}"), _base(None, oid=None), _base(None, oid=OLD), _base({}), _base({"entries": {}}), _base({"entries": None}), subprocess.TimeoutExpired("gh", 30)])
     def test_a_repo_whose_base_runs_the_check_is_judged_as_by_its_own_policy(self, unpinned, monkeypatch, tier):
         _, failed = self._decide(unpinned, monkeypatch, tier=tier)
-        assert failed == {"required_checks", "governance_strata", "governance_checks"}
-        tiered = dict(tier=tier, comments=[_comment(_marker(strata="A,B,C"))],
-                      ran=[{"name": "stability-check", "bucket": "pass"}])
-        _, failed = self._decide(unpinned, monkeypatch, **tiered)
+        assert failed == {"required_checks", "governance_checks"}
+        ran = [{"name": "stability-check", "bucket": "pass"}]
+        _, failed = self._decide(unpinned, monkeypatch, tier=tier, ran=ran)
         assert failed == {"required_checks"}
-        d, _ = self._decide(unpinned, monkeypatch, required=[{"name": "Test", "bucket": "pass"}], **tiered)
+        d, _ = self._decide(unpinned, monkeypatch, tier=tier, ran=ran, required=[{"name": "Test", "bucket": "pass"}])
         assert d["action"] == "auto", d["reason"]
+
+    @pytest.mark.parametrize("strata", ["A", "C", "A,B", "B,C"])
+    def test_the_strata_are_asked_everywhere(self, unpinned, monkeypatch, strata):
+        _, failed = self._decide(unpinned, monkeypatch, comments=[_comment(_marker(strata=strata))])
+        assert failed == {"governance_strata"}
 
     def test_a_repo_with_no_workflows_does_not_run_the_check(self, unpinned, monkeypatch):
         d, _ = self._decide(unpinned, monkeypatch, tier=_base(None))
         assert d["action"] == "auto", d["reason"]
 
-    def test_another_check_the_policy_lists_does_not_stand_for_the_stability_check(
-            self, unpinned, monkeypatch, tmp_path):
+    @pytest.mark.parametrize("ran,want", [
+        ([{"name": "Test", "bucket": "pass"}], set()),
+        ([{"name": "Test", "bucket": "fail"}], {"governance_checks"}),
+        ([{"name": "Other", "bucket": "pass"}], {"governance_checks"})])
+    def test_another_check_the_tier_lists_is_still_asked(self, unpinned, monkeypatch, tmp_path, ran, want):
         policy = tmp_path / "two.yaml"
         policy.write_text(_HEADER + "auto_merge:\n  enabled: true\n  gates:\n    governance:\n"
                           "      required_checks: [stability-check, Test]\n")
-        d, _ = self._decide(unpinned, monkeypatch, policy=policy)
-        assert d["action"] == "auto", d["reason"]
+        _, failed = self._decide(unpinned, monkeypatch, policy=policy, ran=ran,
+                                 required=[{"name": "Gate", "bucket": "pass"}])
+        assert failed - {"independent_check"} == want
 
+    @pytest.mark.parametrize("name", ["stability-check", "governance / stability-check"])
     @pytest.mark.parametrize("bucket", ["fail", "pending", "pass"])
-    def test_a_stability_check_that_ran_keeps_the_tier_whatever_its_workflow_is_called(
-            self, unpinned, monkeypatch, bucket):
-        d, failed = self._decide(unpinned, monkeypatch, required=[{"name": "Test", "bucket": "pass"}], ran=[
-            {"name": "Test", "bucket": "pass"}, {"name": "stability-check", "bucket": bucket}])
-        assert "governance_strata" in failed and d["action"] == "notify"
-        assert ("governance_checks" in failed) == (bucket != "pass")
+    def test_a_stability_check_that_ran_keeps_every_gate(self, unpinned, monkeypatch, name, bucket):
+        _, failed = self._decide(unpinned, monkeypatch, ran=[
+            {"name": "Test", "bucket": "pass"}, {"name": name, "bucket": bucket}])
+        assert "required_checks" in failed
+        assert ("governance_checks" in failed) == (bucket != "pass" or name != "stability-check")
 
     @pytest.mark.parametrize("files,base_files", [
         (["AGENTS.md", "CLAUDE.md"], ["docs/x.md"]),   # a governance PR must be current
@@ -1516,14 +1524,14 @@ class TestBorrowedPolicy:
     def test_the_up_to_date_gate_stays_strict_about_governance_paths(self, unpinned, gates, files, base_files):
         g = unpinned.borrowed_policy(unpinned.load_policy(_GATED).auto_merge, runs_tier=False).gates
         f = _good(unpinned, files=files, changed_files=2, behind_by=3, base_delta_files=base_files,
-                  comments=[_comment(_marker())])
+                  comments=[_comment(_marker(strata="A,B,C"))])
         assert _failed(unpinned, g, f) == {"up_to_date"}
 
     @pytest.mark.parametrize("path", ["AGENTS.md", "claude.md", "METALAYER.md", ".control/rcs-parameters.toml"])
     def test_a_one_file_governance_path_still_needs_a_p20_pass(self, unpinned, monkeypatch, path):
         _, failed = self._decide(unpinned, monkeypatch, files=[{"path": path}], changedFiles=1, comments=[],
                                  required=[{"name": "Test", "bucket": "pass"}])
-        assert failed == {"p20"}
+        assert failed == {"p20", "governance_strata"}
 
     @pytest.mark.parametrize("bucket", ["fail", "pending", "cancel", None, "new-bucket"])
     def test_any_check_that_is_not_green_holds_it(self, unpinned, monkeypatch, bucket):
