@@ -479,7 +479,7 @@ moved base blocks, and so does a PR retargeted to another base in between.
 | `classifiable` | head/base read; file list not truncated | FAIL |
 | `open` | `OPEN` and not draft | FAIL |
 | `mergeable` | `MERGEABLE`, `mergeStateStatus ∈ {CLEAN, UNSTABLE, HAS_HOOKS}` | FAIL |
-| `required_checks` | every required check `pass` (every run with that name), and at least one that is not a review bot. Under a borrowed policy, in a repo that requires no check: every check that is not a review bot's passed or was skipped, at least one that is not an aggregate ran and passed, and a P20 pass covers the PR at any size | FAIL |
+| `required_checks` | every required check `pass` (every run with that name), and at least one that is not a review bot. Under a borrowed policy, in a repo that runs no `stability-check` and requires no check: every check that is not a review bot's passed or was skipped, at least one that is not an aggregate ran and passed, and a P20 pass covers the PR at any size | FAIL |
 | `up_to_date` | 0 commits behind base, at a recorded base tip | FAIL |
 | `no_changes_requested` | no reviewer's latest *opinionated* review is `CHANGES_REQUESTED`. A later COMMENTED review does not withdraw it; a later APPROVED or DISMISSED one does. (gh preloads every page of reviews and comments.) | FAIL |
 | `threads_resolved` | 0 unresolved review threads (more than 100 threads block) | FAIL |

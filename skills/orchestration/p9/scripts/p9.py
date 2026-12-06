@@ -893,9 +893,7 @@ class MergeGates:
     p20: P20Requirement = field(default_factory=P20Requirement)
     governance: GovernanceTier = field(default_factory=GovernanceTier)
     # True only through `borrowed_policy`: these gates come from another repo's
-    # policy. No YAML key sets it.
-    borrowed: bool = False
-    # True only for a borrowed policy whose repo's base has no `stability-check` workflow.
+    # policy, and the PR's base runs no `stability-check`. No YAML key sets it.
     tier_absent: bool = False
 
 
@@ -1805,7 +1803,7 @@ def _p20_recorded_binds(g: MergeGates, f: PRGateFacts, m: P20Marker | None) -> s
 
 
 def _unprotected_checks(g: MergeGates, f: PRGateFacts) -> tuple[bool, str]:
-    """`required_checks` for a repo that has no policy and requires no check (BRO-4391).
+    """`required_checks` for a repo with no policy, no `stability-check` and no required check (BRO-4391).
 
     Nothing server-side names the checks that matter, so all of them do: every check that is not a
     review bot's must have passed (a skipped one is neutral), at least one must have run that is not
@@ -1848,7 +1846,7 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
 
     if f.required_checks is None:
         gate("required_checks", False, "required checks could not be read")
-    elif g.borrowed and not f.required_checks:
+    elif g.tier_absent and not f.required_checks:
         gate("required_checks", *_unprotected_checks(g, f))
     else:
         real = [c for c in f.required_checks
@@ -2079,7 +2077,10 @@ def _base_runs_tier(repo: str, sha: str) -> bool:
             return True
         if found["tree"] is None:
             return False
-        blobs = [e["object"] for e in found["tree"]["entries"] if e["type"] == "blob"]
+        entries = found["tree"]["entries"]
+        if not isinstance(entries, list):
+            return True
+        blobs = [e["object"] for e in entries if e["type"] == "blob"]
         return any(b["isTruncated"] or _TIER_CHECK in b["text"] for b in blobs)
     except (KeyError, TypeError):
         return True
@@ -2091,11 +2092,11 @@ def borrowed_policy(am: AutoMergePolicy, *, runs_tier: bool) -> AutoMergePolicy:
     The governance tier asks for `stability-check`. Where no workflow on the base names it
     (`runs_tier` False), the tier's two gates could never pass, so `evaluate_merge_gates` skips
     them unless the check ran on the PR anyway. Its paths stay governance-class: they need a P20 pass at
-    any size and a current branch. Every other gate and every blocking rule stays."""
-    if am.gates is None:
+    any size and a current branch. There, too, `_unprotected_checks` judges a PR with no required check.
+    Every other gate and every blocking rule stays, and a repo that runs the check keeps them all."""
+    if am.gates is None or runs_tier:
         return am
-    return dataclasses.replace(am, gates=dataclasses.replace(
-        am.gates, borrowed=True, tier_absent=not runs_tier))
+    return dataclasses.replace(am, gates=dataclasses.replace(am.gates, tier_absent=True))
 
 
 def authoritative_auto_merge_policy(

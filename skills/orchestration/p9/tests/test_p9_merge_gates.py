@@ -1479,12 +1479,15 @@ class TestBorrowedPolicy:
     @pytest.mark.parametrize("tier", [
         _workflows("jobs: {test: {}}", "name: ci\njobs:\n  x:\n    name: stability-check\n"),
         _workflows("jobs: {}", truncated=True), _workflows(None), _Run(stderr="HTTP 502", returncode=1),
-        _Run("{}"), _base(None, oid=None), _base(None, oid=OLD), _base({}), subprocess.TimeoutExpired("gh", 30)])
-    def test_a_repo_whose_base_runs_the_check_keeps_the_whole_tier(self, unpinned, monkeypatch, tier):
+        _Run("{}"), _base(None, oid=None), _base(None, oid=OLD), _base({}), _base({"entries": {}}), _base({"entries": None}), subprocess.TimeoutExpired("gh", 30)])
+    def test_a_repo_whose_base_runs_the_check_is_judged_as_by_its_own_policy(self, unpinned, monkeypatch, tier):
         _, failed = self._decide(unpinned, monkeypatch, tier=tier)
-        assert failed == {"governance_strata", "governance_checks"}
-        d, _ = self._decide(unpinned, monkeypatch, tier=tier, comments=[_comment(_marker(strata="A,B,C"))],
-                            ran=[{"name": "stability-check", "bucket": "pass"}])
+        assert failed == {"required_checks", "governance_strata", "governance_checks"}
+        tiered = dict(tier=tier, comments=[_comment(_marker(strata="A,B,C"))],
+                      ran=[{"name": "stability-check", "bucket": "pass"}])
+        _, failed = self._decide(unpinned, monkeypatch, **tiered)
+        assert failed == {"required_checks"}
+        d, _ = self._decide(unpinned, monkeypatch, required=[{"name": "Test", "bucket": "pass"}], **tiered)
         assert d["action"] == "auto", d["reason"]
 
     def test_a_repo_with_no_workflows_does_not_run_the_check(self, unpinned, monkeypatch):
@@ -1564,7 +1567,7 @@ class TestBorrowedPolicy:
 
     def test_no_yaml_marks_a_policy_borrowed(self, p9, tmp_path):
         with pytest.raises(p9.PolicyError):
-            _policy(p9, tmp_path, "  gates:\n    borrowed: true\n")
+            _policy(p9, tmp_path, "  gates:\n    tier_absent: true\n")
 
     def test_a_policy_without_gates_is_borrowed_unchanged(self, p9):
         legacy = p9.load_policy(_FIXTURES / "policy-with-auto-merge.yaml").auto_merge
