@@ -1914,8 +1914,7 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
                    "no P20 pass covers the PR: nothing independent vouches for it"))
 
     gov = governance_paths_touched(g, f)
-    tier_ran = f.all_checks is None or any(
-        c.get("name") in g.governance.required_checks for c in f.all_checks)
+    tier_ran = f.all_checks is None or any(c.get("name") == _TIER_CHECK for c in f.all_checks)
     if gov and (tier_ran or not g.tier_absent):
         need = g.governance.required_strata
         have = marker.strata if (marker and ((marker.version == "2" and marker.verdict == "APPROVE" and marker.score >= 10) or (marker.version != "2" and marker.verdict == "PASS" and marker.score >= g.p20.pass_score))) else ()
@@ -2060,30 +2059,37 @@ def gather_pr_gate_facts(pr: int, repo: str, g: MergeGates,
     return f
 
 
-def _gh_file(repo: str, path: str, ref: str) -> "subprocess.CompletedProcess[str]":
-    import urllib.parse
-    return subprocess.run(
-        ["gh", "api", "-H", "Accept: application/vnd.github.raw",
-         f"repos/{repo}/contents/{path}?ref={urllib.parse.quote(ref, safe='')}"],
-        capture_output=True, text=True, timeout=30, check=False)
+# The check the governance tier turns on. The parser refuses a policy whose tier drops it.
+_TIER_CHECK = "stability-check"
 
 
-def _absent(out: "subprocess.CompletedProcess[str]") -> bool:
-    """The file is not there. "No commit found for the ref" is also a 404, but it means the ref is
-    unreadable."""
-    return (out.returncode != 0 and "Not Found" in out.stderr
-            and "No commit found" not in out.stderr)
-
-
-# The workflow bstack installs to run `stability-check`, under this name in every repo that has it.
-_TIER_WORKFLOW = ".github/workflows/l3-stability.yml"
+def _base_runs_tier(repo: str, sha: str) -> bool:
+    """Whether a workflow on the base names `stability-check`. Only a complete read that finds none is
+    a no: an unreadable, truncated or malformed answer keeps the tier."""
+    owner, _, name = repo.partition("/")
+    # A missing folder and a missing commit both read as a null tree, so the commit is read beside it.
+    q = ("query($o:String!,$n:String!,$c:String!,$t:String!){repository(owner:$o,name:$n){"
+         "commit:object(expression:$c){oid} tree:object(expression:$t){... on Tree{"
+         "entries{type object{... on Blob{text isTruncated}}}}}}}")
+    data = _gh_json(["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={owner}", "-f", f"n={name}",
+                     "-f", f"c={sha}", "-f", f"t={sha}:.github/workflows"])
+    try:
+        found = data["data"]["repository"]
+        if found["commit"]["oid"] != sha:
+            return True
+        if found["tree"] is None:
+            return False
+        blobs = [e["object"] for e in found["tree"]["entries"] if e["type"] == "blob"]
+        return any(b["isTruncated"] or _TIER_CHECK in b["text"] for b in blobs)
+    except (KeyError, TypeError):
+        return True
 
 
 def borrowed_policy(am: AutoMergePolicy, *, runs_tier: bool) -> AutoMergePolicy:
     """`am` as it applies to a repo it does not belong to (BRO-4391).
 
-    The governance tier asks for `stability-check`. Where the base does not carry the workflow that
-    runs it (`runs_tier` False), the tier's two gates could never pass, so `evaluate_merge_gates` skips
+    The governance tier asks for `stability-check`. Where no workflow on the base names it
+    (`runs_tier` False), the tier's two gates could never pass, so `evaluate_merge_gates` skips
     them unless the check ran on the PR anyway. Its paths stay governance-class: they need a P20 pass at
     any size and a current branch. Every other gate and every blocking rule stays."""
     if am.gates is None:
@@ -2107,8 +2113,13 @@ def authoritative_auto_merge_policy(
         return local, "BROOMVA_P9_POLICY pin"
     if not repo or "/" not in repo or not base:
         return None, "no repo/base to read the governing policy from"
+    import urllib.parse
     try:
-        out = _gh_file(repo, ".control/policy.yaml", base)
+        out = subprocess.run(
+            ["gh", "api", "-H", "Accept: application/vnd.github.raw",
+             f"repos/{repo}/contents/.control/policy.yaml"
+             f"?ref={urllib.parse.quote(base, safe='')}"],
+            capture_output=True, text=True, timeout=30, check=False)
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
         return None, f"base policy unreadable: {e}"
     if out.returncode == 0:
@@ -2116,17 +2127,13 @@ def authoritative_auto_merge_policy(
             return load_policy_text(out.stdout).auto_merge, f"{repo}@{base}"
         except PolicyError as e:
             return None, f"base policy on {repo}@{base} is malformed: {e}"
-    if _absent(out):
+    # "No commit found for the ref" is also a 404, but it means the base is
+    # unreadable, not that the repo has no policy.
+    if "Not Found" in out.stderr and "No commit found" not in out.stderr:
         if any(p.lower().endswith(".control/policy.yaml") for p in touched):
             return None, ("the PR adds a policy file its base does not have; "
                           "a policy cannot authorize its own introduction")
-        try:
-            tier = _gh_file(repo, _TIER_WORKFLOW, base)
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            tier = None
-        # Only a plain "not there" drops the tier; an unreadable answer keeps it.
-        runs_tier = tier is None or not _absent(tier)
-        return (borrowed_policy(local, runs_tier=runs_tier),
+        return (borrowed_policy(local, runs_tier=_base_runs_tier(repo, base)),
                 "local policy, borrowed (the PR's repo has none on its base)")
     return None, f"base policy unreadable: {out.stderr.strip()[:160]}"
 
