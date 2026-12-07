@@ -246,70 +246,63 @@ FUNCTION_WORDS = {
     "never", "sometimes", "rather", "quite", "too", "own", "way", "one",
 }
 
-IMPERATIVE_HINT = {
-    "add", "adjust", "align", "apply", "assemble", "attach", "build", "call",
-    "cancel", "change", "check", "clean", "clear", "close", "compare",
-    "complete", "configure", "connect", "continue", "create", "cut",
-    "deactivate", "define", "delete", "deploy", "disable", "disconnect",
-    "discard", "do", "document", "drain", "emit", "enable", "ensure", "enter",
-    "examine", "execute", "expose", "extend", "fetch", "fill", "find", "fix",
-    "flush", "generate", "give", "go", "handle", "hold", "identify",
-    "ignore", "implement", "increase", "index", "initialize", "insert",
-    "inspect", "install", "invoke", "isolate", "keep", "let", "lift", "list",
-    "load", "lock", "log", "look", "lower", "make", "measure", "merge",
-    "migrate", "monitor", "move", "open", "parse", "persist", "pass", "poll",
-    "prepare", "prevent", "print", "process", "publish", "pull", "push",
-    "put", "queue", "read", "rebuild", "receive", "record", "reduce",
-    "refactor", "refer", "reject", "release", "reload", "remove", "rename",
-    "render", "repair", "replace", "reply", "report", "request", "reset",
-    "resolve", "restart", "restore", "retry", "return", "revoke", "rotate",
-    "run", "save", "scan", "schedule", "seal", "select", "send", "serve",
-    "set", "show", "shut", "sign", "split", "start", "stop", "store",
-    "stream", "submit", "subtract", "supply", "sync", "tag", "test",
-    "throw", "tighten", "torque", "touch", "track", "transmit", "trigger",
-    "truncate", "tune", "turn", "unlock", "update", "upgrade", "upload",
-    "use", "validate", "verify", "wait", "write",
+IMPERATIVE_HINT = set((
+    """
+    add adjust align apply assemble attach build call cancel change check
+    clean clear close compare complete configure connect continue create
+    cut deactivate define delete deploy disable disconnect discard do
+    document drain emit enable ensure enter examine execute expose extend
+    fetch fill find fix flush generate give go handle hold identify ignore
+    implement increase index initialize insert inspect install invoke
+    isolate keep let lift list load lock log look lower make measure merge
+    migrate monitor move open parse persist pass poll prepare prevent
+    print process publish pull push put queue read rebuild receive record
+    reduce refactor refer reject release reload remove rename render
+    repair replace reply report request reset resolve restart restore
+    retry return revoke rotate run save scan schedule seal select send
+    serve set show shut sign split start stop store stream submit subtract
+    supply sync tag test throw tighten torque touch track transmit trigger
+    truncate tune turn unlock update upgrade upload use validate verify
+    wait write
+    """
     # Ops and runbook vocabulary. Their absence silently disabled the
     # command-only detectors (D2, E3) on exactly the sentences that need them.
-    "acknowledge", "ack", "alert", "allow", "annotate", "assign", "authorize",
-    "backup", "block", "bump", "compact", "cordon", "deny", "deprecate",
-    "deprovision", "detach", "diff", "disable", "downgrade", "drain", "drop",
-    "escalate", "evict", "export", "failover", "flag", "fork", "grant",
-    "import", "label", "mirror", "mount", "mute", "notify", "page", "patch",
-    "pin", "promote", "provision", "prune", "purge", "quarantine", "rebase",
-    "redeploy", "redirect", "reindex", "reprocess", "requeue", "revert",
-    "roll", "rollback", "rotate", "route", "scale", "seed", "silence",
-    "snapshot", "stash", "swap", "taint", "terminate", "throttle", "toggle",
-    "unmount", "unpin", "unset", "vacuum", "warm", "watch", "whitelist",
+    """
+    acknowledge ack alert allow annotate assign authorize backup block
+    bump compact cordon deny deprecate deprovision detach diff disable
+    downgrade drain drop escalate evict export failover flag fork grant
+    import label mirror mount mute notify page patch pin promote provision
+    prune purge quarantine rebase redeploy redirect reindex reprocess
+    requeue revert roll rollback rotate route scale seed silence snapshot
+    stash swap taint terminate throttle toggle unmount unpin unset vacuum
+    warm watch whitelist
+    """
     # With the structural fallback withdrawn this list is the whole gate, so it
     # carries weight it did not before. A vocabulary is declarative data with no
     # interaction effects — unlike the branching heuristics it replaced, adding
     # to it cannot break an unrelated sentence.
-    "access", "acquire", "activate", "aggregate", "allocate", "amend",
-    "analyze", "announce", "append", "archive", "assert", "audit",
-    "authenticate", "backfill", "benchmark", "bind", "bootstrap", "bounce",
-    "buffer", "cache", "calibrate", "capture", "chain", "chown", "clone",
-    "collapse", "commit", "compact", "compile", "compose", "compute",
-    "confirm", "consume", "convert", "copy", "correlate", "crawl", "curl",
-    "decode", "decrypt", "dedupe", "default", "defer", "delegate", "demote",
-    "deregister", "describe", "detect", "diff", "disconnect", "dispatch",
-    "downgrade", "downscale", "drain", "dump", "duplicate", "emit", "encode",
-    "encrypt", "enqueue", "enrich", "escalate", "evaluate", "expire",
-    "explain", "extract", "filter", "flatten", "format", "forward", "freeze",
-    "gather", "group", "hash", "hydrate", "ignore", "inject", "inspect",
-    "instrument", "invalidate", "join", "lint", "map", "marshal", "measure",
-    "mock", "normalize", "notify", "nuke", "observe", "override", "package",
-    "paginate", "parse", "partition", "ping", "pipe", "populate", "predict",
-    "preload", "profile", "propagate", "provision", "quiesce", "quote",
-    "raise", "rank", "reconcile", "redact", "reduce", "refresh", "register",
-    "reindex", "reissue", "reject", "render", "repave", "replay", "requeue",
-    "rerun", "resize", "resolve", "restrict", "resume", "retire", "reverse",
-    "revoke", "rewrite", "rollback", "sanitize", "serialize", "shard",
-    "simulate", "sniff", "snapshot", "splice", "squash", "stub", "subscribe",
-    "summarize", "suspend", "symlink", "tail", "throttle", "trace", "trim",
-    "truncate", "unblock", "unregister", "unsubscribe", "untaint", "upsert",
-    "validate", "warn", "wipe", "wrap", "review", "support", "progress",
-}
+    """
+    access acquire activate aggregate allocate amend analyze announce
+    append archive assert audit authenticate backfill benchmark bind
+    bootstrap bounce buffer cache calibrate capture chain chown clone
+    collapse commit compact compile compose compute confirm consume
+    convert copy correlate crawl curl decode decrypt dedupe default defer
+    delegate demote deregister describe detect diff disconnect dispatch
+    downgrade downscale drain dump duplicate emit encode encrypt enqueue
+    enrich escalate evaluate expire explain extract filter flatten format
+    forward freeze gather group hash hydrate ignore inject inspect
+    instrument invalidate join lint map marshal measure mock normalize
+    notify nuke observe override package paginate parse partition ping
+    pipe populate predict preload profile propagate provision quiesce
+    quote raise rank reconcile redact reduce refresh register reindex
+    reissue reject render repave replay requeue rerun resize resolve
+    restrict resume retire reverse revoke rewrite rollback sanitize
+    serialize shard simulate sniff snapshot splice squash stub subscribe
+    summarize suspend symlink tail throttle trace trim truncate unblock
+    unregister unsubscribe untaint upsert validate warn wipe wrap review
+    support progress
+    """
+).split())
 
 # Inflected forms of the action verbs. A noun stack ends at a verb; without
 # these, "the new caching layer makes …" reads as a five-word stack whose head
@@ -635,7 +628,7 @@ def _fence_spans(lines: list[str]) -> tuple[set[int], int | None]:
     """
     marks: list[tuple[int, str, int]] = []
     for i, line in enumerate(lines):
-        m = re.match(r"^(`{3,}|~{3,})", line.strip())
+        m = re.match(r"^(\x60{3,}|~{3,})", line.strip())
         if m:
             marks.append((i, m.group(1)[0], len(m.group(1))))
 
@@ -699,7 +692,7 @@ def strip_noncontent(text: str) -> list[str]:
             continue
 
         body = re.sub(r"^\s*(?:[-*+])\s+", "", line)
-        body = re.sub(r"`[^`]*`", " CODE ", body)
+        body = re.sub(r"\x60[^\x60]*\x60", " CODE ", body)
         body = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", body)
         out.append(body)
 
@@ -1311,8 +1304,8 @@ def check_sentence(lineno: int, sent: str, mode: str, glossary: Sequence[str]) -
         _add(f, code="E7-slash-conjunction", family="E", severity="info",
              line=lineno, excerpt=short,
              why=f'"{slash.group(0)}" does not say whether it means and, or, or both.',
-             fix='Write the conjunction you mean. If you mean both, say "A and B". If '
-                 'either satisfies it, say "A or B".',
+             fix="Write the conjunction you mean. If you mean both, say \"A and B\". If "
+                 "either satisfies it, say \"A or B\".",
              ste="8.1")
 
     return f
@@ -1385,7 +1378,7 @@ def check_document(text: str, mode: str, glossary: Sequence[str]) -> list[Findin
         # descriptions of different states, not three names for one thing.
         bare_form = word in variants
         if len(variants) >= 3 and bare_form:
-            shown = ", ".join(f'"{v}"' for v in sorted(variants)[:4])
+            shown = ", ".join('"' + v + '"' for v in sorted(variants)[:4])
             _add(findings, code="A4-synonym-drift", family="A", severity="warn",
                  line=1,
                  excerpt=f'{len(variants)} names built around "{word}"',

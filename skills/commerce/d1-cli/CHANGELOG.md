@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Changed
 
+- `SKILL.md` no longer tells an installed copy to `cd` into this repository's
+  folder layout; the commands run from the skill's own folder.
 - **`d1 login --from-cookie` reads the token from `D1_SESSION_TOKEN` or stdin.**
   A token passed as an argument lands in shell history and the process list.
   A literal `--from-cookie <token>` still works, with a warning.

@@ -10,5 +10,9 @@
     "just-bash": "^3.4.2",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "zod": "^4.4.3"
+  },
+  "overrides": {
+    "guarded-fetch": "0.1.6",
+    "undici": "7.30.2"
   }
 }

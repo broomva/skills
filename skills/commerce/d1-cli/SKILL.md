@@ -27,9 +27,9 @@ integration surface — no scraping, no admin credentials.
 
 ## Invoke
 
-```bash
-cd skills/commerce/d1-cli
+Run these from the skill's own folder (the one that holds this file):
 
+```bash
 # 1. Resolve your delivery point FIRST — everything else depends on it
 bun run src/cli.ts region --lat 4.6486 --lng=-74.0628
 
