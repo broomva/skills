@@ -1,60 +1,37 @@
-# AGENTS.md
+# broomva/skills
 
-> Replace placeholder text and keep this file compact, command-first, and operational.
+A public monorepo of Agent Skills. Each skill is `skills/<category>/<name>/SKILL.md` with its own
+scripts, references and tests. `README.md` is the map and `CONTRIBUTING.md` holds the rules for adding,
+versioning and releasing a skill.
 
-## Project Overview
+## Before a change
 
-- Project: `<project-name>`
-- Primary runtime(s): `<runtime>`
-- Main entrypoint(s): `<entrypoints>`
+- Read the skill's own `SKILL.md`, its tests, and the workflow in `.github/workflows/` that runs them.
+- The root has no build and no `make`. Run the tests of the skill you changed, as its workflow does.
+- For a skill added, moved, renamed or removed, or a changed frontmatter, run from the root:
 
-## Harness Commands
+```bash
+python3 scripts/lint_skill_md.py
+python3 scripts/lint_skill_catalog.py
+python3 scripts/lint_skill_versions.py
+python3 scripts/build_plugin_marketplace.py --check   # without --check it rewrites the manifests
+python3 skills/governance/checkable/scripts/checkable.py index --require-roster
+```
 
-Run from repository root:
+## What the files do not say
 
-| Goal | Command |
-|---|---|
-| Fast sanity check | `make smoke` |
-| Static checks | `make check` |
-| Full test suite | `make test` |
-| CI-equivalent local run | `make ci` |
+- A merge to `main` publishes: `npx skills add broomva/skills` serves the default branch. Agents on the
+  owner's machines run some of these skills, so a change to a gate or a hook script reaches live sessions.
+- There is no `SKILL.md` at the root or at a category folder. Where `CONTRIBUTING.md` describes one at
+  the root, `README.md` is the current layout.
+- A fix to a skill lands here, not in an installed copy or in a project that uses it.
+- The plugin manifests in `.claude-plugin/`, `.agents/plugins/` and `.codex-plugin/` are generated. Do
+  not edit them by hand.
 
-## Constraints And Guardrails
+## Boundaries
 
-- Prefer deterministic scripts over interactive/manual steps.
-- Keep command names stable (`smoke`, `check`, `test`, `ci`).
-- Update docs and scripts in the same change when workflow behavior changes.
-- Avoid side effects outside the repo unless explicitly required.
-
-## Architecture Boundaries
-
-- Parse and validate external data at boundaries.
-- Keep internal data models typed and normalized.
-- Keep each module focused on one responsibility.
-- Document boundary ownership in `docs/ARCHITECTURE.md`.
-
-## Observability Expectations
-
-- Include `trace_id` and `run_id` in long-running workflow logs.
-- Emit structured event names for major transitions (start, step, success, failure).
-- Keep event fields stable for querying and alerting.
-- Maintain field definitions in `docs/OBSERVABILITY.md`.
-
-## Execution Plans
-
-- For tasks expected to exceed ~30 minutes, create/update `PLANS.md` before coding.
-- Track scope, constraints, milestones, and verification steps.
-- Update status checkpoints during execution and after major decisions.
-
-## Static Analysis And Quality Gates
-
-- Run `make check` before `make test`.
-- Run `make ci` before pushing large refactors.
-- Treat lint/type failures as blocking.
-
-## Entropy Management
-
-- Remove stale scripts/docs quickly.
-- Keep templates and real workflows in sync.
-- Run periodic harness audits:
-  - `scripts/audit_harness.sh .`
+- Everything here is public, its history included. No client, employer or personal data, no private
+  paths, and no credentials, in files, fixtures, commits or pull requests. The history was rewritten in
+  December 2026 to remove such data, so never push a branch made before that: base it on the current `main`.
+- A skill stands alone. It must not need a private repository or one person's machine to work.
+- Delivery is a branch and a pull request. The `Merge Gate` check waits for the other checks.
