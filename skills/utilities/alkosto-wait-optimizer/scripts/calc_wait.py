@@ -269,7 +269,7 @@ def run_winner_timestamps(payload: dict[str, Any]) -> dict[str, Any]:
         "recommendation": {
             "optimal_wait_minutes": round2(optimal_wait),
             "probability_next_winner_within_optimal_wait": round(probability_within, 4),
-            "decision_rule": "Si no escuchas ganador antes del corte, agrega 2-3 timestamps y recalcula.",
+            "decision_rule": "Si no escuchas ganador en este tiempo, agrega 2-3 timestamps y recalcula.",
         },
     }
 

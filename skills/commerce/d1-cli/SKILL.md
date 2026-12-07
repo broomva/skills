@@ -27,9 +27,9 @@ integration surface — no scraping, no admin credentials.
 
 ## Invoke
 
-```bash
-cd skills/commerce/d1-cli
+Run these from the skill's own folder (the one that holds this file):
 
+```bash
 # 1. Resolve your delivery point FIRST — everything else depends on it
 bun run src/cli.ts region --lat 4.6486 --lng=-74.0628
 
@@ -260,6 +260,9 @@ d1 login --from-cookie < token.txt              # from stdin (or `--from-cookie 
 `--from-cookie <token>` still works for compatibility but prints a warning.
 
 ## Tests
+
+These need a clone of https://github.com/broomva/skills; a catalog install can
+leave out the tests and dev config.
 
 ```bash
 bun test        # money units, the semicolon gotcha, quantity-in-quote,
