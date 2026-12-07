@@ -61,7 +61,8 @@ and this skill is built to keep them:
    |---|---|
    | one idea, under 10 s, 2D | plain HTML + CSS / Canvas / SVG |
    | a series, a template, data-driven | Remotion (load the `remotion` skill) |
-   | thinks in web pages and GSAP timelines | HyperFrames |
+   | thinks in web pages and GSAP timelines (fast Apache-2.0 Chrome render) | HyperFrames |
+| high-density vector/data-viz, glTF 3D, or 60fps/4K GPU throughput (MIT Rust) | `fframes` |
    | anything 3D | three.js (pin the version: `three@0.160.0`) |
 
    Sizes: 1920x1080 (16:9), 1080x1080 (1:1, safest in the feed), 1080x1350 (4:5),

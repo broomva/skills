@@ -121,6 +121,13 @@ MUTATIONS: list[tuple[str, str, str, str, str]] = [
         "    pass",
         "test_doctor_resolves_bucketed_skill_layout",
     ),
+    (
+        "verify --check-pops skipped (discontinuity gate silently dropped)",
+        "scripts/filmcraft.py",
+        "    if check_pops:",
+        "    if False:",
+        "test_verify_check_pops_pass_fail_and_missing_script",
+    ),
 ]
 
 
