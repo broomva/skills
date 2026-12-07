@@ -261,6 +261,9 @@ d1 login --from-cookie < token.txt              # from stdin (or `--from-cookie 
 
 ## Tests
 
+These need a clone of https://github.com/broomva/skills; a catalog install can
+leave out the tests and dev config.
+
 ```bash
 bun test        # money units, the semicolon gotcha, quantity-in-quote,
                 # unknown-SKU vacuity, cart normalization, order redaction, and

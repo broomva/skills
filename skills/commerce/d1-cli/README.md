@@ -496,6 +496,9 @@ Override the config location with `D1_CONFIG_DIR`.
 
 ## Tests
 
+These need a clone of https://github.com/broomva/skills; a catalog install can
+leave out the tests and dev config.
+
 ```bash
 bun test
 bun run lint
