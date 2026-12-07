@@ -342,6 +342,167 @@ def grade(args) -> int:
     return int(bool(errors))
 
 
+def _block_means(rgb: bytes, width: int, height: int, block: int) -> list[tuple[float, float, float]]:
+    bw, bh = width // block, height // block
+    area = float(block * block)
+    out: list[tuple[float, float, float]] = []
+    for by in range(bh):
+        y0 = by * block
+        for bx in range(bw):
+            x0 = bx * block
+            rs = gs = bs = 0
+            for dy in range(block):
+                row = ((y0 + dy) * width + x0) * 3
+                for dx in range(block):
+                    p = row + dx * 3
+                    rs += rgb[p]
+                    gs += rgb[p + 1]
+                    bs += rgb[p + 2]
+            out.append((rs / area, gs / area, bs / area))
+    return out
+
+
+def _block_diff(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return (abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])) / 3.0
+
+
+def pops(args) -> int:
+    """Detect single-frame visual Flash/Step discontinuities via 8x8 block 3-frame windows."""
+    video = probe(args.input)
+    if video.fps <= 0 or video.width <= 0 or video.height <= 0:
+        raise ValueError("video must have positive fps and dimensions")
+    block = args.block
+    grid_w = max(block, (args.grid_w // block) * block)
+    grid_h = max(block, (args.grid_h // block) * block)
+    total_blocks = (grid_w // block) * (grid_h // block)
+    vf = [f"scale={grid_w}:{grid_h}:flags=area"]
+
+    flashes: list[dict[str, object]] = []
+    steps: list[dict[str, object]] = []
+    prev2_b = prev_b = cur_b = None
+    frames_checked = 0
+    with rgb_frames(video_input(args.input), grid_w, grid_h, filters=vf, count=len(video.timestamps)) as decoded:
+        for idx, rgb in enumerate(decoded):
+            frames_checked += 1
+            next_b = _block_means(rgb, grid_w, grid_h, block)
+            if prev_b is not None and cur_b is not None:
+                cur_idx = idx - 1
+                d_prev = [_block_diff(prev_b[i], cur_b[i]) for i in range(total_blocks)]
+                cut_frac = sum(1 for d in d_prev if d > args.sudden) / total_blocks
+                if cut_frac <= args.cut:
+                    d_next = [_block_diff(cur_b[i], next_b[i]) for i in range(total_blocks)]
+                    d_span = [_block_diff(prev_b[i], next_b[i]) for i in range(total_blocks)]
+                    flash_blocks = sum(
+                        1 for i in range(total_blocks)
+                        if d_prev[i] > args.sudden and d_next[i] > args.sudden and d_span[i] < args.still
+                    )
+                    step_blocks = 0
+                    if prev2_b is not None:
+                        d_pre = [_block_diff(prev2_b[i], prev_b[i]) for i in range(total_blocks)]
+                        step_blocks = sum(
+                            1 for i in range(total_blocks)
+                            if d_pre[i] < args.still and d_prev[i] > args.sudden and d_next[i] < args.still
+                        )
+                    t_sec = round(cur_idx / float(video.fps), 4)
+                    if flash_blocks >= args.min_flash_blocks:
+                        flashes.append({"frame": cur_idx, "time_s": t_sec, "kind": "flash", "blocks": flash_blocks})
+                    if step_blocks >= args.min_step_blocks:
+                        steps.append({"frame": cur_idx, "time_s": t_sec, "kind": "step", "blocks": step_blocks})
+            prev2_b, prev_b, cur_b = prev_b, cur_b, next_b
+
+    clean = len(flashes) == 0 and len(steps) == 0
+    report = {
+        "input": str(args.input),
+        "frames_checked": frames_checked,
+        "grid": {"width": grid_w, "height": grid_h, "block": block, "blocks": total_blocks},
+        "thresholds": {
+            "sudden": args.sudden,
+            "still": args.still,
+            "cut": args.cut,
+            "min_flash_blocks": args.min_flash_blocks,
+            "min_step_blocks": args.min_step_blocks,
+        },
+        "flash_count": len(flashes),
+        "step_count": len(steps),
+        "flash_events": flashes,
+        "step_events": steps,
+        "pass": clean,
+    }
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        status = "PASS" if clean else "POPS"
+        print(f"{status} {args.input}: {frames_checked} frames, {len(flashes)} flashes, {len(steps)} steps")
+        for ev in flashes + steps:
+            print(f"  {ev['kind']} frame {ev['frame']} ({ev['time_s']:.3f}s): {ev['blocks']} blocks")
+    return 1 if (args.fail_on_pop and not clean) else 0
+
+
+def blend_onion_frames(frames: list[bytes]) -> bytes:
+    """Blend ordered RGB24 frames with progressive weights (earlier fainter, latest full)."""
+    if not frames:
+        raise ValueError("onion requires at least one frame")
+    n_bytes = len(frames[0])
+    if any(len(f) != n_bytes for f in frames):
+        raise ValueError("all onion frames must share the same byte length")
+    if len(frames) == 1:
+        return bytes(frames[0])
+    base = frames[0]
+    out = bytearray(base)
+    m = len(frames)
+    for k in range(1, m):
+        cur = frames[k]
+        weight = 0.25 + 0.75 * (k / (m - 1))
+        inv = 1.0 - weight
+        for i in range(0, n_bytes, 3):
+            dr = cur[i] - base[i]
+            dg = cur[i + 1] - base[i + 1]
+            db = cur[i + 2] - base[i + 2]
+            if abs(dr) + abs(dg) + abs(db) > 12:
+                out[i] = int(out[i] * inv + cur[i] * weight + 0.5)
+                out[i + 1] = int(out[i + 1] * inv + cur[i + 1] * weight + 0.5)
+                out[i + 2] = int(out[i + 2] * inv + cur[i + 2] * weight + 0.5)
+    return bytes(out)
+
+
+def onion(args) -> int:
+    """Render an alpha-weighted multi-frame trajectory PNG across [from_frame, to_frame]."""
+    video = probe(args.input)
+    n_frames = len(video.timestamps)
+    if n_frames == 0:
+        raise ValueError("video has no frames")
+    start = args.from_frame
+    end = n_frames - 1 if args.to_frame is None else args.to_frame
+    if start < 0 or end < start or end >= n_frames:
+        raise ValueError(f"frame range [{start}, {end}] outside 0..{n_frames - 1}")
+    span = end - start + 1
+    count_n = min(args.samples, span)
+    if count_n == 1:
+        indices = [start]
+    else:
+        indices = sorted({start + round(i * (end - start) / (count_n - 1)) for i in range(count_n)})
+    w, h = args.width, args.height
+    vf = [select_frames(indices), tile_filter(w, h)]
+    with rgb_frames(video_input(args.input), w, h, filters=vf, count=len(indices)) as decoded:
+        frames = list(decoded)
+    if not frames:
+        raise ValueError("no frames decoded for onion trajectory")
+    blended = blend_onion_frames(frames)
+    out_path = args.out.resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    is_png = out_path.suffix.lower() == ".png"
+    enc_args = ("-c:v", "png", "-update", "1", "-f", "image2") if is_png else ("-q:v", "2", "-f", "mjpeg")
+    subprocess.run(
+        ffmpeg("-y", "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size",
+               f"{w}x{h}", "-i", "pipe:0", "-frames:v", "1", "-threads:v", "1", *enc_args, str(out_path)),
+        input=blended,
+        check=True,
+    )
+    if args.json:
+        print(json.dumps({"input": str(args.input), "out": str(out_path), "width": w, "height": h, "frames": indices}, indent=2))
+    return 0
+
+
 def positive_int(value: str) -> int:
     result = int(value)
     if result < 1:
@@ -392,6 +553,27 @@ def main(argv: list[str] | None = None) -> int:
     grade_cli.add_argument("--max-dark-p5", type=float, default=38)
     grade_cli.add_argument("--min-sd-l", type=float, default=1, help="minimum per-beat lightness deviation")
     grade_cli.add_argument("--json", action="store_true")
+    pops_cli = sub.add_parser("pops", help="detect single-frame visual Flash/Step discontinuities via 8x8 block diffs")
+    pops_cli.add_argument("input", type=Path)
+    pops_cli.add_argument("--grid-w", type=positive_int, default=320)
+    pops_cli.add_argument("--grid-h", type=positive_int, default=180)
+    pops_cli.add_argument("--block", type=positive_int, default=8)
+    pops_cli.add_argument("--sudden", type=float, default=20.0)
+    pops_cli.add_argument("--still", type=float, default=3.0)
+    pops_cli.add_argument("--cut", type=float, default=0.30)
+    pops_cli.add_argument("--min-flash-blocks", type=positive_int, default=2)
+    pops_cli.add_argument("--min-step-blocks", type=positive_int, default=4)
+    pops_cli.add_argument("--fail-on-pop", action="store_true")
+    pops_cli.add_argument("--json", action="store_true")
+    onion_cli = sub.add_parser("onion", help="blend sampled frames over a range into one motion trajectory image")
+    onion_cli.add_argument("input", type=Path)
+    onion_cli.add_argument("--from", dest="from_frame", type=int, default=0)
+    onion_cli.add_argument("--to", dest="to_frame", type=int, default=None)
+    onion_cli.add_argument("--samples", type=positive_int, default=8)
+    onion_cli.add_argument("--width", type=positive_int, default=960)
+    onion_cli.add_argument("--height", type=positive_int, default=540)
+    onion_cli.add_argument("--out", required=True, type=Path)
+    onion_cli.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "grade":
         for option, upper in (("min_first_luma", 1), ("min_last_luma", 1), ("max_dark_p5", 100), ("min_sd_l", 50)):
@@ -403,6 +585,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"{tool} is required on PATH")
         if args.command == "grade":
             return grade(args)
+        if args.command == "pops":
+            return pops(args)
+        if args.command == "onion":
+            return onion(args)
         if args.command == "scan":
             scan(args)
         else:

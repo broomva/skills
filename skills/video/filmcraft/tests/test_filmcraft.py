@@ -776,3 +776,53 @@ def test_default_discovery_from_a_bucketed_install_needs_no_flag(tmp_path, monke
     monkeypatch.delenv("FILMCRAFT_SKILLS_ROOT", raising=False)
     assert filmcraft.find_skill_dir("soundcraft") == root / "audio" / "soundcraft"
     assert filmcraft.find_skill_dir("motion-lab") == root / "video" / "motion-lab"
+
+
+def test_route_backend_hints_fframes_and_hyperframes() -> None:
+    r_ff = filmcraft.route_intent("render a 60fps 3D explainer using fframes with voiceover")
+    assert r_ff["in_scope"] is True
+    assert r_ff["lane"] == "code_first_motion"
+    assert r_ff["render_backend_hint"] == "fframes"
+    assert "motion-lab" in r_ff["skills"]
+
+    r_hf = filmcraft.route_intent("build an HTML product demo in hyperframes with sound")
+    assert r_hf["in_scope"] is True
+    assert r_hf["render_backend_hint"] == "hyperframes"
+
+    r_ml = filmcraft.route_intent("animate a Liquid Midnight title card loop")
+    assert r_ml["render_backend_hint"] == "motion-lab"
+
+
+def test_verify_check_pops_pass_fail_and_missing_script(tmp_path: Path) -> None:
+    def _w(p: Path, code: str) -> None:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(code, encoding="utf-8")
+
+    mp4 = tmp_path / "clip.mp4"
+    mp4.write_bytes(b"fake-mp4")
+
+    root_ok = tmp_path / "skills_ok"
+    _w(
+        root_ok / "motion-lab/scripts/video_qa.py",
+        'import json, sys\nprint(json.dumps({"pass": True, "cmd": sys.argv[1]}))\nsys.exit(0)\n',
+    )
+    _w(
+        root_ok / "soundcraft/scripts/audio_qa.py",
+        'import json, sys\nprint(json.dumps({"passed": True}))\nsys.exit(0)\n',
+    )
+    receipt, rc = filmcraft.run_verify(mp4, skills_root=root_ok, check_pops=True, which_fn=lambda _: None)
+    assert rc == 0 and receipt["ok"] is True
+    assert receipt["gates"]["video_pops"]["passed"] is True
+
+    root_pop = tmp_path / "skills_pop"
+    _w(
+        root_pop / "motion-lab/scripts/video_qa.py",
+        'import json, sys\nif sys.argv[1] == "pops":\n    print(json.dumps({"pass": False, "flash_count": 1}))\n    sys.exit(1)\nprint(json.dumps({"pass": True}))\nsys.exit(0)\n',
+    )
+    _w(
+        root_pop / "soundcraft/scripts/audio_qa.py",
+        'import json, sys\nprint(json.dumps({"passed": True}))\nsys.exit(0)\n',
+    )
+    receipt_fail, rc_fail = filmcraft.run_verify(mp4, skills_root=root_pop, check_pops=True, which_fn=lambda _: None)
+    assert rc_fail == 1 and receipt_fail["ok"] is False
+    assert "video_pops" in receipt_fail["failed_gates"]

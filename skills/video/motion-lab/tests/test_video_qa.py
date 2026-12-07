@@ -229,3 +229,55 @@ def test_p20_light_day_paper_and_mixed_polarity_and_png_and_negative_timestamp(t
     r_png = cli("hero", video, "--frames", "0,1", "--out", out_png)
     assert r_png.returncode == 0, r_png.stderr
     assert out_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def _rect_frame(bg, fg, rx, ry, rw, rh):
+    buf = bytearray(bg * (W * H))
+    for y in range(ry, min(H, ry + rh)):
+        for x in range(rx, min(W, rx + rw)):
+            off = (y * W + x) * 3
+            buf[off:off + 3] = fg
+    return bytes(buf)
+
+
+@needs_ffmpeg
+def test_pops_catches_flash_and_step_but_ignores_full_cut(tmp_path):
+    dark = solid(BLACK)
+    flash = _rect_frame(BLACK, WHITE, 8, 8, 16, 16)
+    bright = solid(WHITE)
+    step = _rect_frame(WHITE, BLACK, 16, 8, 24, 16)
+    video = encode(tmp_path / "pops.mp4", [dark, dark, flash, dark, dark, bright, bright, bright, step, step, step])
+
+    r_info = cli("pops", video, "--grid-w", W, "--grid-h", H, "--block", 8, "--json")
+    assert r_info.returncode == 0, r_info.stdout + r_info.stderr
+    rep = json.loads(r_info.stdout)
+    assert rep["frames_checked"] == 11
+    assert rep["pass"] is False
+    assert [e["frame"] for e in rep["flash_events"]] == [2]
+    assert [e["frame"] for e in rep["step_events"]] == [8]
+    assert all(e["frame"] != 5 for e in rep["flash_events"] + rep["step_events"])
+
+    r_fail = cli("pops", video, "--grid-w", W, "--grid-h", H, "--block", 8, "--fail-on-pop", "--json")
+    assert r_fail.returncode == 1
+
+    clean = encode(tmp_path / "cut_only.mp4", [dark, dark, dark, bright, bright, bright])
+    r_clean = cli("pops", clean, "--grid-w", W, "--grid-h", H, "--block", 8, "--fail-on-pop", "--json")
+    assert r_clean.returncode == 0
+    assert json.loads(r_clean.stdout)["pass"] is True
+
+
+@needs_ffmpeg
+def test_onion_blends_moving_trajectory_progressively(tmp_path):
+    frames = [_rect_frame(BLACK, WHITE, x, 12, 8, 8) for x in (4, 16, 28, 40, 52)]
+    video = encode(tmp_path / "move.mp4", frames)
+    out = tmp_path / "onion.png"
+    r = cli("onion", video, "--from", "0", "--to", "4", "--samples", "5", "--width", W, "--height", H, "--out", out, "--json")
+    assert r.returncode == 0, r.stdout + r.stderr
+    info = json.loads(r.stdout)
+    assert info["frames"] == [0, 1, 2, 3, 4]
+    w, h, px = jpg_rgb(out)
+    assert (w, h) == (W, H)
+    assert px(2, 2)[0] < 10
+    early_luma = px(18, 16)[0]
+    late_luma = px(54, 16)[0]
+    assert 40 < early_luma < late_luma and late_luma > 230

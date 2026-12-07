@@ -52,3 +52,11 @@ sibling implementation.
 ## Security & Trust Boundary
 - `--skills-root` selects a trusted sibling skills root from which `filmcraft.py verify` executes sibling Python scripts; it is **not** a filesystem sandbox and follows symlinks like normal local tooling.
 - No remote daemon, SMS webhook, or `bypassPermissions` execution path exists in this skill.
+
+
+## Optional High-Throughput Backends & Discontinuity QA (Bake-Off Verified)
+- **HTML fast-path (`hyperframes`, Apache-2.0):** Optional HTML/CSS/GSAP Chromium `beginFrame` backend when multi-worker HTML throughput matters (~13x faster full 1080p renders than Playwright PNG capture on M4 Pro) while preserving `filmcraft.py verify`.
+- **Native GPU vector/3D (`fframes`, MIT):** Optional Rust + Skia Metal/Vulkan + `wgpu` 3D backend for dense vector graphs, 60fps/4K explainers, or batch renders (~74x faster warm 1080p renders than Playwright PNG capture on M4 Pro; higher cold Rust build cost).
+- **Discontinuity & trajectory inspection (`motion-lab/scripts/video_qa.py`):**
+  - `python3 <skills-root>/motion-lab/scripts/video_qa.py pops out/final.mp4 --fail-on-pop --json` (or `filmcraft.py verify --check-pops`) catches single-frame `Flash` and `Step` glitches via 8x8 block diffs while ignoring >30% scene cuts.
+  - `python3 <skills-root>/motion-lab/scripts/video_qa.py onion out/final.mp4 --from <F0> --to <F1> --samples 8 --out out/onion.png` blends sampled frames with progressive temporal weights for single-read motion trajectory inspection.
