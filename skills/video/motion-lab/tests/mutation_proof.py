@@ -335,6 +335,7 @@ PLATFORM_ONLY = {
 def main() -> int:
     render_ok = bool(os.environ.get("MOTION_LAB_NODE_DIR"))
     survivors, ran = [], 0
+    verified_baselines: set[str] = set()
     for desc, rel, old, new, sel, needs_render, *extra in MUTATIONS:
         if needs_render and not render_ok:
             print(f"SKIP  {desc} (set MOTION_LAB_NODE_DIR)")
@@ -342,6 +343,13 @@ def main() -> int:
         if desc in PLATFORM_ONLY and not sys.platform.startswith(PLATFORM_ONLY[desc][0]):
             print(f"SKIP  {desc} ({PLATFORM_ONLY[desc][1]})")
             continue
+        if sel not in verified_baselines:
+            base = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-x",
+                                   "tests/", "-k", sel], cwd=SRC, capture_output=True, text=True)
+            if base.returncode != 0 or "passed" not in base.stdout:
+                print(f"ERROR baseline failed or skipped for -k {sel} (exit {base.returncode}):\n{base.stdout[-800:]}{base.stderr[-400:]}")
+                return 2
+            verified_baselines.add(sel)
         work = Path(tempfile.mkdtemp(prefix="mut_motionlab_"))
         try:
             shutil.copytree(SRC, work / "s", ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
