@@ -3,7 +3,7 @@
 //
 //   node render.mjs anim.html --seconds 6 --fps 24 [--width 1080 --height 1080]
 //        [--scale 1] [--out out] [--every 12] [--verify | --verify-all] [--mp4] [--no-sheet] [--allow-static]
-//        [--serve] [--workers 1] [--webgl] [--transparent]
+//        [--serve] [--workers 1] [--webgl] [--transparent] [--from 0] [--to N-1] [--ids]
 //
 // Frames are 0..N-1 (N = seconds * fps): frame N is frame 0 again, and rendering
 // it is the hiccup at a loop seam. Each frame is the page frozen at t = i / fps: the
@@ -61,7 +61,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 function parseArgs(argv) {
-  const o = { seconds: 6, fps: 24, width: 1080, height: 1080, scale: 1, out: 'out', every: 0, verify: false, verifyAll: false, mp4: false, sheet: true, allowStatic: false, serve: false, workers: 1, webgl: false, transparent: false };
+  const o = { seconds: 6, fps: 24, width: 1080, height: 1080, scale: 1, out: 'out', every: 0, verify: false, verifyAll: false, mp4: false, sheet: true, allowStatic: false, serve: false, workers: 1, webgl: false, transparent: false, from: null, to: null, ids: false };
   const pos = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -88,6 +88,15 @@ function parseArgs(argv) {
     }
     else if (a === '--webgl') o.webgl = true;
     else if (a === '--transparent') o.transparent = true;
+    else if (a === '--from') {
+      o.from = Number(val());
+      if (!Number.isSafeInteger(o.from) || o.from < 0) throw new Error('--from must be a non-negative integer');
+    }
+    else if (a === '--to') {
+      o.to = Number(val());
+      if (!Number.isSafeInteger(o.to) || o.to < 0) throw new Error('--to must be a non-negative integer');
+    }
+    else if (a === '--ids') o.ids = true;
     else if (a.startsWith('--')) throw new Error(`unknown flag ${a}`);
     else pos.push(a);
   }
@@ -96,7 +105,13 @@ function parseArgs(argv) {
   for (const k of ['seconds', 'fps', 'width', 'height', 'scale']) {
     if (!(o[k] > 0) || !Number.isFinite(o[k])) throw new Error(`--${k} must be a positive number`);
   }
-  if (Math.round(o.seconds * o.fps) < 1) throw new Error('--seconds x --fps rounds to zero frames');
+  const totalN = Math.round(o.seconds * o.fps);
+  if (totalN < 1) throw new Error('--seconds x --fps rounds to zero frames');
+  const start = o.from ?? 0;
+  const end = o.to ?? (totalN - 1);
+  if (start >= totalN || end >= totalN || start > end) {
+    throw new Error(`frame range [${start}, ${end}] must lie within 0..${totalN - 1}`);
+  }
   return o;
 }
 
@@ -423,6 +438,44 @@ async function frameAtUnsafe(page, t) {
   }, t);
 }
 
+async function drawIdsOverlay(page) {
+  await page.evaluate(() => {
+    const key = Symbol.for('motionLab.idsOverlayNode');
+    const prev = window[key];
+    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+    const root = document.createElement('div');
+    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;';
+    const seen = document.querySelectorAll('[id], [data-shot]');
+    for (const el of seen) {
+      if (el === root) continue;
+      const tag = el.tagName ? el.tagName.toLowerCase() : '';
+      if (tag === 'html' || tag === 'body' || tag === 'script' || tag === 'style' || tag === 'head') continue;
+      const r = el.getBoundingClientRect();
+      if (!(r.width > 1 && r.height > 1)) continue;
+      const box = document.createElement('div');
+      box.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;border:1px solid rgba(56,189,248,0.85);box-sizing:border-box;`;
+      const lbl = document.createElement('span');
+      const idText = el.id ? '#' + el.id : '';
+      const shotText = el.getAttribute('data-shot') ? `[${el.getAttribute('data-shot')}]` : '';
+      lbl.textContent = `${idText}${shotText} ${Math.round(r.width)}x${Math.round(r.height)}`;
+      lbl.style.cssText = 'position:absolute;left:0;top:0;background:rgba(5,8,20,0.88);color:#38bdf8;font:600 11px ui-monospace,Menlo,monospace;padding:1px 4px;white-space:nowrap;';
+      box.appendChild(lbl);
+      root.appendChild(box);
+    }
+    window[key] = root;
+    document.documentElement.appendChild(root);
+  });
+}
+
+async function clearIdsOverlay(page) {
+  await page.evaluate(() => {
+    const key = Symbol.for('motionLab.idsOverlayNode');
+    const prev = window[key];
+    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+    delete window[key];
+  });
+}
+
 function sheetHtml(picks) {
   const cells = picks.map((i) => `<figure><img src="frames/${String(i).padStart(4, '0')}.png"><figcaption>F ${String(i).padStart(3, '0')}</figcaption></figure>`).join('');
   return `<!doctype html><meta charset="utf-8"><style>
@@ -437,12 +490,16 @@ async function main() {
   if (!existsSync(o.file)) throw new Error(`no such file: ${o.file}`);
   if (statSync(o.file).isDirectory()) throw new Error(`not a file: ${o.file}`);
   const N = Math.round(o.seconds * o.fps);
+  const rangeStart = o.from ?? 0;
+  const rangeEnd = o.to ?? (N - 1);
+  const endExclusive = rangeEnd + 1;
+  const rangeCount = endExclusive - rangeStart;
   const outDir = path.resolve(o.out);
   const framesDir = path.join(outDir, 'frames');
   const framePath = (i) => path.join(framesDir, `${String(i).padStart(4, '0')}.png`);
 
   const file = realpathSync(path.resolve(o.file)); // a symlinked input loads its target
-  const workers = Math.min(N, o.workers);
+  const workers = Math.min(rangeCount, o.workers);
 
   const { chromium } = await loadPlaywright();
   // Only now touch the output: remove earlier frame PNGs (NNNN.png) and nothing else.
@@ -458,10 +515,12 @@ async function main() {
   for (const f of ['contact.png', 'anim.mp4', 'manifest.json']) rmSync(path.join(outDir, f), { force: true });
   let browser, served;
   const httpBlocked = new Set();
-  const manifest = { file: o.file, seconds: o.seconds, fps: o.fps, frames: N, render_range: [0, N - 1],
+  const manifest = { file: o.file, seconds: o.seconds, fps: o.fps, frames: N, render_range: [rangeStart, rangeEnd],
+    ...(rangeCount !== N ? { frames_rendered: rangeCount } : {}),
     ...(Math.abs(o.seconds * o.fps - N) > 1e-9 ? { note: `seconds x fps = ${o.seconds * o.fps}, rounded to ${N} frames` } : {}),
     width: o.width, height: o.height, scale: o.scale, frames_dir: framesDir,
-    ...(o.workers > 1 ? { workers } : {}) };
+    ...(o.workers > 1 ? { workers } : {}),
+    ...(o.ids ? { ids_overlay: true } : {}) };
   // Findings are collected first and turned into ONE exit code at the end, so an
   // error raised by a late pass (drift, verify) still counts.
   const flags = { impure: false, errors: false, drift: false, static: false, mp4: false };
@@ -491,7 +550,7 @@ async function main() {
     const renderFrames = async (worker, start) => {
       const { page: workerPage, errors: workerErrors } = worker;
       let drive = null;
-      for (let i = start; i < N && !aborted; i += workers) {
+      for (let i = rangeStart + start; i < endExclusive && !aborted; i += workers) {
         const info = await frameAt(workerPage, i / o.fps, workerErrors);
         if (info.timedOut) {
           // A hung renderAt hangs every later frame too. Stop all workers and
@@ -502,7 +561,12 @@ async function main() {
         }
         if (drive === null && !info.threw) drive = info;
         try {
-          await workerPage.screenshot({ path: framePath(i), omitBackground: Boolean(o.transparent), timeout: FRAME_TIMEOUT_MS });
+          if (o.ids) await drawIdsOverlay(workerPage);
+          try {
+            await workerPage.screenshot({ path: framePath(i), omitBackground: Boolean(o.transparent), timeout: FRAME_TIMEOUT_MS });
+          } finally {
+            if (o.ids) await clearIdsOverlay(workerPage);
+          }
         } catch (e) {
           workerErrors.push(`screenshot(${i}): ${String(e.message || e).split('\n')[0]}`);
           aborted = true;
@@ -567,8 +631,8 @@ async function main() {
       // there are none (the probe only runs when renderAt exists)
       if (drive && !drive.drew && drive.anims - drive.page_owned === 0 && drive.smil === 0) {
         const { readFileSync } = await import('node:fs');
-        const first = readFileSync(framePath(0));
-        const changes = Array.from({ length: N - 1 }, (_, k) => k + 1).some((i) => !readFileSync(framePath(i)).equals(first));
+        const first = readFileSync(framePath(rangeStart));
+        const changes = Array.from({ length: Math.max(0, rangeCount - 1) }, (_, k) => rangeStart + k + 1).some((i) => !readFileSync(framePath(i)).equals(first));
         if (changes) {
           // e.g. SMIL inside an <img src="data:image/svg+xml...">, a <video>, a CSS
           // background the renderer cannot reach: motion that ignores t.
@@ -579,7 +643,7 @@ async function main() {
           flags.static = !o.allowStatic;
         }
       }
-      const driftPicks = [...new Set([0, Math.floor(N / 2), N - 1])];
+      const driftPicks = [...new Set([rangeStart, Math.min(rangeEnd, rangeStart + Math.floor(rangeCount / 2)), rangeEnd])];
       const drifting = [];
       for (const i of driftPicks) {
         const d = await drifts(page, i / o.fps, errors, o.transparent);
@@ -606,8 +670,8 @@ async function main() {
       // call history (a counter, an accumulator) replays identically when the
       // frames come in the same order, so an in-order --verify-all passed an
       // impure page with zero mismatches. Reverse order breaks that replay.
-      const picks = o.verifyAll ? Array.from({ length: N }, (_, i) => N - 1 - i)
-        : [...new Set([0, Math.floor(N / 2), N - 1])].filter((i) => i >= 0);
+      const picks = o.verifyAll ? Array.from({ length: rangeCount }, (_, i) => rangeEnd - i)
+        : [...new Set([rangeStart, Math.min(rangeEnd, rangeStart + Math.floor(rangeCount / 2)), rangeEnd])].filter((i) => i >= 0);
       const v = await openAt(browser, o, url.href, probeTimes);
       errors.push(...v.errors.map((e) => `verify: ${e}`));
       blocked.push(...v.blocked);
@@ -620,7 +684,12 @@ async function main() {
         if (info.timedOut) { verifyAborted = true; break; }
         let again;
         try {
-          again = await v.page.screenshot({ omitBackground: Boolean(o.transparent), timeout: FRAME_TIMEOUT_MS });
+          if (o.ids) await drawIdsOverlay(v.page);
+          try {
+            again = await v.page.screenshot({ omitBackground: Boolean(o.transparent), timeout: FRAME_TIMEOUT_MS });
+          } finally {
+            if (o.ids) await clearIdsOverlay(v.page);
+          }
         } catch (e) {
           errors.push(`verify screenshot(${i}): ${String(e.message || e).split('\n')[0]}`);
           verifyAborted = true;
@@ -633,7 +702,7 @@ async function main() {
       // pure is unknown (null) when the check did not finish
       manifest.verify = { frames: [...picks].sort((a, b) => a - b), mismatches,
         pure: verifyAborted ? null : mismatches.length === 0,
-        scope: o.verifyAll ? `all ${N} frames` : `sampled ${picks.length} of ${N} frames`,
+        scope: o.verifyAll ? `all ${rangeCount} frames` : `sampled ${picks.length} of ${rangeCount} frames`,
         ...(verifyAborted ? { aborted: true } : {}) };
       // a timeout is a page error (exit 5), not evidence of impurity
       if (mismatches.length) flags.impure = true;
@@ -641,17 +710,17 @@ async function main() {
     }
     flags.errors = errors.length > 0;
 
-    if (o.sheet && N > 0 && !aborted) {
-      // Up to 12 frames spread evenly from 0 to N-1, so the seam frame is always
+    if (o.sheet && rangeCount > 0 && !aborted) {
+      // Up to 12 frames spread evenly from rangeStart to rangeEnd, so the end frame is always
       // on the sheet. --every N takes every Nth frame instead (still capped at 12).
       let picks;
       if (o.every > 0) {
         picks = [];
-        for (let i = 0; i < N && picks.length < 11; i += o.every) picks.push(i);
-        if (picks[picks.length - 1] !== N - 1) picks.push(N - 1); // the seam frame is always on the sheet
+        for (let i = rangeStart; i < endExclusive && picks.length < 11; i += o.every) picks.push(i);
+        if (picks[picks.length - 1] !== rangeEnd) picks.push(rangeEnd);
       } else {
-        const k = Math.min(12, N);
-        picks = [...new Set(Array.from({ length: k }, (_, j) => (k === 1 ? 0 : Math.round((j * (N - 1)) / (k - 1)))))];
+        const k = Math.min(12, rangeCount);
+        picks = [...new Set(Array.from({ length: k }, (_, j) => (k === 1 ? rangeStart : rangeStart + Math.round((j * (rangeCount - 1)) / (k - 1)))))];
       }
       const sheetFile = path.join(outDir, 'contact.html');
       writeFileSync(sheetFile, sheetHtml(picks));
@@ -682,7 +751,7 @@ async function main() {
 
   if (o.mp4 && !aborted) {
     const mp4 = path.join(outDir, 'anim.mp4');
-    const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(o.fps), '-i', path.join(framesDir, '%04d.png'),
+    const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(o.fps), '-start_number', String(rangeStart), '-i', path.join(framesDir, '%04d.png'),
       '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '18', '-movflags', '+faststart',
       '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', mp4], { stdio: 'inherit' });
     if (r.error || r.status !== 0) { manifest.mp4_error = String(r.error || `ffmpeg exit ${r.status}`); flags.mp4 = true; }

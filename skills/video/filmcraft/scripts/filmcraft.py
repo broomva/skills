@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 REQUIRED_TOOLS: tuple[str, ...] = ("ffmpeg", "ffprobe", "node", "python3")
-OPTIONAL_TOOLS: tuple[str, ...] = ("yt-dlp", "whisper-cli", "playwright", "earshot")
+OPTIONAL_TOOLS: tuple[str, ...] = ("yt-dlp", "whisper-cli", "playwright", "earshot", "hyperframes", "cargo-fframes")
 SIBLING_SKILLS: tuple[str, ...] = (
     "video-cut",
     "motion-lab",
@@ -51,6 +51,8 @@ TOOL_HINTS: dict[str, str] = {
     "whisper-cli": "Optional (for local raw-footage ASR): `brew install whisper-cpp` or use faster_whisper in video-cut.",
     "playwright": "Optional (for motion-lab browser rendering): `npm i -D playwright && npx playwright install chromium`.",
     "earshot": "Optional (for soundcraft MIT audio craft tooling): install earshot CLI or use soundcraft/scripts/audio_qa.py.",
+    "hyperframes": "Optional (fast Apache-2.0 HTML/Chrome video backend): `npm i hyperframes` or `bun add hyperframes`.",
+    "cargo-fframes": "Optional (MIT Rust + Skia GPU vector/3D video backend): `cargo install --locked cargo-fframes --git https://github.com/dmtrKovalenko/fframes`.",
 }
 
 DEFAULT_DUR_TOLERANCE_SEC = 0.5
@@ -75,7 +77,7 @@ _FOOTAGE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 _MOTION_SPECIFIC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("launch_film", re.compile(r"\b(?:launch\s+film|launch\s+video|product\s+launch|keynote\s+video|keynote)\b", re.IGNORECASE)),
     ("animation", re.compile(r"\b(?:motion[- ]lab|motion\s+design|animat(?:e|ed|ion|ions)|kinetic|title\s+card|logo\s+reveal|explainer|animated\s+loop|loop)\b", re.IGNORECASE)),
-    ("code_render", re.compile(r"\b(?:code[- ]first|webgl|shader|canvas|remotion|renderat|three\.?js|gsap|svg\s+animation|overlay|overlays)\b", re.IGNORECASE)),
+    ("code_render", re.compile(r"\b(?:code[- ]first|webgl|shader|canvas|remotion|hyperframes|fframes|renderat|three\.?js|gsap|svg\s+animation|overlay|overlays)\b", re.IGNORECASE)),
     ("short_form_motion", re.compile(r"\b(?:reel|teaser|promo|product\s+demo|demo\s+video)\b", re.IGNORECASE)),
 )
 
@@ -614,12 +616,22 @@ def route_intent(
 
     next_commands = [*stage1_cmds, *stage2_cmds, *stage3_cmds, *stage4_cmds]
 
+    render_backend_hint: str | None = None
+    if lane in ("code_first_motion", "hybrid"):
+        if re.search(r"\bfframes\b", text, re.IGNORECASE):
+            render_backend_hint = "fframes"
+        elif re.search(r"\bhyperframes\b", text, re.IGNORECASE):
+            render_backend_hint = "hyperframes"
+        else:
+            render_backend_hint = "motion-lab"
+
     return {
         "intent": text,
         "in_scope": True,
         "rejected": False,
         "rejection_reason": None,
         "lane": lane,
+        "render_backend_hint": render_backend_hint,
         "needs_ingest": needs_ingest,
         "extracted_duration_sec": duration_sec,
         "skills": skills,
@@ -805,6 +817,7 @@ def run_verify(
     beats: str | None = None,
     skills_root: Path | None = None,
     skip_audio: bool = False,
+    check_pops: bool = False,
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> tuple[dict[str, Any], int]:
     """Run unified visual + audio delivery gates on `mp4_path`.
@@ -892,6 +905,14 @@ def run_verify(
         "video_qa": video_gate,
         "audio_qa": audio_gate,
     }
+    if check_pops:
+        gates["video_pops"] = _run_gate_subprocess(
+            gate_name="video_pops",
+            skill_name="motion-lab",
+            rel_script="scripts/video_qa.py",
+            args=["pops", str(abs_mp4), "--fail-on-pop", "--json"],
+            skills_root=skills_root,
+        )
 
     missing_tools = [
         name
@@ -1016,6 +1037,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--beats", type=str, default=None, help="Comma-separated beat frame indices forwarded to motion-lab video_qa.py grade.")
     p_ver.add_argument("--skills-root", type=Path, default=None, help="Directory containing sibling skills.")
     p_ver.add_argument("--skip-audio", action="store_true", help="Explicitly skip audio_qa gate for silent deliverables.")
+    p_ver.add_argument("--check-pops", action="store_true", help="Also run motion-lab video_qa.py pops --fail-on-pop (8x8 block discontinuity gate).")
     p_ver.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
 
     return parser
@@ -1057,6 +1079,7 @@ def main(argv: list[str] | None = None) -> int:
             beats=args.beats,
             skills_root=args.skills_root,
             skip_audio=args.skip_audio,
+            check_pops=args.check_pops,
         )
         if args.json:
             print(json.dumps(receipt, indent=2))

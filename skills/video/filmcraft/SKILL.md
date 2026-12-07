@@ -36,7 +36,7 @@ visual + audio delivery gates on the rendered MP4.
 |---|---|---|
 | Reference dissection (URL, local ref clip, pacing/shot study) | Workspace `scripts/video_ingest.py` + `ffprobe` | Transcript + change-sampled contact sheet + stream/duration probe |
 | Raw recorded footage (talking head, interview, screen capture, retakes) | `video-cut` | Local Whisper + `unheard.py` retake detector + typed `editPlan.json` / `edl.py` compiler + `render.py` |
-| Code-first motion / launch films / explainers / loops | `motion-lab` | `motion_lint.py` + `render.mjs --serve --workers --webgl --verify` + `video_qa.py grade` (CIELAB & contact-sheet scans) |
+| Code-first motion / launch films / explainers / loops | `motion-lab` (default HTML/Liquid Midnight/Dawn); optional `hyperframes` (Apache-2.0 fast Chrome) or `fframes` (MIT Rust + Skia GPU for dense vector/3D/60fps) | `motion_lint.py` + `render.mjs --serve --workers --webgl --verify` + `video_qa.py grade` (CIELAB & contact-sheet scans) |
 | Visual direction (dark glass/metal keynote vs warm daylight) | `liquid-midnight` or `liquid-dawn` | Materialize one style system; never mix their tokens on one surface |
 | Sound design & perceptual/delivery audio verification | `soundcraft` | `audio_qa.py check` / `sheet` / `pad-sidechain` + MIT `earshot` / `real-sound` craft rules |
 | Audio-only request (podcast mix, SFX-only, WAV master, no video) | Rejected from `filmcraft` -> direct to `soundcraft` | `filmcraft.py route` returns `in_scope: false`, `lane: "audio_only"`, `skills: ["soundcraft"]` |

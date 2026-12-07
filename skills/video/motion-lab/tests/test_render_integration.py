@@ -594,3 +594,34 @@ def test_transparent_flag_preserves_png_alpha(tmp_path):
         # Bottom-right (x=60, y=60) must be fully transparent (alpha=0); top-left (x=10, y=10) must be visible (alpha>0)
         assert rgba[(60 * 64 + 60) * 4 + 3] == 0
         assert rgba[(10 * 64 + 10) * 4 + 3] > 100
+
+@needs_playwright
+def test_range_render_and_ids_overlay(tmp_path):
+    full, partial, overlay = tmp_path / "full", tmp_path / "partial", tmp_path / "overlay"
+    assert render("good.html", full, "--no-sheet").returncode == 0
+    r = render("good.html", partial, "--from", "4", "--to", "7", "--workers", "2", "--verify", "--no-sheet")
+    assert r.returncode == 0, r.stdout + r.stderr
+    m = json.loads(r.stdout)
+    assert m["render_range"] == [4, 7]
+    assert m["frames_rendered"] == 4
+    assert m["verify"]["pure"] is True
+    assert sorted(p.name for p in (partial / "frames").glob("*.png")) == ["0004.png", "0005.png", "0006.png", "0007.png"]
+    for name in ("0004.png", "0005.png", "0006.png", "0007.png"):
+        assert (partial / "frames" / name).read_bytes() == (full / "frames" / name).read_bytes()
+
+    bad = render("good.html", tmp_path / "bad", "--from", "8", "--to", "4", "--no-sheet")
+    assert bad.returncode == 2
+
+    # --ids must annotate elements, stay pure under --verify, and NEVER delete a page-owned #__ml-ids-overlay element
+    page = tmp_path / "ids.html"
+    page.write_text("""<!doctype html><body style="margin:0;background:#050814">
+        <div id="__ml-ids-overlay" style="position:fixed;left:40px;top:40px;width:200px;height:100px;background:#0d152a"></div>
+        <script>window.renderAt = (t) => { document.getElementById('__ml-ids-overlay').style.left = (40 + t * 20) + 'px'; };</script>
+        </body>""")
+    clean_out = tmp_path / "ids_clean"
+    assert render(str(page), clean_out, "--seconds", "0.5", "--fps", "6", "--from", "0", "--to", "2", "--no-sheet").returncode == 0
+    r_ids = render(str(page), overlay, "--seconds", "0.5", "--fps", "6", "--from", "0", "--to", "2", "--ids", "--verify", "--no-sheet")
+    assert r_ids.returncode == 0, r_ids.stdout + r_ids.stderr
+    m_ids = json.loads(r_ids.stdout)
+    assert m_ids["ids_overlay"] is True and m_ids["verify"]["pure"] is True
+    assert (overlay / "frames/0000.png").read_bytes() != (clean_out / "frames/0000.png").read_bytes()

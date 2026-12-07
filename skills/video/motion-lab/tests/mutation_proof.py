@@ -50,7 +50,7 @@ MUTATIONS = [
     ("text hold rounds down", "scripts/motion_math.py",
      "math.ceil(secs * fps - 1e-9)", "math.floor(secs * fps)", "test_text_hold", False),
     ("renderer renders frame N too", "scripts/render.mjs",
-     "for (let i = start; i < N && !aborted; i += workers) {", "for (let i = start; i <= N && !aborted; i += workers) {", "test_renders_frames_0_to_n", True),
+     "for (let i = rangeStart + start; i < endExclusive && !aborted; i += workers) {", "for (let i = rangeStart + start; i <= endExclusive && !aborted; i += workers) {", "test_renders_frames_0_to_n", True),
     ("verify never compares", "scripts/render.mjs",
      "if (!again.equals(readFileSync(framePath(i)))) mismatches.push(i);", "", "test_verify_catches", True),
     # The mechanism is "wait for animation.ready before pausing", done twice: once
@@ -83,10 +83,10 @@ MUTATIONS = [
      'MOTION_JS = re.compile(r"\\bTHREE\\b|', 'MOTION_JS = re.compile(r"getContext\\s*\\(|\\bTHREE\\b|',
      "test_static_canvas_beside_css_motion", False),
     ("contact sheet stops before the seam frame", "scripts/render.mjs",
-     "(k === 1 ? 0 : Math.round((j * (N - 1)) / (k - 1)))", "(j * Math.max(1, Math.round(N / 12)))",
+     "(k === 1 ? rangeStart : rangeStart + Math.round((j * (rangeCount - 1)) / (k - 1)))", "(rangeStart + j * Math.max(1, Math.round(rangeCount / 12)))",
      "test_contact_sheet_spans", True),
     ("--verify-all re-renders in the first pass's order", "scripts/render.mjs",
-     "Array.from({ length: N }, (_, i) => N - 1 - i)", "Array.from({ length: N }, (_, i) => i)",
+     "Array.from({ length: rangeCount }, (_, i) => rangeEnd - i)", "Array.from({ length: rangeCount }, (_, i) => rangeStart + i)",
      "test_verify_reports_its_scope", True),
     ("undriven motion called static", "scripts/render.mjs",
      "      if (changes) {", "      if (false) {", "test_undriven_motion", True),
@@ -110,7 +110,7 @@ MUTATIONS = [
      "    return info;\n  } catch (e) { throw e;",
      "test_renderat_throwing_mid_render", True),
     ("the seam frame dropped with --every", "scripts/render.mjs",
-     "        if (picks[picks.length - 1] !== N - 1) picks.push(N - 1);", "", "test_every_keeps_the_seam", True),
+     "        if (picks[picks.length - 1] !== rangeEnd) picks.push(rangeEnd);", "", "test_every_keeps_the_seam", True),
     ("engine frame loops not clocks", "scripts/motion_lint.py",
      '    r"|\\.setAnimationLoop\\s*\\(\\s*(?!null\\b)|\\bticker\\.add\\s*\\(")', '    r"")',
      "test_engine_frame_loops", False),
@@ -265,7 +265,7 @@ MUTATIONS = [
      "        await workerPage.screenshot({ path: framePath(i), omitBackground: false, timeout: FRAME_TIMEOUT_MS });",
      "test_transparent_flag_preserves_png_alpha", True),
     ("workers option ignored", "scripts/render.mjs",
-     "  const workers = Math.min(N, o.workers);", "  const workers = 1;",
+     "  const workers = Math.min(rangeCount, o.workers);", "  const workers = 1;",
      "test_parallel_worker_frames_match_serial", True),
     ("Lab calculated from unlinearized sRGB", "scripts/video_qa.py",
      "    r, g, b = (SRGB_LINEAR[v] for v in rgb)", "    r, g, b = (v / 255 for v in rgb)",
@@ -300,6 +300,26 @@ MUTATIONS = [
     ("hero orders frames by timestamp regardless of input", "scripts/video_qa.py",
      "decoded[i]) for i in args.frames]", "decoded[i]) for i in sorted(args.frames)]",
      "test_hero_keeps_requested_order", False),
+    ("pops ignores outgoing cut filter on Flash window", "scripts/video_qa.py",
+     "                if cut_prev_frac <= args.cut and cut_next_frac <= args.cut:",
+     "                if cut_prev_frac <= args.cut:",
+     "test_pops_catches_flash_and_step_but_ignores_full_cut", False),
+    ("pops passes insufficient-frame clips", "scripts/video_qa.py",
+     "    clean = (not insufficient_frames) and len(flashes) == 0 and len(steps) == 0",
+     "    clean = len(flashes) == 0 and len(steps) == 0",
+     "test_pops_catches_flash_and_step_but_ignores_full_cut", False),
+    ("pops fail-on-pop exits 0 even on flashes", "scripts/video_qa.py",
+     "    return 1 if (args.fail_on_pop and not clean) else 0",
+     "    return 0",
+     "test_pops_catches_flash_and_step_but_ignores_full_cut", False),
+    ("onion drops monotonic temporal weighting", "scripts/video_qa.py",
+     "    weights = [0.20 + 0.80 * ((k / (m - 1)) ** 1.5) for k in range(m)]",
+     "    weights = [1.0 for _ in range(m)]",
+     "test_onion_blends_moving_trajectory_progressively", False),
+    ("renderer accepts out-of-range --from/--to", "scripts/render.mjs",
+     "if (start >= totalN || end >= totalN || start > end) {",
+     "if (false) {",
+     "test_range_render_and_ids_overlay", True),
 ]
 
 
@@ -315,6 +335,7 @@ PLATFORM_ONLY = {
 def main() -> int:
     render_ok = bool(os.environ.get("MOTION_LAB_NODE_DIR"))
     survivors, ran = [], 0
+    verified_baselines: set[str] = set()
     for desc, rel, old, new, sel, needs_render, *extra in MUTATIONS:
         if needs_render and not render_ok:
             print(f"SKIP  {desc} (set MOTION_LAB_NODE_DIR)")
@@ -322,6 +343,13 @@ def main() -> int:
         if desc in PLATFORM_ONLY and not sys.platform.startswith(PLATFORM_ONLY[desc][0]):
             print(f"SKIP  {desc} ({PLATFORM_ONLY[desc][1]})")
             continue
+        if sel not in verified_baselines:
+            base = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-x",
+                                   "tests/", "-k", sel], cwd=SRC, capture_output=True, text=True)
+            if base.returncode != 0 or "passed" not in base.stdout:
+                print(f"ERROR baseline failed or skipped for -k {sel} (exit {base.returncode}):\n{base.stdout[-800:]}{base.stderr[-400:]}")
+                return 2
+            verified_baselines.add(sel)
         work = Path(tempfile.mkdtemp(prefix="mut_motionlab_"))
         try:
             shutil.copytree(SRC, work / "s", ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
