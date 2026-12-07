@@ -8,7 +8,8 @@ versioning and releasing a skill.
 
 - Read the skill's own `SKILL.md` first, then its tests and the workflow in `.github/workflows/` that
   runs them, where it has them.
-- For work of several steps, keep a section in `PLANS.md`: scope, constraints, milestones, verification.
+- For work of several steps, write a section in `PLANS.md` before coding (scope, constraints, milestones,
+  verification) and update it at each checkpoint and major decision.
 - The root has no build and no `make`. Run the tests of the skill you changed as its workflow does, or
   directly when no workflow runs them.
 - After any change to a skill, run from the root:
