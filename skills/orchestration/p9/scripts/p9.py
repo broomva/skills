@@ -878,6 +878,10 @@ class P20Requirement:
     public_api_paths: tuple[str, ...] = _ALWAYS_REVIEW_PATHS  # any match needs P20
 
 
+# The check the governance tier turns on. The parser refuses a policy whose tier drops it.
+_TIER_CHECK = "stability-check"
+
+
 @dataclass(frozen=True)
 class GovernanceTier:
     """The stricter gate for L3 paths, in place of a human click."""
@@ -892,6 +896,9 @@ class MergeGates:
     aggregate_checks: tuple[str, ...] = _DEFAULT_AGGREGATE_CHECKS
     p20: P20Requirement = field(default_factory=P20Requirement)
     governance: GovernanceTier = field(default_factory=GovernanceTier)
+    # True only through `borrowed_policy`: these gates come from another repo's
+    # policy, and the PR's base runs no `stability-check`. No YAML key sets it.
+    tier_absent: bool = False
 
 
 @dataclass(frozen=True)
@@ -1664,7 +1671,7 @@ class PRGateFacts:
     deletions: int = 0
     changed_files: int = 0
     files: list = field(default_factory=list)          # repo-relative paths
-    required_checks: list | None = None                # [{name, bucket}]
+    required_checks: list | None = None                # [{name, bucket}]; [] = GitHub says none is required
     all_checks: list | None = None                     # [{name, bucket}]
     behind_by: int | None = None
     base_delta_files: list | None = None               # files the base changed since this branch forked
@@ -1712,6 +1719,13 @@ def up_to_date(g: MergeGates, f: PRGateFacts) -> tuple[bool, str]:
     if overlap:
         return False, where + f"; the base changed this PR's files {overlap[:5]}"
     return True, where + "; the base's new commits touch none of this PR's files"
+
+
+def tier_check_absent(g: MergeGates, f: PRGateFacts) -> bool:
+    """`stability-check` cannot run here: a borrowed policy, no workflow on the base names it, and no
+    run of that name is on the PR. Unreadable checks are not an absence."""
+    return (g.tier_absent and f.all_checks is not None
+            and not any((c.get("name") or "").split(" / ")[-1] == _TIER_CHECK for c in f.all_checks))
 
 
 def governance_paths_touched(g: MergeGates, f: PRGateFacts) -> list[str]:
@@ -1799,6 +1813,27 @@ def _p20_recorded_binds(g: MergeGates, f: PRGateFacts, m: P20Marker | None) -> s
             f"mentions P20-VERDICT can be edited")
 
 
+def _unprotected_checks(g: MergeGates, f: PRGateFacts) -> tuple[bool, str]:
+    """`required_checks` for a repo with no policy, no `stability-check` and no required check (BRO-4391).
+
+    Nothing server-side names the checks that matter, so all of them do: every check that is not a
+    review bot's must have passed (a skipped one is neutral), at least one must have run that is not
+    an aggregate, and a P20 pass must cover the head at any size. A repo with no CI does not pass."""
+    real = [c for c in f.all_checks if not _is_bot(c.get("name") or "", g.review_bots)]
+    red = [f"{c.get('name')}={c.get('bucket')}" for c in real
+           if c.get("bucket") not in ("pass", "skipping")]
+    if red:
+        return False, "no check is required here, so every check must pass; not green: " + ", ".join(red)
+    ran = [c.get("name") or "?" for c in real
+           if c.get("bucket") == "pass" and (c.get("name") or "") not in g.aggregate_checks]
+    if not ran:
+        return False, "no check is required here and none ran, so nothing vouches for this PR"
+    ok, why = _p20_verdict(g, f, latest_p20_marker(f.comments, g.review_bots))
+    if not ok:
+        return False, f"no check is required here, so a P20 pass is needed at any size: {why}"
+    return True, "no check is required here; every check that ran is green: " + ", ".join(ran)
+
+
 def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
     """Pure: judge one PR's facts against the gates. Merge iff every result is
     ok. Every gate is evaluated (no short-circuit) so a block names ALL causes."""
@@ -1820,6 +1855,8 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
 
     if f.required_checks is None:
         gate("required_checks", False, "required checks could not be read")
+    elif tier_check_absent(g, f) and not f.required_checks:
+        gate("required_checks", *_unprotected_checks(g, f))
     else:
         real = [c for c in f.required_checks
                 if not _is_bot(c.get("name") or "", g.review_bots)]
@@ -1897,13 +1934,15 @@ def evaluate_merge_gates(g: MergeGates, f: PRGateFacts) -> list[GateResult]:
             # Every run carrying the name must pass: with a duplicate name, a
             # later green run must not mask a red one.
             bad = []
-            for n in g.governance.required_checks:
+            names = [n for n in g.governance.required_checks
+                     if n != _TIER_CHECK or not tier_check_absent(g, f)]
+            for n in names:
                 runs = [c.get("bucket") for c in f.all_checks if c.get("name") == n]
                 if not runs or any(b != "pass" for b in runs):
                     bad.append(f"{n}={','.join(runs) or 'absent'}")
             gate("governance_checks", not bad,
                  ("not passing: " + ", ".join(bad)) if bad
-                 else "passing: " + ", ".join(g.governance.required_checks))
+                 else "passing: " + (", ".join(names) or f"none asked, {_TIER_CHECK} does not run here"))
     return out
 
 
@@ -1943,6 +1982,27 @@ def _compare_files(repo: str, basehead: str) -> tuple[str | None, list | None]:
     return data.get("status"), paths
 
 
+def _required_checks(pr: int, repo: str) -> list | None:
+    """The PR's required checks; [] when gh says none is reported; None when unreadable.
+
+    gh has no JSON for "none": it exits 1 with a sentence on stderr. A required check that has not
+    reported yet reads the same way, but GitHub then holds the PR BLOCKED, which the `mergeable` gate
+    refuses."""
+    try:
+        out = subprocess.run(["gh", "pr", "checks", str(pr), "--repo", repo, "--required",
+                              "--json", "name,bucket"],
+                             capture_output=True, text=True, timeout=60, check=False)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    if not out.stdout.strip():
+        return [] if out.stderr.startswith("no required checks reported on ") else None
+    try:
+        data = json.loads(out.stdout)
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, list) else None
+
+
 def gather_pr_gate_facts(pr: int, repo: str, g: MergeGates,
                          listing: "PRListing | None" = None,
                          base_sha: str | None = None) -> PRGateFacts:
@@ -1978,9 +2038,7 @@ def gather_pr_gate_facts(pr: int, repo: str, g: MergeGates,
         f.files = list(listing.paths)
         f.unmeasured = list(listing.unmeasured)
 
-    req = _gh_json(["gh", "pr", "checks", str(pr), "--repo", repo, "--required",
-                    "--json", "name,bucket"], any_rc=True)
-    f.required_checks = req if isinstance(req, list) else None
+    f.required_checks = _required_checks(pr, repo)
 
     if f.base and f.head_sha:
         # With a pinned base (the commit the policy was read at), compare
@@ -2007,6 +2065,42 @@ def gather_pr_gate_facts(pr: int, repo: str, g: MergeGates,
                      "--json", "name,bucket"], any_rc=True)
     f.all_checks = allc if isinstance(allc, list) else None
     return f
+
+
+def _base_runs_tier(repo: str, sha: str) -> bool:
+    """Whether a workflow on the base names `stability-check`. Only a complete read that finds none is
+    a no: an unreadable, truncated or malformed answer keeps the tier."""
+    owner, _, name = repo.partition("/")
+    # A missing folder and a missing commit both read as a null tree, so the commit is read beside it.
+    q = ("query($o:String!,$n:String!,$c:String!,$t:String!){repository(owner:$o,name:$n){"
+         "commit:object(expression:$c){oid} tree:object(expression:$t){... on Tree{"
+         "entries{type object{... on Blob{text isTruncated}}}}}}}")
+    data = _gh_json(["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={owner}", "-f", f"n={name}",
+                     "-f", f"c={sha}", "-f", f"t={sha}:.github/workflows"])
+    try:
+        found = data["data"]["repository"]
+        if found["commit"]["oid"] != sha:
+            return True
+        if found["tree"] is None:
+            return False
+        entries = found["tree"]["entries"]
+        if not isinstance(entries, list):
+            return True
+        blobs = [e["object"] for e in entries if e["type"] == "blob"]
+        return any(b["isTruncated"] or _TIER_CHECK in b["text"] for b in blobs)
+    except (KeyError, TypeError):
+        return True
+
+
+def borrowed_policy(am: AutoMergePolicy, *, runs_tier: bool) -> AutoMergePolicy:
+    """`am` as it applies to a repo it does not belong to (BRO-4391).
+
+    The governance tier asks for `stability-check`. Where that check cannot run (`tier_check_absent`)
+    the tier asks everything but that check, strata A, B and C included, and `_unprotected_checks`
+    judges a PR with no required check. Every other gate and every blocking rule stays."""
+    if am.gates is None or runs_tier:
+        return am
+    return dataclasses.replace(am, gates=dataclasses.replace(am.gates, tier_absent=True))
 
 
 def authoritative_auto_merge_policy(
@@ -2044,7 +2138,8 @@ def authoritative_auto_merge_policy(
         if any(p.lower().endswith(".control/policy.yaml") for p in touched):
             return None, ("the PR adds a policy file its base does not have; "
                           "a policy cannot authorize its own introduction")
-        return local, "local policy (the PR's repo has none on its base)"
+        return (borrowed_policy(local, runs_tier=_base_runs_tier(repo, base)),
+                "local policy, borrowed (the PR's repo has none on its base)")
     return None, f"base policy unreadable: {out.stderr.strip()[:160]}"
 
 

@@ -479,7 +479,7 @@ moved base blocks, and so does a PR retargeted to another base in between.
 | `classifiable` | head/base read; file list not truncated | FAIL |
 | `open` | `OPEN` and not draft | FAIL |
 | `mergeable` | `MERGEABLE`, `mergeStateStatus ∈ {CLEAN, UNSTABLE, HAS_HOOKS}` | FAIL |
-| `required_checks` | every required check `pass` (every run with that name), and at least one that is not a review bot | FAIL |
+| `required_checks` | every required check `pass` (every run with that name), and at least one that is not a review bot. Under a borrowed policy, in a repo that runs no `stability-check` and requires no check: every check that is not a review bot's passed or was skipped, at least one that is not an aggregate ran and passed, and a P20 pass covers the PR at any size | FAIL |
 | `up_to_date` | 0 commits behind base, at a recorded base tip | FAIL |
 | `no_changes_requested` | no reviewer's latest *opinionated* review is `CHANGES_REQUESTED`. A later COMMENTED review does not withdraw it; a later APPROVED or DISMISSED one does. (gh preloads every page of reviews and comments.) | FAIL |
 | `threads_resolved` | 0 unresolved review threads (more than 100 threads block) | FAIL |
@@ -556,8 +556,12 @@ down) waits for one.
 from the PR's base ref (URL-encoded), not from the checkout. Reading the
 checkout let a PR be judged by its own policy edit. The fallbacks:
 
-- **No policy file on base:** the local one applies, unless the PR is the one
-  introducing it.
+- **No policy file on base:** the local one applies, borrowed, unless the PR is
+  the one introducing it. A borrowed policy's governance tier applies whole where
+  a workflow on the base names `stability-check`, or where that check ran on the PR.
+  Elsewhere the check cannot run, so the tier asks everything but that one check:
+  strata A, B and C, any other check it lists, and a current branch (BRO-4391). A repo with no policy and no CI does
+  not auto-merge.
 - **Base ref missing** (`No commit found for the ref`) or **an unreadable
   policy:** blocks.
 
@@ -606,7 +610,10 @@ policy carries keys for its own tooling can still be watched (BRO-2957).
   against that. Pinning its aggregate check to the GitHub Actions app is the
   repo-side hardening for check-name spoofing.
 - **A repo with no policy on base** (e.g. broomva/skills) is judged by the
-  local walk-up policy, meaning the operator's workspace checkout.
+  local walk-up policy, meaning the operator's workspace checkout, borrowed as
+  described above. Where that repo also requires no check, the gate sees only the
+  checks registered so far: one that registers after the gate read does not hold
+  the merge. Requiring the check in a ruleset is the repo-side fix.
 - **Merge skew.** Between the base re-check and GitHub's merge there is a
   sub-second window. A base that moves inside it merges an untested
   combination, the same as a human click on a ruleset without "require up to
