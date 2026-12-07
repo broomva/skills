@@ -370,8 +370,8 @@ def _block_diff(a: tuple[float, float, float], b: tuple[float, float, float]) ->
 def _validate_pops_thresholds(sudden: float, still: float, cut: float) -> None:
     if not (math.isfinite(sudden) and math.isfinite(still) and math.isfinite(cut)):
         raise ValueError("pops thresholds (sudden, still, cut) must be finite numbers")
-    if still < 0.0 or sudden <= still or sudden > 255.0:
-        raise ValueError(f"invalid thresholds: require 0 <= still ({still}) < sudden ({sudden}) <= 255")
+    if still <= 0.0 or sudden <= still or sudden >= 255.0:
+        raise ValueError(f"invalid thresholds: require 0 < still ({still}) < sudden ({sudden}) < 255")
     if not (0.0 <= cut <= 1.0):
         raise ValueError(f"invalid --cut ({cut}): must lie within [0.0, 1.0]")
 
@@ -402,7 +402,7 @@ def pops(args) -> int:
                 d_next = [_block_diff(cur_b[i], next_b[i]) for i in range(total_blocks)]
                 cut_prev_frac = sum(1 for d in d_prev if d > args.sudden) / total_blocks
                 cut_next_frac = sum(1 for d in d_next if d > args.sudden) / total_blocks
-                t_sec = round(cur_idx / float(video.fps), 4)
+                t_sec = round(video.timestamps[cur_idx] if cur_idx < len(video.timestamps) else cur_idx / float(video.fps), 4)
                 if cut_prev_frac <= args.cut and cut_next_frac <= args.cut:
                     d_span = [_block_diff(prev_b[i], next_b[i]) for i in range(total_blocks)]
                     flash_blocks = sum(
@@ -478,10 +478,13 @@ def blend_onion_frames(frames: list[bytes]) -> bytes:
 
 def onion(args) -> int:
     """Render an alpha-weighted multi-frame trajectory PNG/JPG across [from_frame, to_frame]."""
+    raw_ext = args.out.suffix.lower()
+    if raw_ext not in (".png", ".jpg", ".jpeg"):
+        raise ValueError(f"onion --out must end in .png, .jpg, or .jpeg (got {args.out.name!r})")
     out_path = args.out.resolve()
     ext = out_path.suffix.lower()
     if ext not in (".png", ".jpg", ".jpeg"):
-        raise ValueError(f"onion --out must end in .png, .jpg, or .jpeg (got {out_path.name!r})")
+        raise ValueError(f"onion --out target must end in .png, .jpg, or .jpeg (got {out_path.name!r})")
     in_path = args.input.resolve()
     if in_path == out_path or (out_path.exists() and os.path.samefile(in_path, out_path)):
         raise ValueError(f"refusing to overwrite input {args.input} with onion output {args.out}")

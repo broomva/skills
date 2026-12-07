@@ -643,7 +643,7 @@ async function main() {
           flags.static = !o.allowStatic;
         }
       }
-      const driftPicks = [...new Set([rangeStart, Math.floor((rangeStart + rangeEnd) / 2), rangeEnd])];
+      const driftPicks = [...new Set([rangeStart, Math.min(rangeEnd, rangeStart + Math.floor(rangeCount / 2)), rangeEnd])];
       const drifting = [];
       for (const i of driftPicks) {
         const d = await drifts(page, i / o.fps, errors, o.transparent);
@@ -671,7 +671,7 @@ async function main() {
       // frames come in the same order, so an in-order --verify-all passed an
       // impure page with zero mismatches. Reverse order breaks that replay.
       const picks = o.verifyAll ? Array.from({ length: rangeCount }, (_, i) => rangeEnd - i)
-        : [...new Set([rangeStart, Math.floor((rangeStart + rangeEnd) / 2), rangeEnd])].filter((i) => i >= 0);
+        : [...new Set([rangeStart, Math.min(rangeEnd, rangeStart + Math.floor(rangeCount / 2)), rangeEnd])].filter((i) => i >= 0);
       const v = await openAt(browser, o, url.href, probeTimes);
       errors.push(...v.errors.map((e) => `verify: ${e}`));
       blocked.push(...v.blocked);

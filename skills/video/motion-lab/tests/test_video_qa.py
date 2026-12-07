@@ -286,6 +286,8 @@ def test_pops_catches_flash_and_step_but_ignores_full_cut(tmp_path):
     assert cli("pops", video, "--cut", "nan", "--fail-on-pop").returncode == 2
     assert cli("pops", video, "--cut", "1.5", "--fail-on-pop").returncode == 2
     assert cli("pops", video, "--still", "25", "--sudden", "20", "--fail-on-pop").returncode == 2
+    assert cli("pops", video, "--still", "0", "--fail-on-pop").returncode == 2
+    assert cli("pops", video, "--sudden", "255", "--fail-on-pop").returncode == 2
 
 
 @needs_ffmpeg
@@ -316,3 +318,6 @@ def test_onion_blends_moving_trajectory_progressively(tmp_path):
     assert cli("onion", video, "--out", video).returncode == 2
     assert video.read_bytes() == orig_bytes
     assert cli("onion", video, "--out", tmp_path / "bad.mp4").returncode == 2
+    alias_gif = tmp_path / "alias.gif"
+    alias_gif.symlink_to(tmp_path / "target.png")
+    assert cli("onion", video, "--out", alias_gif).returncode == 2
