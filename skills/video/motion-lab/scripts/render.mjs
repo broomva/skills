@@ -440,14 +440,14 @@ async function frameAtUnsafe(page, t) {
 
 async function drawIdsOverlay(page) {
   await page.evaluate(() => {
-    const prev = document.getElementById('__ml-ids-overlay');
-    if (prev) prev.remove();
+    const key = Symbol.for('motionLab.idsOverlayNode');
+    const prev = window[key];
+    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
     const root = document.createElement('div');
-    root.id = '__ml-ids-overlay';
     root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;';
     const seen = document.querySelectorAll('[id], [data-shot]');
     for (const el of seen) {
-      if (el === root || el.id === '__ml-ids-overlay') continue;
+      if (el === root) continue;
       const tag = el.tagName ? el.tagName.toLowerCase() : '';
       if (tag === 'html' || tag === 'body' || tag === 'script' || tag === 'style' || tag === 'head') continue;
       const r = el.getBoundingClientRect();
@@ -462,14 +462,17 @@ async function drawIdsOverlay(page) {
       box.appendChild(lbl);
       root.appendChild(box);
     }
+    window[key] = root;
     document.documentElement.appendChild(root);
   });
 }
 
 async function clearIdsOverlay(page) {
   await page.evaluate(() => {
-    const prev = document.getElementById('__ml-ids-overlay');
-    if (prev) prev.remove();
+    const key = Symbol.for('motionLab.idsOverlayNode');
+    const prev = window[key];
+    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+    delete window[key];
   });
 }
 
@@ -559,8 +562,11 @@ async function main() {
         if (drive === null && !info.threw) drive = info;
         try {
           if (o.ids) await drawIdsOverlay(workerPage);
-          await workerPage.screenshot({ path: framePath(i), omitBackground: Boolean(o.transparent), timeout: FRAME_TIMEOUT_MS });
-          if (o.ids) await clearIdsOverlay(workerPage);
+          try {
+            await workerPage.screenshot({ path: framePath(i), omitBackground: Boolean(o.transparent), timeout: FRAME_TIMEOUT_MS });
+          } finally {
+            if (o.ids) await clearIdsOverlay(workerPage);
+          }
         } catch (e) {
           workerErrors.push(`screenshot(${i}): ${String(e.message || e).split('\n')[0]}`);
           aborted = true;
@@ -679,8 +685,11 @@ async function main() {
         let again;
         try {
           if (o.ids) await drawIdsOverlay(v.page);
-          again = await v.page.screenshot({ omitBackground: Boolean(o.transparent), timeout: FRAME_TIMEOUT_MS });
-          if (o.ids) await clearIdsOverlay(v.page);
+          try {
+            again = await v.page.screenshot({ omitBackground: Boolean(o.transparent), timeout: FRAME_TIMEOUT_MS });
+          } finally {
+            if (o.ids) await clearIdsOverlay(v.page);
+          }
         } catch (e) {
           errors.push(`verify screenshot(${i}): ${String(e.message || e).split('\n')[0]}`);
           verifyAborted = true;

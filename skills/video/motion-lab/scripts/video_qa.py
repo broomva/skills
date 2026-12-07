@@ -12,6 +12,7 @@ from functools import lru_cache
 from itertools import count, islice
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -366,8 +367,18 @@ def _block_diff(a: tuple[float, float, float], b: tuple[float, float, float]) ->
     return (abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])) / 3.0
 
 
+def _validate_pops_thresholds(sudden: float, still: float, cut: float) -> None:
+    if not (math.isfinite(sudden) and math.isfinite(still) and math.isfinite(cut)):
+        raise ValueError("pops thresholds (sudden, still, cut) must be finite numbers")
+    if still < 0.0 or sudden <= still or sudden > 255.0:
+        raise ValueError(f"invalid thresholds: require 0 <= still ({still}) < sudden ({sudden}) <= 255")
+    if not (0.0 <= cut <= 1.0):
+        raise ValueError(f"invalid --cut ({cut}): must lie within [0.0, 1.0]")
+
+
 def pops(args) -> int:
-    """Detect single-frame visual Flash/Step discontinuities via 8x8 block 3-frame windows."""
+    """Detect single-frame visual Flash/Step discontinuities via 8x8 block 3/4-frame windows."""
+    _validate_pops_thresholds(args.sudden, args.still, args.cut)
     video = probe(args.input)
     if video.fps <= 0 or video.width <= 0 or video.height <= 0:
         raise ValueError("video must have positive fps and dimensions")
@@ -388,32 +399,37 @@ def pops(args) -> int:
             if prev_b is not None and cur_b is not None:
                 cur_idx = idx - 1
                 d_prev = [_block_diff(prev_b[i], cur_b[i]) for i in range(total_blocks)]
-                cut_frac = sum(1 for d in d_prev if d > args.sudden) / total_blocks
-                if cut_frac <= args.cut:
-                    d_next = [_block_diff(cur_b[i], next_b[i]) for i in range(total_blocks)]
+                d_next = [_block_diff(cur_b[i], next_b[i]) for i in range(total_blocks)]
+                cut_prev_frac = sum(1 for d in d_prev if d > args.sudden) / total_blocks
+                cut_next_frac = sum(1 for d in d_next if d > args.sudden) / total_blocks
+                t_sec = round(cur_idx / float(video.fps), 4)
+                if cut_prev_frac <= args.cut and cut_next_frac <= args.cut:
                     d_span = [_block_diff(prev_b[i], next_b[i]) for i in range(total_blocks)]
                     flash_blocks = sum(
                         1 for i in range(total_blocks)
                         if d_prev[i] > args.sudden and d_next[i] > args.sudden and d_span[i] < args.still
                     )
-                    step_blocks = 0
-                    if prev2_b is not None:
-                        d_pre = [_block_diff(prev2_b[i], prev_b[i]) for i in range(total_blocks)]
-                        step_blocks = sum(
-                            1 for i in range(total_blocks)
-                            if d_pre[i] < args.still and d_prev[i] > args.sudden and d_next[i] < args.still
-                        )
-                    t_sec = round(cur_idx / float(video.fps), 4)
                     if flash_blocks >= args.min_flash_blocks:
                         flashes.append({"frame": cur_idx, "time_s": t_sec, "kind": "flash", "blocks": flash_blocks})
+                if cut_prev_frac <= args.cut and prev2_b is not None:
+                    d_pre = [_block_diff(prev2_b[i], prev_b[i]) for i in range(total_blocks)]
+                    step_blocks = sum(
+                        1 for i in range(total_blocks)
+                        if d_pre[i] < args.still and d_prev[i] > args.sudden and d_next[i] < args.still
+                    )
                     if step_blocks >= args.min_step_blocks:
                         steps.append({"frame": cur_idx, "time_s": t_sec, "kind": "step", "blocks": step_blocks})
             prev2_b, prev_b, cur_b = prev_b, cur_b, next_b
 
-    clean = len(flashes) == 0 and len(steps) == 0
+    flash_evaluated = frames_checked >= 3
+    step_evaluated = frames_checked >= 4
+    insufficient_frames = not (flash_evaluated and step_evaluated)
+    clean = (not insufficient_frames) and len(flashes) == 0 and len(steps) == 0
     report = {
         "input": str(args.input),
         "frames_checked": frames_checked,
+        "evaluated": {"flash": flash_evaluated, "step": step_evaluated},
+        "insufficient_frames": insufficient_frames,
         "grid": {"width": grid_w, "height": grid_h, "block": block, "blocks": total_blocks},
         "thresholds": {
             "sudden": args.sudden,
@@ -431,7 +447,7 @@ def pops(args) -> int:
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        status = "PASS" if clean else "POPS"
+        status = "PASS" if clean else ("INSUFFICIENT_FRAMES" if insufficient_frames else "POPS")
         print(f"{status} {args.input}: {frames_checked} frames, {len(flashes)} flashes, {len(steps)} steps")
         for ev in flashes + steps:
             print(f"  {ev['kind']} frame {ev['frame']} ({ev['time_s']:.3f}s): {ev['blocks']} blocks")
@@ -439,34 +455,36 @@ def pops(args) -> int:
 
 
 def blend_onion_frames(frames: list[bytes]) -> bytes:
-    """Blend ordered RGB24 frames with progressive weights (earlier fainter, latest full)."""
+    """Blend ordered RGB24 frames with monotonic weights (earlier fainter, latest strongest)."""
     if not frames:
         raise ValueError("onion requires at least one frame")
     n_bytes = len(frames[0])
     if any(len(f) != n_bytes for f in frames):
         raise ValueError("all onion frames must share the same byte length")
-    if len(frames) == 1:
-        return bytes(frames[0])
-    base = frames[0]
-    out = bytearray(base)
     m = len(frames)
-    for k in range(1, m):
-        cur = frames[k]
-        weight = 0.25 + 0.75 * (k / (m - 1))
-        inv = 1.0 - weight
-        for i in range(0, n_bytes, 3):
-            dr = cur[i] - base[i]
-            dg = cur[i + 1] - base[i + 1]
-            db = cur[i + 2] - base[i + 2]
-            if abs(dr) + abs(dg) + abs(db) > 12:
-                out[i] = int(out[i] * inv + cur[i] * weight + 0.5)
-                out[i + 1] = int(out[i + 1] * inv + cur[i + 1] * weight + 0.5)
-                out[i + 2] = int(out[i + 2] * inv + cur[i + 2] * weight + 0.5)
+    if m == 1:
+        return bytes(frames[0])
+    weights = [0.20 + 0.80 * ((k / (m - 1)) ** 1.5) for k in range(m)]
+    w_sum = sum(weights)
+    norm_w = [w / w_sum for w in weights]
+    out = bytearray(n_bytes)
+    for i in range(n_bytes):
+        acc = 0.0
+        for k in range(m):
+            acc += frames[k][i] * norm_w[k]
+        out[i] = int(acc + 0.5)
     return bytes(out)
 
 
 def onion(args) -> int:
-    """Render an alpha-weighted multi-frame trajectory PNG across [from_frame, to_frame]."""
+    """Render an alpha-weighted multi-frame trajectory PNG/JPG across [from_frame, to_frame]."""
+    out_path = args.out.resolve()
+    ext = out_path.suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg"):
+        raise ValueError(f"onion --out must end in .png, .jpg, or .jpeg (got {out_path.name!r})")
+    in_path = args.input.resolve()
+    if in_path == out_path or (out_path.exists() and os.path.samefile(in_path, out_path)):
+        raise ValueError(f"refusing to overwrite input {args.input} with onion output {args.out}")
     video = probe(args.input)
     n_frames = len(video.timestamps)
     if n_frames == 0:
@@ -488,9 +506,8 @@ def onion(args) -> int:
     if not frames:
         raise ValueError("no frames decoded for onion trajectory")
     blended = blend_onion_frames(frames)
-    out_path = args.out.resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    is_png = out_path.suffix.lower() == ".png"
+    is_png = ext == ".png"
     enc_args = ("-c:v", "png", "-update", "1", "-f", "image2") if is_png else ("-q:v", "2", "-f", "mjpeg")
     subprocess.run(
         ffmpeg("-y", "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size",

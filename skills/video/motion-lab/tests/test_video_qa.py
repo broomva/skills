@@ -252,6 +252,8 @@ def test_pops_catches_flash_and_step_but_ignores_full_cut(tmp_path):
     assert r_info.returncode == 0, r_info.stdout + r_info.stderr
     rep = json.loads(r_info.stdout)
     assert rep["frames_checked"] == 11
+    assert rep["insufficient_frames"] is False
+    assert rep["evaluated"] == {"flash": True, "step": True}
     assert rep["pass"] is False
     assert [e["frame"] for e in rep["flash_events"]] == [2]
     assert [e["frame"] for e in rep["step_events"]] == [8]
@@ -264,6 +266,26 @@ def test_pops_catches_flash_and_step_but_ignores_full_cut(tmp_path):
     r_clean = cli("pops", clean, "--grid-w", W, "--grid-h", H, "--block", 8, "--fail-on-pop", "--json")
     assert r_clean.returncode == 0
     assert json.loads(r_clean.stdout)["pass"] is True
+
+    # Outgoing cut on the Flash window: 2-block highlight before full-frame cut must NOT report a Flash
+    outgoing_cut_frame = _rect_frame(WHITE, BLACK, 8, 8, 16, 16)
+    out_cut_video = encode(tmp_path / "out_cut.mp4", [dark, dark, flash, outgoing_cut_frame, outgoing_cut_frame, outgoing_cut_frame])
+    r_out = cli("pops", out_cut_video, "--grid-w", W, "--grid-h", H, "--block", 8, "--fail-on-pop", "--json")
+    assert r_out.returncode == 0, r_out.stdout + r_out.stderr
+    assert json.loads(r_out.stdout)["flash_events"] == []
+
+    # Insufficient frames (<4) fails closed under --fail-on-pop
+    one_frame = encode(tmp_path / "one.mp4", [dark])
+    r_one = cli("pops", one_frame, "--grid-w", W, "--grid-h", H, "--block", 8, "--fail-on-pop", "--json")
+    assert r_one.returncode == 1
+    rep_one = json.loads(r_one.stdout)
+    assert rep_one["pass"] is False and rep_one["insufficient_frames"] is True
+    assert rep_one["evaluated"] == {"flash": False, "step": False}
+
+    # Invalid/NaN thresholds rejected with exit 2 (never silently disabling detection)
+    assert cli("pops", video, "--cut", "nan", "--fail-on-pop").returncode == 2
+    assert cli("pops", video, "--cut", "1.5", "--fail-on-pop").returncode == 2
+    assert cli("pops", video, "--still", "25", "--sudden", "20", "--fail-on-pop").returncode == 2
 
 
 @needs_ffmpeg
@@ -278,6 +300,19 @@ def test_onion_blends_moving_trajectory_progressively(tmp_path):
     w, h, px = jpg_rgb(out)
     assert (w, h) == (W, H)
     assert px(2, 2)[0] < 10
-    early_luma = px(18, 16)[0]
-    late_luma = px(54, 16)[0]
-    assert 40 < early_luma < late_luma and late_luma > 230
+    p0, p1, p4 = px(6, 16)[0], px(18, 16)[0], px(54, 16)[0]
+    assert 10 < p0 < p1 < p4
+
+    # Two-sample onion must render pose 0 clearly fainter than pose 1 (not both 255)
+    out2 = tmp_path / "onion2.png"
+    r2 = cli("onion", video, "--from", "0", "--to", "4", "--samples", "2", "--width", W, "--height", H, "--out", out2, "--json")
+    assert r2.returncode == 0
+    _, _, px2 = jpg_rgb(out2)
+    assert 25 < px2(6, 16)[0] < 80
+    assert px2(54, 16)[0] > 190
+
+    # Refuse overwriting the source video or unsupported extensions
+    orig_bytes = video.read_bytes()
+    assert cli("onion", video, "--out", video).returncode == 2
+    assert video.read_bytes() == orig_bytes
+    assert cli("onion", video, "--out", tmp_path / "bad.mp4").returncode == 2

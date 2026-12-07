@@ -800,11 +800,13 @@ def test_verify_check_pops_pass_fail_and_missing_script(tmp_path: Path) -> None:
 
     mp4 = tmp_path / "clip.mp4"
     mp4.write_bytes(b"fake-mp4")
+    expected_pops_argv = ["pops", str(mp4.resolve()), "--fail-on-pop", "--json"]
 
+    # Pass case: assert exact subprocess args passed to video_qa.py pops
     root_ok = tmp_path / "skills_ok"
     _w(
         root_ok / "motion-lab/scripts/video_qa.py",
-        'import json, sys\nprint(json.dumps({"pass": True, "cmd": sys.argv[1]}))\nsys.exit(0)\n',
+        f'import json, sys\nif sys.argv[1] == "pops":\n    assert sys.argv[1:] == {expected_pops_argv!r}, sys.argv[1:]\nprint(json.dumps({{"pass": True, "cmd": sys.argv[1]}}))\nsys.exit(0)\n',
     )
     _w(
         root_ok / "soundcraft/scripts/audio_qa.py",
@@ -814,10 +816,11 @@ def test_verify_check_pops_pass_fail_and_missing_script(tmp_path: Path) -> None:
     assert rc == 0 and receipt["ok"] is True
     assert receipt["gates"]["video_pops"]["passed"] is True
 
+    # Fail case: pops exits 1 with pass=False
     root_pop = tmp_path / "skills_pop"
     _w(
         root_pop / "motion-lab/scripts/video_qa.py",
-        'import json, sys\nif sys.argv[1] == "pops":\n    print(json.dumps({"pass": False, "flash_count": 1}))\n    sys.exit(1)\nprint(json.dumps({"pass": True}))\nsys.exit(0)\n',
+        f'import json, sys\nif sys.argv[1] == "pops":\n    assert sys.argv[1:] == {expected_pops_argv!r}, sys.argv[1:]\n    print(json.dumps({{"pass": False, "flash_count": 1}}))\n    sys.exit(1)\nprint(json.dumps({{"pass": True}}))\nsys.exit(0)\n',
     )
     _w(
         root_pop / "soundcraft/scripts/audio_qa.py",
@@ -826,3 +829,13 @@ def test_verify_check_pops_pass_fail_and_missing_script(tmp_path: Path) -> None:
     receipt_fail, rc_fail = filmcraft.run_verify(mp4, skills_root=root_pop, check_pops=True, which_fn=lambda _: None)
     assert rc_fail == 1 and receipt_fail["ok"] is False
     assert "video_pops" in receipt_fail["failed_gates"]
+
+    # Missing motion-lab script fails closed with exit 2 and names video_pops in missing_tools
+    root_miss = tmp_path / "skills_miss"
+    _w(
+        root_miss / "soundcraft/scripts/audio_qa.py",
+        'import json, sys\nprint(json.dumps({"passed": True}))\nsys.exit(0)\n',
+    )
+    receipt_miss, rc_miss = filmcraft.run_verify(mp4, skills_root=root_miss, check_pops=True, which_fn=lambda _: None)
+    assert rc_miss == 2 and receipt_miss["ok"] is False
+    assert "video_pops" in receipt_miss["missing_tools"]

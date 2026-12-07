@@ -595,6 +595,7 @@ def test_transparent_flag_preserves_png_alpha(tmp_path):
         assert rgba[(60 * 64 + 60) * 4 + 3] == 0
         assert rgba[(10 * 64 + 10) * 4 + 3] > 100
 
+@needs_playwright
 def test_range_render_and_ids_overlay(tmp_path):
     full, partial, overlay = tmp_path / "full", tmp_path / "partial", tmp_path / "overlay"
     assert render("good.html", full, "--no-sheet").returncode == 0
@@ -611,14 +612,15 @@ def test_range_render_and_ids_overlay(tmp_path):
     bad = render("good.html", tmp_path / "bad", "--from", "8", "--to", "4", "--no-sheet")
     assert bad.returncode == 2
 
+    # --ids must annotate elements, stay pure under --verify, and NEVER delete a page-owned #__ml-ids-overlay element
     page = tmp_path / "ids.html"
     page.write_text("""<!doctype html><body style="margin:0;background:#050814">
-        <div id="hero-card" style="position:fixed;left:40px;top:40px;width:200px;height:100px;background:#0d152a"></div>
-        <script>window.renderAt = (t) => { document.getElementById('hero-card').style.left = (40 + t * 20) + 'px'; };</script>
+        <div id="__ml-ids-overlay" style="position:fixed;left:40px;top:40px;width:200px;height:100px;background:#0d152a"></div>
+        <script>window.renderAt = (t) => { document.getElementById('__ml-ids-overlay').style.left = (40 + t * 20) + 'px'; };</script>
         </body>""")
     clean_out = tmp_path / "ids_clean"
-    assert render(str(page), clean_out, "--seconds", "0.5", "--fps", "6", "--from", "0", "--to", "1", "--no-sheet").returncode == 0
-    r_ids = render(str(page), overlay, "--seconds", "0.5", "--fps", "6", "--from", "0", "--to", "1", "--ids", "--verify", "--no-sheet")
+    assert render(str(page), clean_out, "--seconds", "0.5", "--fps", "6", "--from", "0", "--to", "2", "--no-sheet").returncode == 0
+    r_ids = render(str(page), overlay, "--seconds", "0.5", "--fps", "6", "--from", "0", "--to", "2", "--ids", "--verify", "--no-sheet")
     assert r_ids.returncode == 0, r_ids.stdout + r_ids.stderr
     m_ids = json.loads(r_ids.stdout)
     assert m_ids["ids_overlay"] is True and m_ids["verify"]["pure"] is True
