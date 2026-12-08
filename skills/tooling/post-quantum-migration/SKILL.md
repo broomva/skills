@@ -47,8 +47,9 @@ not in the project being migrated.
 
 In every command in this file, a name in angle brackets is yours to fill in,
 and no command writes to a fixed path. `<skill>` is the folder this file is
-in. `<new file>` and `<new directory>` must not exist yet: the scanner refuses
-to write over anything, and a checkout cannot be made over a directory. Keep
+in. `<repository>` is the project's repository, as a path or a URL.
+`<new file>` and `<new directory>` must not exist yet: the scanner refuses
+to write over anything, and a clone cannot be made over a directory. Keep
 the quotes around what you fill in.
 
 | Command | What it reports | Exit codes |
@@ -69,10 +70,11 @@ names it, and is listed like a line that uses it. Reading the line is how you
 tell them apart.
 
 The scanner reads the directory it is given as it is on disk: uncommitted
-edits, untracked files and ignored files included. To inventory a commit, scan
-a fresh checkout of it, as the commands below do. In a working tree,
-`git status --short --ignored` lists what else a scan would read. Write the
-inventory outside the tree, or the next scan reads it.
+edits, untracked files and ignored files included, and without any file a
+sparse checkout left out. To inventory a commit, scan a fresh clone with that
+commit checked out, as the commands below do: a clone holds every tracked
+file of the commit and nothing else. Write the inventory outside the tree, or
+the next scan reads it.
 
 ## The flow
 
@@ -90,13 +92,15 @@ inventory outside the tree, or the next scan reads it.
 ### 2. Inventory
 
 ```bash
-git worktree add --detach "<new directory>" <base commit> \
+git clone --quiet "<repository>" "<new directory>" \
+  && git -C "<new directory>" checkout --quiet --detach <base commit> \
   && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
 ```
 
-The `&&` matters: if the checkout fails, there is nothing to scan. Check that
-the whole line ended with exit status 0: 3 means the inventory has a hole, 2
-that there is none.
+The `&&` matters: if the clone or the checkout fails, there is nothing to
+scan. Check that the whole line ended with exit status 0: 3 means the
+inventory has a hole, 2 that there is none. The commit must be one the
+repository holds, so commit before you inventory.
 
 Read the summary line it prints, including what it skipped. Then open the findings and **read the code at each one**. A finding
 is a lead produced by pattern matching, not a fact. For each confirmed finding
@@ -163,7 +167,8 @@ which commit the run was on.
 **b. The inventory, before and after, read against the change.**
 
 ```bash
-git worktree add --detach "<new directory>" <migrated commit> \
+git clone --quiet "<repository>" "<new directory>" \
+  && git -C "<new directory>" checkout --quiet --detach <migrated commit> \
   && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
 ```
 
@@ -192,8 +197,7 @@ The most common first step keeps the classical group as a fallback on the line
 that gains the hybrid one. Say in the pull request that the fallback is the
 owner's decision.
 
-When both inventories are in the pull request, remove each of the two
-checkouts with `git worktree remove "<directory>"`.
+When both inventories are in the pull request, delete the two clones.
 
 **c. The handshake.** For anything that listens on TLS, deploy the commit
 first, then ask the endpoint for the hybrid group the plan chose. This needs
@@ -243,7 +247,7 @@ ran. This needs an OpenSSH client that has the algorithm:
 
 ```bash
 ssh -Q kex                      # must name the algorithm, here mlkem768x25519-sha256
-ssh -o KexAlgorithms=mlkem768x25519-sha256 -v <host> exit 2> "<new file>"; echo "ssh exit status: $?"
+ssh -o ControlMaster=no -o ControlPath=none -o KexAlgorithms=mlkem768x25519-sha256 -v <host> exit 2> "<new file>"; echo "ssh exit status: $?"
 grep -e 'kex: algorithm' -e 'no matching key exchange' "<that file>"
 ```
 
@@ -255,9 +259,11 @@ the exit status is 0, and the line reads
 `kex: algorithm: mlkem768x25519-sha256`. A host that does not accept it ends
 the connection: the exit status is 255 and the log reads
 `no matching key exchange method found`. The exit status is also 255 when the
-login fails for any other reason, so read the log. Without the `-o` option the
-same command shows what this client's defaults negotiate. The lines were
-observed with OpenSSH 10.2.
+login fails for any other reason, so read the log. The two `Control` options
+make this run open its own connection: a connection shared with an earlier
+session skips the key exchange, and a log with no `kex: algorithm` line is no
+answer. Without the `KexAlgorithms` option the same command shows what this
+client's defaults negotiate. The lines were observed with OpenSSH 10.2.
 
 If the change has no endpoint (a library, a signing step), say so, and say
 what shows instead that the new algorithm is used: a test that exercises it.
@@ -330,7 +336,9 @@ Stop and ask before any of these. Prepare the change; do not make it.
   lockfile with another name is read as source.
 - A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
   link inside the tree (the directory you name may itself be one), a
-  submodule or other nested git repository, a pipe or device. The
+  submodule or other nested git repository, a pipe or device. A clone made as
+  in step 2 does not fetch submodules, and a Git LFS file is in it as the
+  pointer or the content, whichever the clone was given. The
   inventory counts the skipped ones by reason (`files_skipped`) and lists
   each file it looked at with what became of it (`files`). Read those before
   trusting an empty result. A skipped directory counts once and the files
