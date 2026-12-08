@@ -262,6 +262,10 @@ def client_groups(openssl: str, timeout: float) -> tuple[list[str], str]:
 
     The list is empty when none of them is post-quantum.
     """
+    # The result is meant to be pasted into a pull request, so it names the
+    # program and never the path it was started from: a path under someone's
+    # home directory says who and where they are.
+    name = os.path.basename(openssl) or "openssl"
     try:
         r = _run([openssl, "list", "-tls-groups"], timeout)
     except OSError as exc:
@@ -270,18 +274,18 @@ def client_groups(openssl: str, timeout: float) -> tuple[list[str], str]:
         # in the command, and gets an error instead of a verdict.
         if os.sep in openssl:
             raise ValueError(f"--openssl {openssl!r} could not be started: {exc}") from None
-        return [], f"{openssl} could not be run: {exc}"
-    except subprocess.TimeoutExpired as exc:
-        return [], f"{openssl} could not be run: {exc}"
+        return [], f"{name} could not be run: {exc.strerror or type(exc).__name__}"
+    except subprocess.TimeoutExpired:
+        return [], f"{name} could not be run: no answer within {timeout:g} s"
     names = [n for n in re.split(r"[:\s]+", r.stdout) if re.fullmatch(r"[A-Za-z0-9_.-]+", n)] \
         if r.returncode == 0 else []
     safe = [n for n in names if _PQ_GROUP.search(n)]
     if not safe:
-        return [], f"`{openssl} list -tls-groups` names no post-quantum TLS group " \
+        return [], f"`{name} list -tls-groups` names no post-quantum TLS group " \
                    "(needs OpenSSL 3.5 or newer; --openssl PATH selects another one)"
     hybrid = [n for n in safe if not re.match(r"(?i)mlkem", n)]
     ordered = hybrid + [n for n in safe if n not in hybrid] + [n for n in names if n not in safe]
-    return ordered, f"`{openssl} list -tls-groups` names {', '.join(safe)}"
+    return ordered, f"`{name} list -tls-groups` names {', '.join(safe)}"
 
 
 def client_offers_pq(openssl: str, timeout: float) -> tuple[bool, str]:
@@ -310,18 +314,32 @@ def probe(target: str, servername: str | None, timeout: float, openssl: str) -> 
     try:
         r = _handshake([openssl, "s_client", "-connect", connect, *sni, "-groups", result["offered"],
                         "-showcerts"], timeout)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        result.update(verdict="indeterminate", reason=f"s_client did not finish: {exc}", notes=[])
+    except subprocess.TimeoutExpired:
+        result.update(verdict="indeterminate", notes=[],
+                      reason=f"s_client did not finish within {timeout:g} s")
+        return result
+    except OSError as exc:
+        result.update(verdict="indeterminate", notes=[],
+                      reason=f"s_client did not finish: {exc.strerror or type(exc).__name__}")
         return result
 
+    unread = 0
     for pem in _CERT.findall(r.stdout):
         try:
             x = _run([openssl, "x509", "-noout", "-text"], timeout, stdin=pem)
+            decoded = x.returncode == 0
         except (OSError, subprocess.TimeoutExpired):
-            continue
-        if x.returncode == 0:
-            result["chain"].append(parse_certificate_text(x.stdout))
+            decoded = False
+        # A certificate that could not be decoded keeps its place in the
+        # chain, with nothing known about it, and the result says so. Dropped
+        # silently, it would shift the ones after it and could leave a chain
+        # that looks free of classical keys because it looks empty.
+        result["chain"].append(parse_certificate_text(x.stdout) if decoded
+                               else {"key_algorithm": None, "key_bits": None, "curve": None})
+        unread += not decoded
     result.update(judge(r.stdout, r.stderr, r.returncode, result["chain"]))
+    if unread:
+        result["notes"].append("certificate-not-read")
     return result
 
 

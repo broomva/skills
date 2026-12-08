@@ -178,7 +178,7 @@ The `review` rows, and the question each one asks:
 |---|---|
 | `classical_on_changed_lines` | A classical name sits on a line this change added or edited. A fallback kept on purpose, or a new use? The count per file cannot tell: one use replacing another leaves it unchanged. |
 | `removed_with_file` | A name, classical or post-quantum, left together with its file. Deleted on purpose, or moved to where the scan does not read and still used from there? |
-| `changed_but_not_read` | This change added or changed a file the scan does not read: under `vendor`, a lockfile, a binary, a file over the size limit, a link, a submodule. What is in it, and is anything loaded from it? The tool does not guess where content went; it lists everything written out of its sight. A path you excluded is not listed. |
+| `changed_but_not_read` | This change added or changed a file the scan does not read: under `vendor`, a lockfile, a binary, a file over the size limit, a link, a submodule. A change of file mode alone counts. What is in it, and is anything loaded from it? The tool does not guess where content went; it lists everything written out of its sight. A path you excluded with `--exclude` is not listed, whatever kind of file it is. |
 | `not_comparable` | A file was read in one commit and not in the other (it grew past the size limit, turned binary), or could not be read at all. Its names are left out of the comparison in both directions. Read the file yourself. |
 | `switch_offs_removed` | A refusal of a classical name is gone. Did something at least as strict replace it? |
 | `switch_offs_added` | A new refusal of a classical name. Is it really one? The scanner recognises the form, not the meaning. |
@@ -208,9 +208,20 @@ python3 scripts/tls_probe.py probe host.example:443
 ```
 
 Deploy the commit first. The probe shows what the endpoint you name
-negotiates; nothing ties that endpoint to a commit except you. For SSH, check
-the negotiated key exchange yourself
-(`ssh -v <host> exit 2>&1 | grep 'kex: algorithm'`) and record the line. If
+negotiates; nothing ties that endpoint to a commit except you. Its output
+names the openssl program it used and not the path it was started from, so it
+can go into a pull request as it is.
+
+For SSH, check the negotiated key exchange yourself, and check that the
+connection went through. The line naming the algorithm is printed before the
+key exchange finishes, so on its own it proves nothing:
+
+```bash
+ssh -v <host> exit 2> ssh.log; echo "ssh exit status: $?"
+grep 'kex: algorithm' ssh.log
+```
+
+Record both: the exit status, which must be 0, and the line. If
 the change has no endpoint (a library, a signing step), say so, and say what
 shows instead that the new algorithm is used: a test that exercises it.
 
@@ -229,8 +240,11 @@ a real peer will. Do each of these that applies and record what happened:
   refused must match the fallback decision the owner made.
 - **Rollback.** Revert the change and confirm the service still works and the
   probe reports classical again. `inventory_delta.py --base-ref <the migrated
-  commit>` on the revert reports WORSE; against the original base it sees no
-  difference, because the revert is the original.
+  commit>` on the revert shows what was lost: WORSE, with the protection under
+  `protections_removed`, when the migration edited a file that is still
+  there; REVIEW, with it under `removed_with_file`, when the migration had
+  added the file and the revert deleted it. Against the original base it sees
+  no difference, because the revert is the original.
 
 ### 7. Deliver
 
@@ -298,7 +312,9 @@ Stop and ask before any of these. Prepare the change; do not make it.
 - What the probe did not ask. `tls_probe.py` reports the key exchange. It notes
   a classical certificate chain but does not fail on one, and it does not
   authenticate the peer: when openssl did not verify the certificate the
-  result carries the note `certificate-not-verified`.
+  result carries the note `certificate-not-verified`. A certificate it could
+  not decode keeps its place in `chain` with nothing known about it, and the
+  result carries the note `certificate-not-read`.
 - A connection the server refuses late. Once the handshake is done the probe
   waits one more second for the server to refuse the connection, which is
   what one that requires a client certificate does; it then gives no answer

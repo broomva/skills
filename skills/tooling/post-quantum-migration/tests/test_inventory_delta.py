@@ -194,6 +194,27 @@ def test_anything_written_where_the_scan_does_not_read_is_listed(repo, capsys, c
     code, report = run(base, capsys)
     assert code == 3 and review(report, "changed_but_not_read") == [
         {"path": "vendor/sign.conf", "state": "in-excluded-directory"}]
+def test_a_change_of_file_mode_alone_counts_as_a_change(repo, capsys):
+    # Same bytes, so the same blob id. The file became executable.
+    root, base = repo
+    base = commit(root, {"tool.bin": b"\x7fELF\x00"}, "a binary")
+    os.chmod(root / "tool.bin", 0o755)
+    commit(root, {}, "made executable")
+    code, report = run(base, capsys)
+    assert code == 3 and review(report, "changed_but_not_read") == [{"path": "tool.bin", "state": "binary"}]
+
+
+def test_an_exclude_covers_a_lockfile_a_link_and_a_skipped_directory_too(repo, capsys):
+    root, base = repo
+    os.symlink("app.py", root / "link")
+    commit(root, {"package-lock.json": "{}\n", "vendor/lib.py": "RS256\n"}, "three files the scan does not read")
+    code, report = run(base, capsys)
+    assert code == 3 and [r["path"] for r in review(report, "changed_but_not_read")] == [
+        "link", "package-lock.json", "vendor/lib.py"]
+    code, report = run(base, capsys, "--exclude", "vendor", "--exclude", "package-lock.json", "--exclude", "link")
+    assert code == 0 and review(report, "changed_but_not_read") == [] and report["warnings"] == []
+
+
 def test_an_unread_file_this_change_did_not_touch_is_not_listed(repo, capsys):
     root, base = repo
     base = commit(root, {"vendor/legacy.py": "alg = 'RS256'\n", "logo.png": b"\x89PNG\x00"}, "unread files, there before")

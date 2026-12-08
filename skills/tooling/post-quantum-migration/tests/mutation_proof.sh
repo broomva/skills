@@ -19,10 +19,20 @@
 set -uo pipefail
 
 SKILL="$(cd "$(dirname "$0")/.." && pwd)"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# Everything below deletes under $TMP. If the scratch directory could not be
+# made, stop: with TMP empty, "$TMP/s" would be "/s".
+TMP="$(mktemp -d)" || { echo "FAIL  could not create a scratch directory"; exit 2; }
+case "$TMP" in
+  /?*) [ -d "$TMP" ] || { echo "FAIL  the scratch directory does not exist: $TMP"; exit 2; } ;;
+  *) echo "FAIL  not an absolute scratch directory: '$TMP'"; exit 2 ;;
+esac
+trap 'rm -rf "${TMP:?}"' EXIT
 fail=0
 
-stage() { rm -rf "$TMP/s"; cp -R "$SKILL" "$TMP/s"; rm -rf "$TMP/s/tests/__pycache__" "$TMP/s/scripts/__pycache__"; }
+stage() {
+  rm -rf "${TMP:?}/s"; cp -R "$SKILL" "${TMP:?}/s"
+  rm -rf "${TMP:?}/s/tests/__pycache__" "${TMP:?}/s/scripts/__pycache__"
+}
 
 sane() {
   mkdir -p "$TMP/probe" && printf 'alg = "RS256"\n' > "$TMP/probe/app.py"
@@ -157,7 +167,7 @@ arm "a worktree pointer file is not read" crypto_inventory.py \
 
 arm "a nested repository is not read" crypto_inventory.py \
   "$T::test_scan_does_not_read_a_nested_repository" \
-  'elif os.path.lexists(os.path.join(dirpath, d, ".git")):' 'elif False:'
+  'else "nested-repository" if os.path.lexists(os.path.join(full, ".git")) else None)' 'else None)'
 
 arm "respelling a name is not a change" crypto_inventory.py \
   "$T::test_compare_respelling_a_name_that_stays_is_not_a_change" \
@@ -177,7 +187,7 @@ arm "the name of a Node group setting is not a use" crypto_inventory.py \
 
 arm "a symlinked directory is counted and not followed" crypto_inventory.py \
   "$T::test_scan_does_not_follow_a_symlinked_directory" \
-  'elif os.path.islink(os.path.join(dirpath, d)):' 'elif False:'
+  'else "symlink" if os.path.islink(full)' 'else "symlink" if False'
 
 arm "the fast path is checked against the slow one" crypto_inventory.py \
   "$T::test_the_fast_path_never_hides_a_finding" \
@@ -285,6 +295,10 @@ arm "a scanner whose reader went away is exit 2" crypto_inventory.py \
   "$T::test_a_reader_that_went_away_is_exit_2" \
   '    except BrokenPipeError:' '    except ZeroDivisionError:'
 
+arm "an exclude comes before every other reason in a tree" crypto_inventory.py \
+  "$T::test_an_exclude_comes_before_every_other_reason_a_path_is_skipped" \
+  'elif inv.excluded(os.path.relpath(full, root).replace(os.sep, "/")):' 'elif False:'
+
 # --- the probe -------------------------------------------------------------
 T=test_tls_probe.py
 
@@ -343,6 +357,14 @@ arm "the wait for a refusal starts when the handshake is done" tls_probe.py \
 arm "a probe that runs out of time gets no verdict" tls_probe.py \
   "$T::test_a_probe_that_runs_out_of_time_gets_no_verdict" \
   'if now >= deadline:' 'if False:'
+
+arm "the result names the program and not its path" tls_probe.py \
+  "$T::test_the_result_never_carries_the_path_the_openssl_was_started_from" \
+  'name = os.path.basename(openssl) or "openssl"' 'name = openssl'
+
+arm "a certificate that could not be decoded is noted" tls_probe.py \
+  "$T::test_a_certificate_that_cannot_be_decoded_keeps_its_place_and_is_noted" \
+  'if unread:' 'if False:'
 
 arm "no verdict from a client that cannot ask" tls_probe.py \
   "$T::test_probe_refuses_a_verdict_when_the_client_cannot_offer_a_pq_group" \
@@ -404,6 +426,11 @@ arm "a renamed file is compared with itself" inventory_delta.py \
   "$T::test_a_renamed_file_is_compared_with_itself" \
   'if before["files"].get(old) == "source" and after["files"].get(new) == "source"}' 'if False}'
 
+arm "an exclude comes before every other reason in a commit" crypto_inventory.py \
+  "$T::test_an_exclude_covers_a_lockfile_a_link_and_a_skipped_directory_too" \
+  $'        if inv.excluded(rel):\n            inv.skip(rel, "excluded-by-pattern")           # before' \
+  $'        if False:\n            inv.skip(rel, "excluded-by-pattern")           # before'
+
 arm "the comparison starts from the merge base" inventory_delta.py \
   "$T::test_compares_from_the_merge_base_when_the_base_branch_moved_on" \
   'base = merge_base(top, named_base, head)' 'base = named_base'
@@ -418,11 +445,15 @@ arm "a partial clone is not made to fetch" inventory_delta.py \
 
 arm "a file written where the scan does not read is listed" inventory_delta.py \
   "$T::test_anything_written_where_the_scan_does_not_read_is_listed" \
-  'comparison["review"]["changed_but_not_read"] = changed_but_not_read(after, base_oids, head_oids)' 'comparison["review"]["changed_but_not_read"] = []'
+  'return [{"path": path, "state": state} for path, state in sorted(after["files"].items())' 'return [{"path": path, "state": state} for path, state in []'
 
 arm "an unread file this change did not touch is not listed" inventory_delta.py \
   "$T::test_an_unread_file_this_change_did_not_touch_is_not_listed" \
-  '            and base_oids.get(path) != head_oids.get(path)]' '            and True]'
+  'and identity(base_oids, base_modes, path) != identity(head_oids, head_modes, path)]' 'and True]'
+
+arm "a change of file mode alone counts as a change" inventory_delta.py \
+  "$T::test_a_change_of_file_mode_alone_counts_as_a_change" \
+  'return oids.get(path), modes.get(path)' 'return oids.get(path)'
 
 arm "a path the caller excluded is not listed as unread" inventory_delta.py \
   "$T::test_a_file_moved_away_is_a_name_that_left_with_its_file" \
@@ -446,7 +477,7 @@ arm "the whole repository is read from a subdirectory" inventory_delta.py \
 
 arm "the size limit applies to the base commit too" inventory_delta.py \
   "$T::test_a_file_that_only_became_readable_is_not_compared" \
-  'before, base_oids = inventory_at(top, base, excludes, args.max_bytes)' 'before, base_oids = inventory_at(top, base, excludes)'
+  'before, base_oids, base_modes = inventory_at(top, base, excludes, args.max_bytes)' 'before, base_oids, base_modes = inventory_at(top, base, excludes)'
 
 arm "nothing is printed when the report cannot be written" inventory_delta.py \
   "$T::test_nothing_reads_as_a_result_when_the_report_cannot_be_written" \

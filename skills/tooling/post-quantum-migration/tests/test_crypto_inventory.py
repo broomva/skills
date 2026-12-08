@@ -464,6 +464,13 @@ def test_an_exclude_names_a_file_a_directory_or_a_glob(tmp_path, pattern):
     assert inv["excludes_unmatched"] == []
 
 
+def test_an_exclude_comes_before_every_other_reason_a_path_is_skipped(tmp_path):
+    make_tree(tmp_path, {"src/a.py": "RS256\n", "vendor/lib.py": "RS256\n", "package-lock.json": "{}\n"})
+    os.symlink(tmp_path / "src" / "a.py", tmp_path / "link.py")
+    inv = ci.scan_tree(str(tmp_path), excludes=("vendor", "package-lock.json", "link.py"))
+    assert inv["files_skipped"] == {"excluded-by-pattern": 3} and inv["excludes_unmatched"] == []
+
+
 def test_two_excludes_that_cover_the_same_file_both_count_as_matched(tmp_path):
     make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/fixtures/keys.py": "RS256\n"})
     inv = ci.scan_tree(str(tmp_path), excludes=("tests", "tests/fixtures"))

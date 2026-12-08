@@ -90,12 +90,13 @@ def merge_base(top: str, base: str, head: str) -> str:
     return r.stdout.decode().strip()
 
 
-def tree_entries(top: str, commit: str) -> list[tuple]:
-    """(path, size, object id, kind) for every tracked entry of a commit."""
+def tree_entries(top: str, commit: str) -> tuple[list[tuple], dict]:
+    """(path, size, object id, kind) for every tracked entry of a commit, and
+    each path's file mode."""
     r = _git(top, "ls-tree", "-r", "-l", "-z", commit)
     if r.returncode != 0:
         raise ValueError(f"git ls-tree failed for {commit}: {r.stderr.decode(errors='replace').strip()}")
-    entries = []
+    entries, modes = [], {}
     for record in r.stdout.split(b"\x00"):
         if not record:
             continue
@@ -106,7 +107,8 @@ def tree_entries(top: str, commit: str) -> list[tuple]:
         # not UTF-8 apart; "replace" would turn both into the same name.
         entries.append((path.decode("utf-8", errors="surrogateescape"),
                         int(size) if size.isdigit() else 0, oid.decode(), kind))
-    return entries
+        modes[entries[-1][0]] = mode.decode()
+    return entries, modes
 
 
 def read_blobs(top: str, oids: list[str]) -> dict:
@@ -128,16 +130,17 @@ def read_blobs(top: str, oids: list[str]) -> dict:
 
 
 def inventory_at(top: str, commit: str, excludes: tuple[str, ...] = (),
-                 max_bytes: int = crypto_inventory.DEFAULT_MAX_BYTES) -> tuple[dict, dict]:
-    """Inventory of one commit, and the object id of each of its paths.
+                 max_bytes: int = crypto_inventory.DEFAULT_MAX_BYTES) -> tuple[dict, dict, dict]:
+    """Inventory of one commit, the object id of each of its paths, and each
+    path's file mode.
 
     Read from the object store, not from `git archive`, so an `export-ignore`
     attribute cannot hide a file and nothing is written to disk.
     """
-    entries = tree_entries(top, commit)
+    entries, modes = tree_entries(top, commit)
     inventory = crypto_inventory.scan_blobs(entries, lambda oids: read_blobs(top, oids),
                                             max_bytes=max_bytes, excludes=excludes)
-    return inventory, {path: oid for path, _, oid, _ in entries}
+    return inventory, {path: oid for path, _, oid, _ in entries}, modes
 
 
 def renames(top: str, base: str, head: str) -> dict:
@@ -167,18 +170,23 @@ def same_files(before: dict, after: dict, renamed: dict) -> dict:
             if before["files"].get(old) == "source" and after["files"].get(new) == "source"}
 
 
-def changed_but_not_read(after: dict, base_oids: dict, head_oids: dict) -> list[dict]:
+def changed_but_not_read(after: dict, base_oids: dict, head_oids: dict,
+                         base_modes: dict, head_modes: dict) -> list[dict]:
     """Files this change added or changed that the scan does not read.
 
     One plain rule in place of guessing where content went: whatever was
     written to a place the scan does not look (a `vendor` directory, a
     lockfile, a binary, a file over the size limit, a link, a submodule) is
-    listed, and a reader looks at it. A path the caller excluded is left out:
-    that was the caller's choice, and the report records the excludes.
+    listed, and a reader looks at it. "Changed" includes a change of file mode
+    alone, such as a binary made executable. A path the caller excluded is
+    left out: that was the caller's choice, and the report records the excludes.
     """
+    def identity(oids, modes, path):
+        return oids.get(path), modes.get(path)
+
     return [{"path": path, "state": state} for path, state in sorted(after["files"].items())
             if state not in _READ and state != "excluded-by-pattern"
-            and base_oids.get(path) != head_oids.get(path)]
+            and identity(base_oids, base_modes, path) != identity(head_oids, head_modes, path)]
 
 
 _HUNK = re.compile(rb"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
@@ -253,15 +261,16 @@ def _main(argv: list[str] | None = None) -> int:
         warnings.append(f"{args.base_ref} is not an ancestor of the head commit; compared from "
                         f"their merge base {base[:12]}")
     excludes = tuple(args.exclude)
-    before, base_oids = inventory_at(top, base, excludes, args.max_bytes)
-    after, head_oids = inventory_at(top, head, excludes, args.max_bytes)
+    before, base_oids, base_modes = inventory_at(top, base, excludes, args.max_bytes)
+    after, head_oids, head_modes = inventory_at(top, head, excludes, args.max_bytes)
     warnings += [f"--exclude {p!r} matched no file in either commit"
                  for p in after["excludes_unmatched"] if p in before["excludes_unmatched"]]
 
     same_file = same_files(before, after, renames(top, base, head))
     comparison = crypto_inventory.compare(before, after, same_file)
     skipped = {row["path"] for row in comparison["review"]["not_comparable"]}
-    comparison["review"]["changed_but_not_read"] = changed_but_not_read(after, base_oids, head_oids)
+    comparison["review"]["changed_but_not_read"] = changed_but_not_read(
+        after, base_oids, head_oids, base_modes, head_modes)
     comparison["review"]["classical_on_changed_lines"] = classical_on_changed_lines(
         top, after, base_oids, head_oids, same_file, skipped)
 

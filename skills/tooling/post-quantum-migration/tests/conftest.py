@@ -97,6 +97,8 @@ FAKE_OPENSSL = textwrap.dedent("""\
         sys.exit(int(os.environ.get("FAKE_SCLIENT_RC", "0")))
     if args[:1] == ["x509"]:
         pem = sys.stdin.read()
+        if os.environ.get("FAKE_X509_FAILS_ON") and os.environ["FAKE_X509_FAILS_ON"] in pem:
+            sys.exit(1)                           # this certificate cannot be decoded
         say("FAKE_EC_CERT" if "BBBB" in pem else "FAKE_RSA_CERT")
         sys.exit(0)
     sys.exit(64)

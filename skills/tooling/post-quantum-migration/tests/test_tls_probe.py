@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 
@@ -256,6 +257,33 @@ def test_a_probe_that_runs_out_of_time_gets_no_verdict(fake_openssl, monkeypatch
     monkeypatch.setenv("FAKE_SLOW_START", "5")
     r = tp.probe("example.test", None, 0.5, fake_openssl)
     assert r["verdict"] == "indeterminate" and "did not finish" in r["reason"]
+
+
+def test_the_result_never_carries_the_path_the_openssl_was_started_from(fake_openssl, monkeypatch):
+    # The result goes into a pull request. A path under someone's home
+    # directory would tell every reader who and where they are.
+    where = os.path.dirname(fake_openssl)
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    passed = tp.probe("example.test", None, 5, fake_openssl)
+    assert passed["verdict"] == "pass" and passed["client"].startswith("`fake-openssl list -tls-groups`")
+    monkeypatch.setenv("FAKE_SLOW_START", "5")
+    timed_out = tp.probe("example.test", None, 0.5, fake_openssl)
+    monkeypatch.delenv("FAKE_SLOW_START")
+    monkeypatch.setenv("FAKE_GROUPS", "secp256r1:x25519\n")
+    no_groups = tp.probe("example.test", None, 5, fake_openssl)
+    for result in (passed, timed_out, no_groups):
+        assert where not in json.dumps(result)
+
+
+def test_a_certificate_that_cannot_be_decoded_keeps_its_place_and_is_noted(fake_openssl, monkeypatch):
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    monkeypatch.setenv("FAKE_X509_FAILS_ON", "AAAA")       # the leaf; the issuer still decodes
+    r = tp.probe("example.test", None, 5, fake_openssl)
+    assert r["verdict"] == "pass"
+    assert [c["key_algorithm"] for c in r["chain"]] == [None, "id-ecPublicKey"]
+    assert "certificate-not-read" in r["notes"] and "ca-key-p256" in r["notes"]
+    # a chain with an unread certificate is not called classical: that is not known
+    assert "classical-certificate-chain" not in r["notes"]
 
 
 def test_probe_is_indeterminate_when_no_handshake_completes(fake_openssl, monkeypatch):

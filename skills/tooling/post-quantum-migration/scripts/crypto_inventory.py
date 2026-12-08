@@ -271,14 +271,20 @@ class _Inventory:
         if rel is not None:
             self.files[rel] = reason
 
+    def excluded(self, rel: str) -> bool:
+        """Whether the caller excluded this path. Asked before any other
+        reason, so an exclude covers a lockfile, a link or a file under a
+        skipped directory like any other path."""
+        matching = [pattern for pattern in self.excludes if _matching_exclude(rel, (pattern,))]
+        self.used_excludes.update(matching)        # every pattern that covers it, not only the first
+        return bool(matching)
+
     def skip_reason(self, rel: str, size: int | None) -> str | None:
         """Why this path will not be read, judged from its name and size."""
+        if self.excluded(rel):
+            return "excluded-by-pattern"
         if rel.rsplit("/", 1)[-1] in SKIP_FILES:
             return "lockfile"
-        matching = [pattern for pattern in self.excludes if _matching_exclude(rel, (pattern,))]
-        if matching:
-            self.used_excludes.update(matching)    # every pattern that covers it, not only the first
-            return "excluded-by-pattern"
         if size is not None and size > self.max_bytes:
             return "too-large"
         return None
@@ -349,18 +355,22 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=unreadable_directory):
         kept = []
         for d in sorted(dirnames):
-            if d in SKIP_DIRS:
-                inv.skip(None, "excluded-directory")
-            elif os.path.islink(os.path.join(dirpath, d)):
-                inv.skip(None, "symlink")
-            elif os.path.lexists(os.path.join(dirpath, d, ".git")):
-                inv.skip(None, "nested-repository")       # a submodule, or another checkout
-            else:
+            full = os.path.join(dirpath, d)
+            not_walked = ("excluded-directory" if d in SKIP_DIRS else "symlink" if os.path.islink(full)
+                          else "nested-repository" if os.path.lexists(os.path.join(full, ".git")) else None)
+            if not_walked is None:
                 kept.append(d)
+            elif inv.excluded(os.path.relpath(full, root).replace(os.sep, "/")):
+                inv.skip(None, "excluded-by-pattern")      # the caller's exclude comes first
+            else:
+                inv.skip(None, not_walked)
         dirnames[:] = kept
         for name in sorted(filenames):
             path = os.path.join(dirpath, name)
             rel = os.path.relpath(path, root).replace(os.sep, "/")
+            if inv.excluded(rel):
+                inv.skip(rel, "excluded-by-pattern")
+                continue
             if os.path.islink(path):
                 inv.skip(rel, "symlink")
                 continue
@@ -397,7 +407,9 @@ def scan_blobs(entries, read, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tupl
     inv = _Inventory(excludes, max_bytes)
     wanted = []
     for rel, size, key, kind in sorted(entries):
-        if kind != "file":
+        if inv.excluded(rel):
+            inv.skip(rel, "excluded-by-pattern")           # before any other reason
+        elif kind != "file":
             inv.skip(rel, kind)
         elif any(part in SKIP_DIRS for part in rel.split("/")[:-1]):
             inv.skip(rel, "in-excluded-directory")
