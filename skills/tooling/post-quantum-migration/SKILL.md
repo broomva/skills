@@ -70,9 +70,9 @@ not in this repository, as in a partial clone; the scanner does not fetch it
 `files_skipped` says what was missed.
 
 Exit 2 means there is no inventory: bad arguments, a commit git does not
-know, a name that stands for a directory or a file of a commit and not for a
-commit, a clone made without the commit's directories, or a failure of the
-tool itself. It is never an answer: treat it as "not run".
+know, a name with a `:` in it (`HEAD:dir` is a directory of a commit, `:file`
+an entry of the index), a clone made without the commit's directories, a
+repository git refuses to open, or a failure of the tool itself. It is never an answer: treat it as "not run".
 
 Every finding has a `status`, and it describes the name, not the line.
 `quantum-vulnerable`, `legacy-protocol` and `pre-pq-protocol` (TLS 1.2) are
@@ -92,8 +92,10 @@ the inventory is of that commit and of nothing else:
 - an uncommitted edit, an untracked or ignored file, a sparse checkout and a
   filesystem that cannot hold two names differing only in case change
   nothing, because no file is read from disk. No `GIT_` variable of your
-  shell reaches git, a local `git replace` is ignored, and nothing is
-  written in the repository;
+  shell reaches git, git's configuration files outside the repository are
+  not read, a local `git replace` is ignored, and nothing is written in the
+  repository. A branch name, `HEAD` or a tag is whatever commit it points at
+  when you run the command; the id that was read is in the inventory;
 - a file is read as git stores it. One kept in Git LFS is read as its
   pointer, and a filter that rewrites files on checkout is not applied;
 - a symbolic link and a submodule are entries of the tree: they are listed
@@ -389,8 +391,9 @@ list). Every other text file is source, `requirements.txt` and
 Only the matched name is written to the inventory, never the rest of its
 line. Every path in it is relative to the root of the commit or of the
 directory scanned, and no message the script prints repeats a path or an
-argument, other than the id of the commit it scanned. So neither says where
-the tree is on your machine.
+argument, other than the id of the commit it scanned and the size limit,
+which the inventory records. So neither says where the tree is on your
+machine.
 
 ## Running the skill's own tests
 

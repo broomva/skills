@@ -178,6 +178,19 @@ def test_a_name_that_stands_for_a_tree_or_a_file_is_not_a_commit(repo):
             ci.scan_commit(str(root), name)
 
 
+def test_the_index_cannot_choose_the_commit(repo):
+    # ":path" reads the index. A submodule entry staged there holds a commit
+    # id, and would stand for a commit that no ref and no history names.
+    root, head = repo
+    other = commit(root, {"more.py": "ES384\n"}, "second")
+    subprocess.run(["git", "-C", str(root), "update-index", "--add", "--cacheinfo", f"160000,{head},m"],
+                   check=True, capture_output=True, env=ENV)
+    assert git(root, "rev-parse", ":m") == head != other
+    for name in (":m", ":0:m", ":/second", "HEAD:m"):
+        with pytest.raises(ci.GitError):
+            ci.scan_commit(str(root), name)
+
+
 def test_a_tag_stands_for_its_commit(repo):
     root, head = repo
     git(root, "tag", "-a", "v1", "-m", "release", head)
@@ -187,6 +200,20 @@ def test_a_tag_stands_for_its_commit(repo):
 def test_a_subdirectory_named_as_the_repository_still_gives_the_whole_commit(repo):
     root, head = repo
     assert ci.scan_commit(str(root / "app"), head) == ci.scan_commit(str(root), head)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list a directory with no read permission")
+def test_cli_reads_the_commit_from_a_directory_that_cannot_be_listed(repo, tmp_path):
+    # Reading a commit needs a way into the directory, not a listing of it.
+    root, head = repo
+    expected = ci.scan_commit(str(root), head)
+    out = tmp_path / "inv.json"
+    os.chmod(root / "app", 0o111)
+    try:
+        r = run_cli("scan", str(root / "app"), "--commit", head, "--out", str(out))
+    finally:
+        os.chmod(root / "app", 0o755)
+    assert r.returncode == 0 and json.loads(out.read_text()) == expected
 
 
 def test_a_git_lfs_pointer_is_read_as_the_pointer(repo):
@@ -346,6 +373,26 @@ def test_cli_exits_2_and_writes_nothing_when_the_commit_cannot_be_read(repo, tmp
     r = run_cli("scan", where, "--commit", what, "--out", str(out), env=env)
     assert r.returncode == 2 and r.stderr.startswith("error:") and r.stdout == "" and not out.exists()
     assert str(tmp_path) not in r.stderr and head not in r.stderr
+
+
+def test_tracing_switched_on_in_the_callers_git_configuration_writes_nothing(repo, tmp_path):
+    # trace2.eventTarget in a user's configuration makes every git command
+    # write a record of its arguments and directories to that file.
+    root, head = repo
+    home = tmp_path / "home"
+    (home / ".config" / "git").mkdir(parents=True)
+    trace = root / ".git" / "scan-trace.json"
+    for config in (home / ".gitconfig", home / ".config" / "git" / "config"):
+        config.write_text(f"[trace2]\n\teventTarget = {trace}\n\tnormalTarget = {trace}\n")
+    out = tmp_path / "inv.json"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    r = run_cli("scan", str(root), "--commit", head, "--out", str(out),
+                env={**env, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")})
+    assert r.returncode == 0 and not trace.exists()
+    # the fixture is real: the same configuration does make plain git write the file
+    subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, check=True,
+                   env={**env, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")})
+    assert trace.exists()
 
 
 def test_cli_with_tracing_switched_on_by_the_caller_writes_no_trace_and_names_no_path(repo, tmp_path):

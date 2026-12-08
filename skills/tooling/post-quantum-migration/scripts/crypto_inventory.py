@@ -339,6 +339,11 @@ def _git(repo: str, *args: str, stdin: bytes | None = None) -> bytes:
     # `git replace` substituted for it. And in a partial clone, reading must
     # not fetch: a file whose content is not here is reported as unreadable.
     env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
+    # Nor does git's configuration outside the repository: a trace target set
+    # there makes git write a file, wherever it says, that names paths and
+    # arguments. The cost: a repository that git trusts only through a
+    # safe.directory line in that configuration is refused.
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     try:
         done = subprocess.run(["git", "-C", repo, *args], capture_output=True, input=stdin,
                               timeout=_GIT_TIMEOUT, env=env)
@@ -370,7 +375,10 @@ def _resolve_commit(repo: str, name: str) -> str:
     tree or a file ("HEAD:dir", "HEAD^{tree}") is refused. It is resolved
     first and peeled second, by id: with "^{commit}" appended to the name
     itself, "HEAD:dir" would look up a path called "dir^{commit}"."""
-    if name.startswith("-"):                      # git would take it for an option
+    # "-..." git would take for an option. ":" selects by path, in a commit
+    # ("HEAD:dir") or in the index (":file"), or searches messages (":/text"):
+    # none of them names a commit by what the repository's history holds.
+    if name.startswith("-") or ":" in name:
         raise GitError("rev-parse")
     first = _git(repo, "rev-parse", "--verify", "--quiet", name).decode().strip()
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", first):
@@ -471,7 +479,9 @@ def _main(argv: list[str] | None = None) -> int:
         if not os.path.isdir(args.root):
             print("error: the root is not a directory", file=sys.stderr)
             return 2
-        if not os.access(args.root, os.R_OK | os.X_OK):
+        # Reading a commit needs nothing from the directory but a way in, and
+        # git decides that. Reading the directory itself needs to list it.
+        if args.commit is None and not os.access(args.root, os.R_OK | os.X_OK):
             print("error: the root cannot be read", file=sys.stderr)
             return 2
         if args.out is not None and os.path.lexists(args.out):
