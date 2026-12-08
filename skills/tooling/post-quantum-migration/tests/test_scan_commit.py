@@ -373,6 +373,7 @@ def test_cli_exits_2_and_writes_nothing_when_the_commit_cannot_be_read(repo, tmp
     r = run_cli("scan", where, "--commit", what, "--out", str(out), env=env)
     assert r.returncode == 2 and r.stderr.startswith("error:") and r.stdout == "" and not out.exists()
     assert str(tmp_path) not in r.stderr and head not in r.stderr
+    assert ("could not be run" in r.stderr) == (case == "no-git")      # the message says which failure it was
 
 
 def test_tracing_switched_on_in_the_callers_git_configuration_writes_nothing(repo, tmp_path):
@@ -403,6 +404,53 @@ def test_cli_with_tracing_switched_on_by_the_caller_writes_no_trace_and_names_no
                 env={**os.environ, "GIT_TRACE_SETUP": str(trace), "GIT_TRACE": "1", "GIT_TRACE2": "1"})
     assert r.returncode == 0 and not trace.exists()
     assert str(tmp_path) not in r.stderr + r.stdout + out.read_text()
+
+
+# --- an answer from git that is cut short is not an answer --------------------
+
+def cut_git(monkeypatch, command, change):
+    real = ci._git
+
+    def fake(repo_, *args, stdin=None):
+        out = real(repo_, *args, stdin=stdin)
+        return change(out) if args[0] == command else out
+    monkeypatch.setattr(ci, "_git", fake)
+
+
+@pytest.mark.parametrize("change", [
+    lambda out: out[:out.index(b"\n") + 1],              # the header of the first file and nothing after it
+    lambda out: out[:-1],                                 # the last newline gone
+    lambda out: out[:len(out) // 2],                      # cut in the middle
+    lambda out: b"",                                      # nothing at all
+    lambda out: out + out,                                # more than was asked for
+    lambda out: out.replace(b" blob ", b" blob x", 1),    # a size that is not a number
+], ids=["header-only", "no-final-newline", "half", "empty", "too-much", "bad-size"])
+def test_a_file_content_answer_that_is_not_whole_is_an_error_not_an_empty_file(repo, monkeypatch, change):
+    root, head = repo
+    cut_git(monkeypatch, "cat-file", change)
+    with pytest.raises(ci.GitError):
+        ci.scan_commit(str(root), head)
+
+
+@pytest.mark.parametrize("change", [
+    lambda out: out[:-1],                                 # the last record lost its end
+    lambda out: out[:len(out) // 2],
+    lambda out: out.replace(b"\t", b" ", 1),              # a record with no path
+], ids=["no-final-nul", "half", "no-path"])
+def test_a_tree_listing_that_is_not_whole_is_an_error_not_a_shorter_tree(repo, monkeypatch, change):
+    root, head = repo
+    cut_git(monkeypatch, "ls-tree", change)
+    with pytest.raises(ci.GitError):
+        ci.scan_commit(str(root), head)
+
+
+def test_cli_exits_2_and_writes_nothing_when_gits_answer_is_cut_short(repo, tmp_path, monkeypatch, capsys):
+    root, head = repo
+    cut_git(monkeypatch, "cat-file", lambda out: out[:out.index(b"\n") + 1])
+    out = tmp_path / "inv.json"
+    assert ci.main(["scan", str(root), "--commit", head, "--out", str(out)]) == 2
+    printed = capsys.readouterr()
+    assert "was not complete" in printed.err and printed.out == "" and not out.exists()
 
 
 # --- the command line ---------------------------------------------------------

@@ -266,6 +266,13 @@ class _Inventory:
         }
 
 
+def _holds_a_repository(path: str) -> bool:
+    """A checkout (it has a ".git") or a bare repository (it is the ".git")."""
+    return os.path.lexists(os.path.join(path, ".git")) or (
+        os.path.isfile(os.path.join(path, "HEAD")) and os.path.isdir(os.path.join(path, "objects"))
+        and os.path.isdir(os.path.join(path, "refs")))
+
+
 def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
     """Inventory of every readable text file under a directory. The directory
     itself may be a symbolic link; a link inside it is not followed.
@@ -288,7 +295,7 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
         for d in sorted(dirnames):
             full = os.path.join(dirpath, d)
             not_walked = ("skipped-directory" if d in SKIP_DIRS else "symlink" if os.path.islink(full)
-                          else "nested-repository" if os.path.lexists(os.path.join(full, ".git")) else None)
+                          else "nested-repository" if _holds_a_repository(full) else None)
             if not_walked is None:
                 kept.append(d)
             else:
@@ -347,8 +354,10 @@ def _git(repo: str, *args: str, stdin: bytes | None = None) -> bytes:
     try:
         done = subprocess.run(["git", "-C", repo, *args], capture_output=True, input=stdin,
                               timeout=_GIT_TIMEOUT, env=env)
-    except (OSError, subprocess.SubprocessError):
-        raise GitError(args[0]) from None
+    except OSError:
+        raise GitError("not-run") from None
+    except subprocess.SubprocessError:
+        raise GitError("timed-out") from None
     if done.returncode != 0:
         raise GitError(args[0])
     return done.stdout
@@ -356,17 +365,31 @@ def _git(repo: str, *args: str, stdin: bytes | None = None) -> bytes:
 
 def _read_blobs(repo: str, oids: list[str]) -> dict:
     """Contents of the given blobs, from one `git cat-file --batch`. One that
-    is not in the object store is simply absent from the answer."""
+    is not in the object store is simply absent from the answer.
+
+    The answer is checked against what was asked: one reply per id, in order,
+    each content as long as its header says and followed by its newline. An
+    answer that is cut short would otherwise read as an empty file.
+    """
     out, pos, blobs = _git(repo, "cat-file", "--batch", stdin=("\n".join(oids) + "\n").encode()), 0, {}
-    while pos < len(out):
-        end = out.index(b"\n", pos)
-        header = out[pos:end].split()
+    for oid in oids:
+        end = out.find(b"\n", pos)
+        header = out[pos:end].split() if end >= 0 else []
         pos = end + 1
-        if len(header) == 3:                      # "<oid> <type> <size>"; "<oid> missing" has two words
-            size = int(header[2])
-            if header[1] == b"blob":
-                blobs[header[0].decode()] = out[pos:pos + size]
-            pos += size + 1
+        if len(header) < 2 or header[0] != oid.encode():
+            raise GitError("cat-file")
+        if header[1:] == [b"missing"]:
+            continue
+        if len(header) != 3 or not header[2].isdigit():
+            raise GitError("cat-file")
+        size = int(header[2])
+        if out[pos + size:pos + size + 1] != b"\n":
+            raise GitError("cat-file")
+        if header[1] == b"blob":
+            blobs[oid] = out[pos:pos + size]
+        pos += size + 1
+    if pos != len(out):
+        raise GitError("cat-file")
     return blobs
 
 
@@ -383,7 +406,10 @@ def _resolve_commit(repo: str, name: str) -> str:
     first = _git(repo, "rev-parse", "--verify", "--quiet", name).decode().strip()
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", first):
         raise GitError("rev-parse")
-    return _git(repo, "rev-parse", "--verify", "--quiet", first + "^{commit}").decode().strip()
+    sha = _git(repo, "rev-parse", "--verify", "--quiet", first + "^{commit}").decode().strip()
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha):
+        raise GitError("rev-parse")
+    return sha
 
 
 def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
@@ -405,10 +431,15 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
     inv = _Inventory(max_bytes)
     wanted = []
     # --full-tree: the whole commit, whichever directory of the repository was named.
-    for record in _git(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", sha).split(b"\x00"):
+    listing = _git(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", sha)
+    if listing and not listing.endswith(b"\x00"):         # every record ends with a NUL: this one was cut short
+        raise GitError("ls-tree")
+    for record in listing.split(b"\x00"):
         if not record:
             continue
-        meta, _, path = record.partition(b"\t")
+        meta, tab, path = record.partition(b"\t")
+        if not tab or not path or len(meta.split()) != 4:
+            raise GitError("ls-tree")
         mode, otype, oid, size = meta.split()
         # surrogateescape keeps two paths apart that differ only in bytes
         # that are not UTF-8; "replace" would give both the same name.
@@ -428,11 +459,13 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
                 inv.skip(rel, reason)
             else:
                 wanted.append((rel, length, oid.decode()))
-    while wanted:
-        batch, total = [], 0
-        while wanted and (not batch or total + wanted[0][1] <= _BATCH_BYTES):
-            batch.append(wanted.pop(0))
-            total += batch[-1][1]
+    start = 0
+    while start < len(wanted):
+        end, total = start, 0
+        while end < len(wanted) and (end == start or total + wanted[end][1] <= _BATCH_BYTES):
+            total += wanted[end][1]
+            end += 1
+        batch, start = wanted[start:end], end
         contents = _read_blobs(repo, sorted({oid for _, _, oid in batch}))
         for rel, _, oid in batch:
             if oid in contents:
@@ -498,13 +531,26 @@ def _main(argv: list[str] | None = None) -> int:
                 reason = {"rev-parse": "git does not know that commit in that repository",
                           "ls-tree": "git could not list every directory of that commit; "
                                      "a clone made without them cannot be inventoried",
+                          "cat-file": "git's answer for the contents of the files was not complete",
+                          "not-run": "git could not be run",
+                          "timed-out": "git did not answer in time",
                           }.get(failed.args[0], f"git {failed.args[0]} failed")
                 print(f"error: {reason}", file=sys.stderr)
                 return 2
         text = json.dumps(inv, indent=2) + "\n"
         if args.out is not None:                   # an empty name is an error, not "use stdout"
-            with open(args.out, "x", encoding="utf-8") as fh:      # "x": never over a file
-                fh.write(text)
+            created = False
+            try:
+                with open(args.out, "x", encoding="utf-8") as fh:  # "x": never over a file
+                    created = True
+                    fh.write(text)
+            except OSError:
+                if created:                        # half an inventory is worse than none, and blocks a retry
+                    try:
+                        os.unlink(args.out)
+                    except OSError:
+                        pass
+                raise
         else:
             sys.stdout.write(text)
             sys.stdout.flush()                     # a reader that went away is an error, found here

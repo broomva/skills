@@ -366,6 +366,15 @@ def test_utf16_text_with_a_byte_order_mark_is_read(tmp_path):
         ("Settings.ps1", "RS256", 9), ("bom.py", "ES384", 8)]
 
 
+def test_scan_does_not_read_a_nested_bare_repository(tmp_path):
+    # A bare repository has no ".git" inside it: it is one. Its config can name anything.
+    make_tree(tmp_path, {"app.conf": "RSA\n", "mirror.git/HEAD": "ref: refs/heads/main\n",
+                         "mirror.git/config": "[remote \"origin\"]\n\turl = https://example.test/X25519MLKEM768\n",
+                         "mirror.git/objects/info/packs": "", "mirror.git/refs/heads/.keep": ""})
+    inv = ci.scan_tree(str(tmp_path))
+    assert inv["files"] == {"app.conf": "source"} and inv["files_skipped"] == {"nested-repository": 1}
+
+
 def test_scan_does_not_follow_a_symlinked_directory(tmp_path):
     make_tree(tmp_path, {"proj/a.py": "pass\n", "outside/secret.py": "RS256\n"})
     os.symlink(tmp_path / "outside", tmp_path / "proj" / "linked")
@@ -604,6 +613,20 @@ def test_no_error_message_repeats_a_path(tmp_path, capsys):
     assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(tmp_path / "proj" / "main.py")]) == 2
     printed = capsys.readouterr()
     assert str(tmp_path) not in printed.err + printed.out and printed.err.count("error:") == 3
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs a file-size limit on the child process")
+def test_an_inventory_that_could_not_be_written_in_full_is_removed(tmp_path):
+    # Half an inventory at the path would be taken for one, and would block a retry.
+    import resource
+    make_tree(tmp_path / "proj", {"main.py": "RS256\n" * 50})
+    out = tmp_path / "inv.json"
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "crypto_inventory.py")
+    r = subprocess.run([sys.executable, "-B", script, "scan", str(tmp_path / "proj"), "--out", str(out)],
+                       capture_output=True, text=True, timeout=60,
+                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (256, 256)))
+    assert r.returncode == 2 and r.stderr.startswith("error:") and not out.exists()
+    assert run_cli("scan", str(tmp_path / "proj"), "--out", str(out)).returncode == 0      # and a retry works
 
 
 def test_cli_scan_writes_the_inventory_to_a_file(tmp_path):
