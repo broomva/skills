@@ -3,7 +3,6 @@
 is post-quantum.
 
     tls_probe.py probe TARGET [--servername NAME] [--timeout S] [--openssl PATH]
-    tls_probe.py parse [FILE]          # judge saved `openssl s_client ... 2>&1` output
 
 TARGET is HOST, HOST:PORT, [IPV6]:PORT or an https:// URL. The port defaults
 to 443.
@@ -13,20 +12,25 @@ post-quantum group negotiates a classical one with every server, so the probe
 first asks the client which groups it has, refuses to give a verdict when none
 is post-quantum, and otherwise offers every one of them, post-quantum first.
 
+The verdict is for a handshake this tool ran itself, with its exit status in
+hand. It does not judge saved output: text alone cannot say whether the
+connection survived.
+
 Exit codes
     0  TLS 1.3 with a post-quantum or hybrid key exchange
     1  the handshake completed without one
     2  could not determine: no usable openssl, a client with no post-quantum
        group (OpenSSL before 3.5), no completed handshake, a connection the
        server ended with an error (for example one that requires a client
-       certificate), a target or output that was not understood, or any
-       failure of the tool itself
+       certificate), a target that was not understood, or any failure of the
+       tool itself
 """
 from __future__ import annotations
 
 import argparse
 import ipaddress
 import json
+import os
 import re
 import subprocess
 import sys
@@ -185,30 +189,21 @@ def _handshake(argv: list[str], timeout: float, linger: float = 1.0) -> subproce
 _ALERT = re.compile(r"(?i)\b(?:tlsv1\d?|sslv3) alert [a-z ]+")
 
 
-def rejection(text: str, returncode: int | None) -> str | None:
-    """Why an s_client transcript does not count as a completed connection.
-
-    One rule for a live run and for saved output. A live run also has an exit
-    status; saved output has only its text, so `returncode` is None there.
-    """
+def rejection(text: str, returncode: int) -> str | None:
+    """Why an s_client run does not count as a completed connection: it exited
+    non-zero, or it printed a TLS alert."""
     alert = _ALERT.search(text or "")
-    if alert or returncode not in (0, None):
-        status = "saved output" if returncode is None else f"s_client exit {returncode}"
-        return f"{status} ({alert.group(0).strip() if alert else 'no alert text'})"
+    if alert or returncode != 0:
+        return f"s_client exit {returncode} ({alert.group(0).strip() if alert else 'no alert text'})"
     return None
 
 
-def judge(stdout: str, stderr: str, returncode: int | None, chain: list[dict]) -> dict:
-    """Handshake, verdict, reason and notes for one s_client transcript.
-
-    `probe` and `parse` both end here, so they cannot give different answers
-    for the same transcript.
-    """
+def judge(stdout: str, stderr: str, returncode: int, chain: list[dict]) -> dict:
+    """Handshake, verdict, reason and notes for one s_client run."""
     handshake = parse_handshake(stdout)
     if not handshake["protocol"]:
         return {"handshake": handshake, "verdict": "indeterminate", "notes": [],
-                "reason": "no handshake completed"
-                          + ("" if returncode is None else f" (s_client exit {returncode})")}
+                "reason": f"no handshake completed (s_client exit {returncode})"}
     rejected = rejection(stdout + "\n" + (stderr or ""), returncode)
     if rejected:
         # s_client prints the group it negotiated even when the server then
@@ -223,6 +218,17 @@ def judge(stdout: str, stderr: str, returncode: int | None, chain: list[dict]) -
     if "Verify return code: 0 (ok)" not in stdout:
         result["notes"].append("certificate-not-verified")
     return result
+
+
+def require_runnable(openssl: str) -> None:
+    """Refuse an openssl that was named by path and is not there to run.
+
+    A bare name that is not on PATH is "no usable openssl", which the probe
+    reports as "could not determine". A path the caller typed and got wrong
+    is a mistake in the command, and it gets an error instead of a verdict.
+    """
+    if os.sep in openssl and not (os.path.isfile(openssl) and os.access(openssl, os.X_OK)):
+        raise ValueError(f"--openssl {openssl!r} is not an executable file")
 
 
 def client_groups(openssl: str, timeout: float) -> tuple[list[str], str]:
@@ -297,22 +303,10 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("--servername")
     p.add_argument("--timeout", type=float, default=20.0)
     p.add_argument("--openssl", default="openssl")
-    q = sub.add_parser("parse", help="parse saved s_client output")
-    q.add_argument("file", nargs="?", default="-")
     args = ap.parse_args(argv)
 
-    if args.cmd == "probe":
-        result = probe(args.target, args.servername, args.timeout, args.openssl)
-    else:
-        if args.file == "-":
-            text = sys.stdin.read()
-        else:
-            with open(args.file, encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
-        # Saved output is judged by the same rule as a live run. It carries
-        # no exit status, so a rejection is recognised from its text alone:
-        # save s_client's stderr along with its stdout (`2>&1`).
-        result = {"schema": SCHEMA, "source": "saved output", "chain": [], **judge(text, "", None, [])}
+    require_runnable(args.openssl)
+    result = probe(args.target, args.servername, args.timeout, args.openssl)
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return EXIT[result["verdict"]]

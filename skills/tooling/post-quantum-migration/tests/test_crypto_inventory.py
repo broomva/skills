@@ -540,16 +540,28 @@ def test_cli_scan_exits_0_on_a_clean_tree_and_2_on_a_missing_root(tmp_path, caps
 
 
 def test_a_failure_of_the_tool_is_exit_2_never_an_answer(tmp_path, capsys):
-    # exit 1 means "introduced" and exit 3 means "nothing scanned"; an error is neither
+    # exit 3 means "nothing scanned"; an error is not that
     make_tree(tmp_path / "proj", {"main.py": "RS256\n"})
     assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(tmp_path / "no-dir" / "inv.json")]) == 2
-    a_list = tmp_path / "list.json"
-    a_list.write_text("[]")
-    assert ci.main(["diff", str(a_list), str(a_list)]) == 2
-    not_json = tmp_path / "bad.json"
-    not_json.write_text("{")
-    assert ci.main(["diff", str(not_json), str(not_json)]) == 2
-    assert capsys.readouterr().err.count("error:") == 3
+    assert "error:" in capsys.readouterr().err
+
+
+def test_the_scanner_has_no_command_that_judges_a_change(capsys):
+    # Comparing two states is the verifier's job: it reads commits from git.
+    with pytest.raises(SystemExit) as stop:
+        ci.main(["diff", "before.json", "after.json"])
+    assert stop.value.code == 2
+    capsys.readouterr()
+
+
+def test_diff_leaves_out_files_the_caller_says_cannot_be_compared(tmp_path):
+    before = inventory(tmp_path, "b", {"a.py": "RS256\n"})
+    after = inventory(tmp_path, "a", {"a.py": "RS256\n", "client.cfg": "group = MLKEM768\nold = ES384\n"})
+    plain = ci.diff_inventories(before, after)
+    assert (plain["counts"]["protections_added"], plain["counts"]["introduced"]) == (1, 1)
+    told = ci.diff_inventories(before, after, {"client.cfg"})
+    assert (told["counts"]["protections_added"], told["counts"]["introduced"]) == (0, 0)
+    assert told["files_newly_read"] == ["client.cfg"] and ci.coverage_gaps(told)
 
 
 def test_cli_scan_writes_the_inventory_to_a_file(tmp_path):
@@ -706,41 +718,6 @@ def test_diff_refuses_something_that_is_not_an_inventory(tmp_path):
     for bad in ({"findings": []}, [], None, {**good, "files": None}, {**good, "schema": "other/1"}):
         with pytest.raises(ValueError, match="not a .* inventory"):
             ci.diff_inventories(bad, good)
-
-
-def test_cli_diff_exit_codes(tmp_path, capsys):
-    clean = tmp_path / "clean.json"
-    dirty = tmp_path / "dirty.json"
-    clean.write_text(json.dumps(inventory(tmp_path, "c", {"x.py": "pass\n"})))
-    dirty.write_text(json.dumps(inventory(tmp_path, "d", {"x.py": "RS256\n"})))
-    assert ci.main(["diff", str(dirty), str(clean)]) == 0     # resolved
-    assert ci.main(["diff", str(clean), str(dirty)]) == 1     # introduced
-    hybrid, hardened = tmp_path / "hybrid.json", tmp_path / "hardened.json"
-    hybrid.write_text(json.dumps(inventory(tmp_path, "h", {"x.py": "X25519MLKEM768\n"})))
-    hardened.write_text(json.dumps(inventory(tmp_path, "o", {"x.py": "OP_NO_TLSv1\n"})))
-    assert ci.main(["diff", str(hybrid), str(clean)]) == 1    # a protection removed
-    assert ci.main(["diff", str(hardened), str(clean)]) == 1  # a switch-off removed
-    assert ci.main(["diff", str(clean), str(tmp_path / "missing.json")]) == 2
-    capsys.readouterr()
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a file with no permissions")
-def test_cli_diff_exits_3_when_the_comparison_is_incomplete(tmp_path, capsys):
-    # Nothing got worse that the scan could see, and one file could not be
-    # read at all. That is not "nothing got worse".
-    make_tree(tmp_path / "b", {"tls.conf": "groups X25519\n", "sign.conf": "plain\n"})
-    make_tree(tmp_path / "a", {"tls.conf": "groups X25519\n", "sign.conf": "signature=RS256\n"})
-    before = ci.scan_tree(str(tmp_path / "b"))
-    os.chmod(tmp_path / "a" / "sign.conf", 0)
-    try:
-        after = ci.scan_tree(str(tmp_path / "a"))
-    finally:
-        os.chmod(tmp_path / "a" / "sign.conf", 0o644)
-    (tmp_path / "b.json").write_text(json.dumps(before))
-    (tmp_path / "a.json").write_text(json.dumps(after))
-    assert ci.main(["diff", str(tmp_path / "b.json"), str(tmp_path / "a.json")]) == 3
-    assert "incomplete:" in capsys.readouterr().err
-    assert ci.main(["diff", str(tmp_path / "b.json"), str(tmp_path / "b.json")]) == 0
 
 
 def test_cli_rules_lists_every_rule(capsys):

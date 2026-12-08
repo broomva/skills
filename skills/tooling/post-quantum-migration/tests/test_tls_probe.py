@@ -260,29 +260,26 @@ def test_cli_probe_exit_codes(fake_openssl, monkeypatch, capsys, handshake, code
 
 def test_cli_never_answers_1_for_its_own_failure(tmp_path, capsys, fake_openssl):
     # exit 1 means "the endpoint is classical"
-    assert tp.main(["parse", str(tmp_path / "no-such-file.txt")]) == 2
     assert tp.main(["probe", "example.test:https", "--openssl", fake_openssl]) == 2
+    assert tp.main(["probe", "example.test", "--openssl", str(tmp_path / "no-such-openssl")]) == 2
+    assert "is not an executable file" in capsys.readouterr().err
+
+
+def test_an_openssl_named_by_path_must_exist_and_a_bare_name_need_not(tmp_path, fake_openssl):
+    tp.require_runnable(fake_openssl)
+    tp.require_runnable("openssl-that-is-not-installed")        # reported later as "could not determine"
+    not_executable = tmp_path / "openssl"
+    not_executable.write_text("#!/bin/sh\n")
+    for path in (str(tmp_path / "missing"), str(not_executable)):
+        with pytest.raises(ValueError, match="not an executable file"):
+            tp.require_runnable(path)
+
+
+def test_the_probe_has_no_command_that_judges_saved_output(capsys):
+    # Text alone cannot say whether the connection survived; only a run can.
+    with pytest.raises(SystemExit) as stop:
+        tp.main(["parse", "saved.txt"])
+    assert stop.value.code == 2
     capsys.readouterr()
 
 
-def test_cli_parse_gives_saved_output_the_same_judgement_as_a_live_probe(tmp_path, capsys):
-    # A transcript saved with `2>&1` from a server that negotiated a hybrid
-    # group and then refused the client. It is not a pass.
-    saved = tmp_path / "rejected.txt"
-    saved.write_text(HYBRID_HANDSHAKE + ALERT)
-    assert tp.main(["parse", str(saved)]) == 2
-    out = json.loads(capsys.readouterr().out)
-    assert out["verdict"] == "indeterminate" and "tlsv13 alert certificate required" in out["reason"]
-    assert out["source"] == "saved output" and out["handshake"]["group"] == "X25519MLKEM768"
-    saved.write_text(FAILED_HANDSHAKE)
-    assert tp.main(["parse", str(saved)]) == 2
-    saved.write_text(HYBRID_HANDSHAKE)
-    assert tp.main(["parse", str(saved)]) == 0
-    assert "certificate-not-verified" in json.loads(capsys.readouterr().out.split("\n}\n")[-2] + "\n}")["notes"]
-
-
-def test_cli_parse_reads_a_saved_handshake(tmp_path, capsys):
-    saved = tmp_path / "s_client.txt"
-    saved.write_text(CLASSICAL_HANDSHAKE)
-    assert tp.main(["parse", str(saved)]) == 1
-    assert json.loads(capsys.readouterr().out)["handshake"]["group"] == "X25519"

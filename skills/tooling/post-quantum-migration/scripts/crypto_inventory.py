@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Inventory the cryptography a repository names, and compare two inventories.
+"""Inventory the cryptography a repository names.
 
     crypto_inventory.py scan <root> [--out FILE] [--exclude PATTERN ...] [--max-bytes N]
-    crypto_inventory.py diff <before.json> <after.json>
     crypto_inventory.py rules
 
 A finding is a LEAD: a place where the text of a file names an algorithm, a
@@ -14,13 +13,13 @@ acting on one.
 Only the matched token is recorded, never the line around it, so a secret that
 happens to share a line with an algorithm name does not reach the output.
 
+This script reports. It gives no verdict on a change: comparing two commits is
+`migration_verify.py`'s job, which reads them from git and can tell a file that
+was moved, renamed or changed from one that was not.
+
 Exit codes
     scan   0 scanned at least one file
            3 scanned no file (nothing was checked, which is not "nothing found")
-    diff   0 nothing got worse, and the two inventories read the same files
-           1 a finding introduced, or a protection or a switch-off removed
-           3 nothing got worse, but the comparison is incomplete: a file was
-             read on one side only, could not be read, or is too large
     any    2 bad usage, unreadable input, or any failure of the tool itself
 """
 from __future__ import annotations
@@ -438,7 +437,7 @@ def check_inventory(inv, name: str) -> None:
         raise ValueError(f"{name}: not a {SCHEMA} inventory")
 
 
-def diff_inventories(before: dict, after: dict) -> dict:
+def diff_inventories(before: dict, after: dict, also_not_comparable=()) -> dict:
     """What changed between two inventories.
 
     A finding that is gone counts as `resolved`. Each resolved row carries
@@ -459,6 +458,9 @@ def diff_inventories(before: dict, after: dict) -> dict:
     newly_read = sorted(path for path, state in after["files"].items()
                         if state in ("source", "docs")
                         and before["files"].get(path, state) not in ("source", "docs"))
+    # The caller may know of more: a file moved into the scan from where it
+    # was not read, which only git can tell.
+    newly_read = sorted(set(newly_read) | set(also_not_comparable))
     not_comparable = frozenset(newly_read)
 
     spelled = {}          # key -> the spelling to show for it
@@ -544,11 +546,7 @@ def diff_inventories(before: dict, after: dict) -> dict:
 
 
 def coverage_gaps(diff: dict) -> list[str]:
-    """Reasons a diff does not compare like with like.
-
-    One list, used by `crypto_inventory.py diff` and by the verifier, so the
-    two cannot disagree about when a comparison is complete.
-    """
+    """Reasons a diff does not compare like with like."""
     c, gaps = diff["counts"], []
     for side in ("before", "after"):
         if diff["coverage"][side]["files_scanned"] == 0:
@@ -561,7 +559,8 @@ def coverage_gaps(diff: dict) -> list[str]:
                     "the head (see `files_no_longer_read`), so what they hold now was not checked")
     if c["files_newly_read"]:
         gaps.append(f"{c['files_newly_read']} file(s) are read at the head that were skipped at the "
-                    "base (see `files_newly_read`), so what they hold cannot be compared")
+                    "base, or hold content that was (see `files_newly_read`), so what they hold "
+                    "cannot be compared")
     if c["files_unreadable"]:
         gaps.append(f"{c['files_unreadable']} file(s) or directory(ies) could not be read "
                     "(see `files_unreadable`)")
@@ -569,11 +568,6 @@ def coverage_gaps(diff: dict) -> list[str]:
         gaps.append(f"{c['files_too_large']} file(s) added or changed here are too large to read "
                     "(see `files_too_large`); exclude them or raise --max-bytes")
     return gaps
-
-
-def _load(path: str) -> dict:
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)
 
 
 def _main(argv: list[str] | None = None) -> int:
@@ -585,9 +579,6 @@ def _main(argv: list[str] | None = None) -> int:
     s.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
                    help="skip a file, a directory, or a glob, relative to root; repeatable")
     s.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
-    d = sub.add_parser("diff", help="compare two inventories")
-    d.add_argument("before")
-    d.add_argument("after")
     sub.add_parser("rules", help="print the rule table")
     args = ap.parse_args(argv)
 
@@ -622,16 +613,7 @@ def _main(argv: list[str] | None = None) -> int:
             return 3
         return 0
 
-    result = diff_inventories(_load(args.before), _load(args.after))
-    json.dump(result, sys.stdout, indent=2)
-    sys.stdout.write("\n")
-    c = result["counts"]
-    gaps = coverage_gaps(result)
-    for gap in gaps:
-        print(f"incomplete: {gap}", file=sys.stderr)
-    if c["introduced"] or c["protections_removed"] or c["switch_offs_removed"]:
-        return 1
-    return 3 if gaps else 0
+    raise ValueError(f"unknown command: {args.cmd}")
 
 
 def main(argv: list[str] | None = None) -> int:

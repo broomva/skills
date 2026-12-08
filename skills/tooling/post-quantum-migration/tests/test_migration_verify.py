@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import sys
 
 import pytest
 
@@ -13,7 +14,6 @@ CLEAN = {"introduced": 0, "resolved": 1, "resolved_file_absent": 0, "resolved_fi
          "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0, "files_too_large": 0,
          "files_newly_read": 0,
          "classical_on_changed_lines": 0}
-OK_CMD = {"command": "true", "exit_code": 0, "outcome": "passed"}
 PASS_PROBE = {"target": "h:443", "verdict": "pass", "reason": "TLSv1.3 with X25519MLKEM768"}
 NO_PROBE = ["--no-probe", "this fixture has no endpoint"]
 # The usual first step: the hybrid group goes first and the classical one stays
@@ -31,86 +31,86 @@ def counts(scanned=(1, 1), **over):
 # --- the decision, as a pure function --------------------------------------
 
 def test_decide_passes_only_when_everything_was_observed_to_hold():
-    assert mv.decide(counts(), [OK_CMD], [PASS_PROBE]) == ("PASS", [])
+    assert mv.decide(counts(), [PASS_PROBE]) == ("PASS", [])
 
 
-@pytest.mark.parametrize("diff,commands,probes,needle", [
-    (counts(introduced=2), [OK_CMD], [PASS_PROBE], "2 finding(s) introduced"),
-    (counts(protections_removed=1), [OK_CMD], [PASS_PROBE], "removed"),
-    (counts(resolved=0, protections_added=0), [OK_CMD], [PASS_PROBE], "nothing was resolved"),
-    (counts(), [{"command": "make test", "exit_code": 1, "outcome": "failed"}], [PASS_PROBE],
-     "test command failed"),
-    (counts(), [OK_CMD], [{"target": "h:443", "verdict": "fail", "reason": "classical"}], "probe failed"),
+@pytest.mark.parametrize("diff,probes,needle", [
+    (counts(introduced=2), [PASS_PROBE], "2 finding(s) introduced"),
+    (counts(protections_removed=1), [PASS_PROBE], "removed"),
+    (counts(resolved=0, protections_added=0), [PASS_PROBE], "nothing was resolved"),
+    (counts(), [{"target": "h:443", "verdict": "fail", "reason": "classical"}], "probe failed"),
 ])
-def test_decide_fails(diff, commands, probes, needle):
-    verdict, reasons = mv.decide(diff, commands, probes)
+def test_decide_fails(diff, probes, needle):
+    verdict, reasons = mv.decide(diff, probes)
     assert verdict == "FAIL" and len(reasons) == 1 and needle in reasons[0]
 
 
-@pytest.mark.parametrize("diff,commands,probes,needle", [
-    (counts(), [], [PASS_PROBE], "no test command was run"),
-    # a command that did not finish showed nothing, which is not the same as showing a failure
-    (counts(), [{"command": "make test", "exit_code": None, "outcome": "timed out"}], [PASS_PROBE],
-     "test command timed out"),
-    (counts(switch_offs_removed=2), [OK_CMD], [PASS_PROBE], "2 switch-off(s)"),
-    (counts(files_no_longer_read=1), [OK_CMD], [PASS_PROBE], "not read at the head"),
-    (counts(files_unreadable=1), [OK_CMD], [PASS_PROBE], "could not be read"),
-    (counts(files_too_large=1), [OK_CMD], [PASS_PROBE], "too large to read"),
-    (counts(), [OK_CMD], [], "no endpoint was probed"),
-    (counts(), [OK_CMD], [{"target": "h:443", "verdict": "indeterminate", "reason": "no handshake"}],
-     "could not determine"),
-    (counts(scanned=(1, 0)), [OK_CMD], [PASS_PROBE], "the after inventory read no file"),
-    (counts(scanned=(0, 1)), [OK_CMD], [PASS_PROBE], "the before inventory read no file"),
-    (counts(resolved_file_unread=1), [OK_CMD], [PASS_PROBE], "no longer read as source"),
-    (counts(resolved_file_absent=1), [OK_CMD], [PASS_PROBE], "went away with their file"),
-    (counts(protections_added=0), [OK_CMD], [PASS_PROBE], "nothing hybrid or post-quantum was added"),
-    (counts(classical_on_changed_lines=2), [OK_CMD], [PASS_PROBE], "2 classical name(s) sit on lines"),
-    (counts(files_newly_read=1), [OK_CMD], [PASS_PROBE], "skipped at the base"),
+@pytest.mark.parametrize("diff,probes,needle", [
+    (counts(), [], "no endpoint was probed"),
+    (counts(), [{"target": "h:443", "verdict": "indeterminate", "reason": "no handshake"}], "could not determine"),
+    (counts(scanned=(1, 0)), [PASS_PROBE], "the after inventory read no file"),
+    (counts(scanned=(0, 1)), [PASS_PROBE], "the before inventory read no file"),
+    (counts(resolved_file_unread=1), [PASS_PROBE], "no longer read as source"),
+    (counts(resolved_file_absent=1), [PASS_PROBE], "went away with their file"),
+    (counts(protections_added=0), [PASS_PROBE], "nothing hybrid or post-quantum was added"),
+    (counts(classical_on_changed_lines=2), [PASS_PROBE], "2 classical name(s) sit on lines"),
+    (counts(switch_offs_removed=2), [PASS_PROBE], "2 switch-off(s)"),
+    (counts(files_no_longer_read=1), [PASS_PROBE], "not read at the head"),
+    (counts(files_newly_read=1), [PASS_PROBE], "cannot be compared"),
+    (counts(files_unreadable=1), [PASS_PROBE], "could not be read"),
+    (counts(files_too_large=1), [PASS_PROBE], "too large to read"),
 ])
-def test_decide_is_unverified_when_something_was_not_checked(diff, commands, probes, needle):
-    verdict, reasons = mv.decide(diff, commands, probes)
+def test_decide_is_unverified_when_something_was_not_checked(diff, probes, needle):
+    verdict, reasons = mv.decide(diff, probes)
     assert verdict == "UNVERIFIED" and len(reasons) == 1 and needle in reasons[0]
+
+
+def test_decide_no_progress_is_a_failure_only_when_everything_was_read():
+    # "Nothing moved" is an observation. With a file unread it is not one:
+    # the migration may be in the file that was not read.
+    nothing = dict(resolved=0, protections_added=0)
+    assert mv.decide(counts(**nothing), [PASS_PROBE])[0] == "FAIL"
+    verdict, reasons = mv.decide(counts(**nothing, files_too_large=1), [PASS_PROBE])
+    assert verdict == "UNVERIFIED" and "no progress was seen in what could be compared" in reasons
 
 
 def test_decide_adding_a_protection_is_progress_without_resolving_anything():
     # The usual first step puts a hybrid group in front and keeps the classical fallback.
-    assert mv.decide(counts(resolved=0), [OK_CMD], [PASS_PROBE])[0] == "PASS"
+    assert mv.decide(counts(resolved=0), [PASS_PROBE])[0] == "PASS"
 
 
 def test_decide_a_failure_outranks_a_gap():
-    verdict, reasons = mv.decide(counts(introduced=1), [], [PASS_PROBE])
-    assert verdict == "FAIL" and "no test command was run" in reasons
+    verdict, reasons = mv.decide(counts(introduced=1), [])
+    assert verdict == "FAIL" and any("no endpoint was probed" in r for r in reasons)
 
 
 def test_decide_no_probe_needs_a_reason():
-    assert mv.decide(counts(), [OK_CMD], [], no_probe="a library; nothing listens")[0] == "PASS"
-    assert mv.decide(counts(), [OK_CMD], [], no_probe="")[0] == "UNVERIFIED"
+    assert mv.decide(counts(), [], no_probe="a library; nothing listens")[0] == "PASS"
+    assert mv.decide(counts(), [], no_probe="")[0] == "UNVERIFIED"
 
 
 def test_decide_allow_no_progress_only_waives_the_progress_rule():
     nothing = dict(resolved=0, protections_added=0)
-    assert mv.decide(counts(**nothing), [OK_CMD], [PASS_PROBE], True)[0] == "PASS"
-    assert mv.decide(counts(**nothing, introduced=1), [OK_CMD], [PASS_PROBE], True)[0] == "FAIL"
+    assert mv.decide(counts(**nothing), [PASS_PROBE], True)[0] == "PASS"
+    assert mv.decide(counts(**nothing, introduced=1), [PASS_PROBE], True)[0] == "FAIL"
 
 
-def test_decide_allow_removal_waives_a_deleted_file_and_a_bare_removal_and_nothing_else():
+def test_decide_allow_removal_waives_a_deleted_file_a_bare_removal_and_a_removed_switch_off_only():
     def verdict(**over):
-        return mv.decide(counts(**over), [OK_CMD], [PASS_PROBE], allow_removal=True)[0]
+        return mv.decide(counts(**over), [PASS_PROBE], allow_removal=True)[0]
 
     assert verdict(resolved_file_absent=1) == "PASS"
     assert verdict(protections_added=0) == "PASS"
     assert verdict(switch_offs_removed=1) == "PASS"
-    assert verdict(resolved_file_unread=1) == "UNVERIFIED"      # a file the scan stopped reading
-    assert verdict(files_no_longer_read=1) == "UNVERIFIED"
-    assert verdict(files_unreadable=1) == "UNVERIFIED"
-    assert verdict(files_too_large=1) == "UNVERIFIED"
-    assert verdict(files_newly_read=1) == "UNVERIFIED"
+    for unwaivable in ("resolved_file_unread", "files_no_longer_read", "files_newly_read",
+                       "files_unreadable", "files_too_large"):
+        assert verdict(**{unwaivable: 1}) == "UNVERIFIED"
     assert verdict(protections_removed=1) == "FAIL"
 
 
 def test_decide_allow_kept_classical_waives_names_on_changed_lines_and_nothing_else():
     def verdict(**over):
-        return mv.decide(counts(**over), [OK_CMD], [PASS_PROBE], allow_kept_classical=True)[0]
+        return mv.decide(counts(**over), [PASS_PROBE], allow_kept_classical=True)[0]
 
     assert verdict(classical_on_changed_lines=2) == "PASS"
     assert verdict(classical_on_changed_lines=2, introduced=1) == "FAIL"
@@ -118,30 +118,8 @@ def test_decide_allow_kept_classical_waives_names_on_changed_lines_and_nothing_e
 
 
 def test_decide_carries_extra_gaps():
-    assert mv.decide(counts(), [OK_CMD], [PASS_PROBE], False, ["tracked files differ"]) == (
-        "UNVERIFIED", ["tracked files differ"])
-
-
-def test_run_command_records_the_exit_code_and_not_the_output():
-    # The command prints "output-marker"; the string never appears in the command itself.
-    r = mv.run_command("printf 'output-%s' marker; exit 7", 30)
-    assert (r["exit_code"], r["outcome"], r["output_bytes"]) == (7, "failed", 13)
-    assert "output-marker" not in json.dumps(r)
-    assert mv.run_command("true", 30)["outcome"] == "passed"
-    assert mv.run_command("sleep 5", 0.2)["outcome"] == "timed out"
-
-
-def test_run_command_gives_the_command_no_input():
-    # `cat` returns at once on an empty stdin; on an inherited one it would wait for the caller.
-    assert mv.run_command("cat; true", 20)["outcome"] == "passed"
-
-
-def test_run_command_does_not_wait_for_a_background_process_the_command_left_behind():
-    import time
-    started = time.monotonic()
-    r = mv.run_command("sleep 30 & echo ok", 20)
-    assert (r["outcome"], r["exit_code"], r["output_bytes"]) == ("passed", 0, 3)
-    assert time.monotonic() - started < 10
+    assert mv.decide(counts(), [PASS_PROBE], False, ["moved, not removed"]) == (
+        "UNVERIFIED", ["moved, not removed"])
 
 
 # --- end to end in a git repository ----------------------------------------
@@ -186,7 +164,7 @@ def run(args, capsys):
 
 
 def verify(base, capsys, *extra, kept=True):
-    return run(["--base-ref", base, "--test-cmd", "true", *NO_PROBE, *(KEPT if kept else []), *extra],
+    return run(["--base-ref", base, *NO_PROBE, *(KEPT if kept else []), *extra],
                capsys)
 
 
@@ -197,14 +175,14 @@ def test_git_mode_passes_a_real_migration_commit(repo, capsys):
     assert code == 0 and receipt["verdict"] == "PASS" and receipt["reasons"] == []
     assert receipt["inventory_source"] == {"kind": "git", "base": base, "head": head, "excludes": [],
                                            "max_bytes": ci.DEFAULT_MAX_BYTES}
-    assert receipt["tests_ran_in"] == {"checkout": "a clean checkout of the head commit", "subdirectory": "."}
     assert receipt["diff"]["resolved"] == 1 and receipt["diff"]["protections_added"] == 1
     assert receipt["resolved"][0]["now"] == "source"
     assert receipt["coverage"]["after"] == {"files_scanned": 3, "files_skipped": {}}
     assert receipt["waivers"] == {"no_probe": NO_PROBE[1], "allow_kept_classical": True,
                                   "allow_removal": False, "allow_no_progress": False}
-    assert receipt["commands"][0]["outcome"] == "passed"
-    assert receipt["evidence"] == "names and tests only"
+    assert receipt["evidence"] == "names only"
+    assert receipt["not_checked"] == "the project's tests: this tool does not run them"
+    assert "commands" not in receipt
 
 
 # The inventory counts names per file. These are the cases a count cannot show.
@@ -291,101 +269,16 @@ def test_git_mode_a_blob_that_cannot_be_read_blocks_a_pass(repo, capsys):
 
 # The tests run in a clean checkout of the head commit that the tool makes.
 
-def test_the_tests_run_on_the_committed_files_not_on_what_is_in_the_working_tree(repo, capsys):
-    # The head commit's check fails. An uncommitted edit makes it pass, and the
-    # test command even restores the file afterwards so the tree looks clean.
-    # None of that reaches a checkout the tool made itself.
-    root, base = repo
-    commit(root, {**HYBRID, "config.ini": "test_mode=broken\n"}, "hybrid, and a setting the check rejects")
-    (root / "config.ini").write_text("test_mode=working\n")
-    command = "grep -qx 'test_mode=working' config.ini && git restore config.ini"
-    code, receipt = run(["--base-ref", base, "--test-cmd", command, *NO_PROBE, *KEPT], capsys)
-    assert code == 1 and "test command failed" in receipt["reasons"][0]
-    assert "uncommitted changes" in receipt["warnings"][0]
-    assert (root / "config.ini").read_text() == "test_mode=working\n"      # the caller's file was not touched
-
-
-@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
-def test_a_file_git_was_told_not_to_watch_cannot_stand_in_for_the_committed_one(repo, capsys, flag):
-    root, base = repo
-    commit(root, {**HYBRID, "config.ini": "test_mode=broken\n"}, "hybrid, and a setting the check rejects")
-    git(root, "update-index", flag, "config.ini")
-    (root / "config.ini").write_text("test_mode=working\n")
-    code, _ = run(["--base-ref", base, "--test-cmd", "grep -qx 'test_mode=working' config.ini",
-                   *NO_PROBE, *KEPT], capsys)
-    assert code == 1
-
-
-def test_a_test_command_cannot_change_the_callers_tree_and_the_checkout_is_removed(repo, capsys):
-    root, base = repo
-    commit(root, HYBRID, "hybrid")
-    code, receipt = run(["--base-ref", base, "--test-cmd", "pwd > where.txt; echo 'groups X25519' > tls.conf",
-                         *NO_PROBE, *KEPT], capsys)
-    assert code == 0 and receipt["warnings"] == []
-    assert (root / "tls.conf").read_text() == HYBRID["tls.conf"] and not (root / "where.txt").exists()
-    assert git(root, "status", "--porcelain") == ""
-    assert len(git(root, "worktree", "list").splitlines()) == 1
-
-
-def test_a_checkout_hook_of_the_callers_repository_does_not_run_in_the_clean_checkout(repo, capsys, tmp_path):
-    root, base = repo
-    commit(root, HYBRID, "hybrid")
-    # The repository names its own hooks directory, so the test does not
-    # depend on where this machine's git looks for hooks by default.
-    hooks = tmp_path / "hooks"
-    hooks.mkdir()
-    hook = hooks / "post-checkout"
-    hook.write_text("#!/bin/sh\necho planted > planted.txt\n")
-    hook.chmod(0o755)
-    git(root, "config", "core.hooksPath", str(hooks))
-    code, receipt = run(["--base-ref", base, "--test-cmd", "test ! -e planted.txt", *NO_PROBE, *KEPT], capsys)
-    assert code == 0 and receipt["commands"][0]["outcome"] == "passed"
-
-
-def test_git_location_variables_from_the_caller_do_not_reach_the_tool_or_the_tests(repo, capsys, monkeypatch,
-                                                                                  tmp_path):
+def test_git_location_variables_from_the_caller_do_not_reach_the_tools_git_calls(repo, capsys, monkeypatch,
+                                                                                tmp_path):
     # A git hook sets these. Left in place they would point git somewhere else.
     root, base = repo
     commit(root, HYBRID, "hybrid")
     monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "no-such-index"))
     monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path))
-    code, receipt = run(["--base-ref", base, "--test-cmd", "git diff --quiet HEAD && test -z \"$GIT_WORK_TREE\"",
-                         *NO_PROBE, *KEPT], capsys)
-    assert code == 0 and receipt["commands"][0]["outcome"] == "passed"
-
-
-def test_the_clean_checkout_is_complete_even_when_the_callers_is_sparse(repo, capsys):
-    # A new worktree inherits the repository's sparse settings. The tests must
-    # still get every tracked file, and the caller's checkout must stay sparse.
-    root, base = repo
-    commit(root, {**HYBRID, "src/kept.py": "pass\n", "other/dropped.py": "pass\n"}, "hybrid")
-    git(root, "sparse-checkout", "set", "--no-cone", "/*", "!/other/")
-    assert not (root / "other").exists()
-    code, receipt = run(["--base-ref", base, "--test-cmd", "test -f other/dropped.py && test -f src/kept.py",
-                         *NO_PROBE, *KEPT], capsys)
-    assert code == 0 and receipt["reasons"] == []
-    assert not (root / "other").exists() and git(root, "status", "--porcelain") == ""
-
-
-def test_a_clean_checkout_that_stays_incomplete_means_unverified(repo, capsys, monkeypatch):
-    root, base = repo
-    commit(root, {**HYBRID, "other/dropped.py": "pass\n"}, "hybrid")
-    git(root, "sparse-checkout", "set", "--no-cone", "/*", "!/other/")
-    real = mv._git
-    monkeypatch.setattr(mv, "_git", lambda top, *a, **k: real(top, "version") if "disable" in a
-                        else real(top, *a, **k))                         # switching sparseness off has no effect
-    code, receipt = run(["--base-ref", base, "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
-    assert code == 3 and "does not hold every tracked file" in receipt["reasons"][0]
-
-
-def test_a_command_can_reach_the_callers_checkout_only_by_naming_it(repo, capsys):
-    root, base = repo
-    commit(root, {**HYBRID, ".gitignore": "local.env\n"}, "hybrid")
-    (root / "local.env").write_text("TOKEN=placeholder\n")
-    assert run(["--base-ref", base, "--test-cmd", "test -f local.env", *NO_PROBE, *KEPT], capsys)[0] == 1
-    code, receipt = run(["--base-ref", base, "--test-cmd", 'test -f "$MIGRATION_VERIFY_ORIGIN/local.env"',
-                         *NO_PROBE, *KEPT], capsys)
-    assert code == 0 and "MIGRATION_VERIFY_ORIGIN" in receipt["commands"][0]["command"]
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-such-repository"))
+    code, receipt = verify(base, capsys)
+    assert code == 0 and receipt["warnings"] == []
 def test_git_mode_a_file_that_was_too_large_and_then_changed_means_unverified(repo, capsys):
     root, base = repo
     base = commit(root, {"big.py": "alg = 'pass'\n" + "#" * 2000}, "a file over the limit used below")
@@ -394,49 +287,6 @@ def test_git_mode_a_file_that_was_too_large_and_then_changed_means_unverified(re
     assert code == 3 and receipt["files_too_large"] == ["big.py"]
 
 
-@pytest.fixture
-def with_submodule(repo, tmp_path, monkeypatch):
-    """The repo fixture plus a head commit that pins a submodule at "one"."""
-    root, base = repo
-    # git refuses to clone a submodule from a local path unless told otherwise
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "always")
-    dep = tmp_path / "dep"
-    dep.mkdir()
-    git(dep, "init", "-q")
-    commit(dep, {"lib.txt": "one\n"}, "first")
-    git(root, "submodule", "add", "-q", str(dep), "dep")
-    git(root, "config", "-f", ".gitmodules", "submodule.dep.ignore", "all")
-    commit(root, HYBRID, "hybrid, with a pinned dependency")
-    return root, base, dep
-
-
-def test_the_tests_see_the_submodule_revision_the_head_commit_pins(with_submodule, capsys):
-    # In the caller's tree the dependency has moved on, and .gitmodules says
-    # "ignore = all", so git reports nothing. The tests still get the pinned one.
-    root, base, _dep = with_submodule
-    commit(root / "dep", {"lib.txt": "two\n"}, "the dependency moves on in the working tree")
-    pinned = ["--base-ref", base, "--test-cmd", "grep -qx one dep/lib.txt", *NO_PROBE, *KEPT]
-    assert run(pinned, capsys)[0] == 0
-    moved_on = ["--base-ref", base, "--test-cmd", "grep -qx two dep/lib.txt", *NO_PROBE, *KEPT]
-    assert run(moved_on, capsys)[0] == 1
-
-
-def test_the_tests_get_a_submodule_the_caller_never_initialised(with_submodule, capsys, tmp_path, monkeypatch):
-    root, base, _dep = with_submodule
-    clone = tmp_path / "plain-clone"
-    git(tmp_path, "clone", "-q", str(root), str(clone))
-    assert git(clone, "submodule", "status").startswith("-")              # not initialised here
-    monkeypatch.chdir(clone)
-    assert run(["--base-ref", base, "--test-cmd", "grep -qx one dep/lib.txt", *NO_PROBE, *KEPT], capsys)[0] == 0
-
-
-def test_a_submodule_that_cannot_be_checked_out_means_unverified(with_submodule, capsys, monkeypatch):
-    root, base, dep = with_submodule
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "never")                      # the clone of the submodule now fails
-    code, receipt = run(["--base-ref", base, "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
-    assert code == 3 and "submodule(s) (dep) could not be checked out" in receipt["reasons"][0]
 def test_git_mode_the_size_limit_applies_to_both_commits(repo, capsys):
     root, base = repo
     base = commit(root, {"big.py": "alg = 'RS256'\n" + "#" * 2000}, "a file over the limit used below")
@@ -457,9 +307,43 @@ def test_git_mode_a_file_that_only_became_readable_is_not_a_protection_added(rep
     base = commit(root, {"sign.conf": "signature=ML-DSA-65\n" + "#" * 2000}, "already post-quantum, in a big file")
     commit(root, {"sign.conf": "signature=ML-DSA-65\n"}, "only a comment trimmed")
     code, receipt = verify(base, capsys, "--max-bytes", "1000")
-    assert code == 1 and receipt["diff"]["protections_added"] == 0       # no progress
+    assert code == 3 and receipt["diff"]["protections_added"] == 0
     assert receipt["files_newly_read"] == ["sign.conf"]
     assert any("skipped at the base" in r for r in receipt["reasons"])
+
+
+@pytest.mark.parametrize("edit_on_the_way", [False, True])
+def test_git_mode_a_file_moved_into_the_scan_earns_no_credit(repo, capsys, edit_on_the_way):
+    # vendor/client.cfg already said MLKEM768 at the base, where the scan does
+    # not read. `git mv` to a place it does read writes nothing new.
+    root, base = repo
+    text = "".join(f"option_{i} = {i}\n" for i in range(30)) + "group = MLKEM768\n"
+    base = commit(root, {"vendor/client.cfg": text}, "post-quantum already, in a vendored file")
+    moved = text + ("# moved\n" if edit_on_the_way else "")
+    commit(root, {"client.cfg": moved}, "only moved", delete=["vendor/client.cfg"])
+    code, receipt = verify(base, capsys)
+    assert code == 3 and receipt["diff"]["protections_added"] == 0
+    assert receipt["files_newly_read"] == ["client.cfg"]
+    assert any("cannot be compared" in r for r in receipt["reasons"])
+
+
+def test_git_mode_a_new_file_with_new_content_is_compared_as_usual(repo, capsys):
+    root, base = repo
+    commit(root, {"client.cfg": "group = X25519MLKEM768\n"}, "a new file, written here")
+    code, receipt = verify(base, capsys)
+    assert code == 0 and receipt["files_newly_read"] == [] and receipt["diff"]["protections_added"] == 1
+
+
+def test_git_mode_a_migration_in_a_file_too_large_to_read_is_unverified_not_failed(repo, capsys):
+    # The only change is in a file over the size limit. "Nothing was resolved"
+    # is not something the tool saw: it did not read the file.
+    root, base = repo
+    base = commit(root, {"big.conf": "alg = RSA\n" + "#" * 2000}, "classical, in a big file")
+    commit(root, {"big.conf": "alg = MLKEM768\n" + "#" * 2000}, "migrated, in the same big file")
+    code, receipt = verify(base, capsys, "--max-bytes", "1000")
+    assert code == 3 and receipt["files_too_large"] == ["big.conf"]
+    assert "no progress was seen in what could be compared" in receipt["reasons"]
+    assert verify(base, capsys, "--max-bytes", "5000")[0] == 0
 def test_git_mode_compares_from_the_merge_base_when_the_base_branch_moved_on(repo, capsys):
     root, start = repo
     git(root, "checkout", "-q", "-b", "feature")
@@ -479,16 +363,16 @@ def test_git_mode_refuses_two_commits_with_no_common_history(repo, capsys):
     root, base = repo
     git(root, "checkout", "-q", "--orphan", "elsewhere")
     commit(root, {"x.py": "ML-KEM-768\n"}, "unrelated history")
-    assert mv.main(["--base-ref", base, "--test-cmd", "true", *NO_PROBE]) == 2
+    assert mv.main(["--base-ref", base, *NO_PROBE]) == 2
     assert "share no history" in capsys.readouterr().err
 
 
 def test_the_last_line_a_person_reads_says_what_a_pass_rests_on(repo, capsys):
     root, base = repo
     commit(root, HYBRID, "hybrid")
-    assert mv.main(["--base-ref", base, "--test-cmd", "true", *NO_PROBE, *KEPT]) == 0
-    assert capsys.readouterr().err.strip() == "PASS (names and tests only)"
-    assert mv.main(["--base-ref", base, "--test-cmd", "true", *NO_PROBE]) == 3
+    assert mv.main(["--base-ref", base, *NO_PROBE, *KEPT]) == 0
+    assert capsys.readouterr().err.strip() == "PASS (names only; tests not run by this tool)"
+    assert mv.main(["--base-ref", base, *NO_PROBE]) == 3
     assert capsys.readouterr().err.startswith("UNVERIFIED\n  - ")
 
 
@@ -499,22 +383,11 @@ def test_git_mode_fails_a_commit_that_adds_a_classical_algorithm(repo, capsys):
     assert code == 1 and receipt["introduced"][0]["match"] == "ES384"
 
 
-def test_git_mode_fails_when_the_projects_tests_fail(repo, capsys):
+def test_git_mode_is_unverified_without_a_probe_or_a_reason(repo, capsys):
     root, base = repo
     commit(root, HYBRID, "hybrid")
-    code, receipt = run(["--base-ref", base, "--test-cmd", "exit 1", *NO_PROBE, *KEPT], capsys)
-    assert code == 1 and "test command failed" in receipt["reasons"][0]
-
-
-def test_git_mode_is_unverified_without_tests_and_without_a_probe(repo, capsys):
-    root, base = repo
-    commit(root, HYBRID, "hybrid")
-    code, receipt = run(["--base-ref", base, *NO_PROBE, *KEPT], capsys)
-    assert code == 3 and receipt["reasons"] == ["no test command was run"]
-    code, receipt = run(["--base-ref", base, "--test-cmd", "true", *KEPT], capsys)
+    code, receipt = run(["--base-ref", base, *KEPT], capsys)
     assert code == 3 and "no endpoint was probed" in receipt["reasons"][0]
-
-
 def test_git_mode_an_uncommitted_change_is_reported_and_is_not_in_the_receipt(repo, capsys):
     root, base = repo
     commit(root, HYBRID, "hybrid")
@@ -523,16 +396,13 @@ def test_git_mode_an_uncommitted_change_is_reported_and_is_not_in_the_receipt(re
     assert code == 0 and receipt["diff"]["introduced"] == 0
     assert receipt["warnings"] == ["the working tree has uncommitted changes; they are not in the head "
                                    "commit, so they are not in this receipt"]
-def test_git_mode_a_head_ref_that_is_not_checked_out_gets_its_own_tests(repo, capsys):
-    # The receipt is for --head-ref. Its tests run on that commit, not on the
-    # later one that happens to be checked out.
+def test_git_mode_a_head_ref_that_is_not_checked_out_is_the_commit_that_is_read(repo, capsys):
     root, base = repo
-    hybrid = commit(root, {**HYBRID, "check.sh": "grep -q MLKEM tls.conf\n"}, "hybrid")
+    hybrid = commit(root, HYBRID, "hybrid")
     commit(root, {"tls.conf": "groups X25519:P-256\n"}, "a later commit that undoes it")
-    assert run(["--base-ref", base, "--head-ref", hybrid, "--test-cmd", "sh check.sh", *NO_PROBE, *KEPT],
-               capsys)[0] == 0
-    assert run(["--base-ref", base, "--test-cmd", "sh check.sh", *NO_PROBE, "--allow-no-progress"],
-               capsys)[0] == 1
+    code, receipt = verify(base, capsys, "--head-ref", hybrid)
+    assert code == 0 and receipt["inventory_source"]["head"] == hybrid
+    assert verify(base, capsys)[0] == 1                       # HEAD itself made no progress
 def test_git_mode_reads_commits_not_the_working_tree(repo, capsys):
     # An untracked file with a classical algorithm must not count: the receipt
     # describes the head commit.
@@ -549,11 +419,6 @@ def test_git_mode_covers_the_whole_repository_from_a_subdirectory(repo, capsys, 
     monkeypatch.chdir(root / "docs")
     code, receipt = verify(base, capsys)
     assert code == 1 and receipt["introduced"][0]["path"] == "jwt.py"
-    assert receipt["tests_ran_in"]["subdirectory"] == "docs"
-    # the tests start in the same subdirectory of the clean checkout
-    code, receipt = run(["--base-ref", base, "--test-cmd", "test -f notes.cfg && test -f ../jwt.py",
-                         *NO_PROBE, *KEPT], capsys)
-    assert receipt["commands"][0]["outcome"] == "passed"
     assert receipt["coverage"]["after"]["files_scanned"] == 5
 
 
@@ -685,16 +550,16 @@ def test_git_mode_runs_the_probe(repo, capsys, fake_openssl, monkeypatch):
     root, base = repo
     commit(root, HYBRID, "hybrid")
     monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
-    args = ["--base-ref", base, "--test-cmd", "true", "--probe", "example.test",
+    args = ["--base-ref", base, "--probe", "example.test",
             "--openssl", fake_openssl, *KEPT]
     code, receipt = run(args, capsys)
     assert code == 0 and receipt["probes"][0]["verdict"] == "pass"
-    assert receipt["evidence"] == "names, tests and a live handshake"
+    assert receipt["evidence"] == "names and a live handshake"
     assert receipt["probes"][0]["offered"].startswith("X25519MLKEM768")
     monkeypatch.setenv("FAKE_SCLIENT", CLASSICAL_HANDSHAKE)
     code, receipt = run(args, capsys)
     assert code == 1 and "probe failed" in receipt["reasons"][0]
-    assert receipt["evidence"] == "names and tests only"        # a probe that failed is not evidence
+    assert receipt["evidence"] == "names only"        # a probe that failed is not evidence
     # and one probe that passed does not speak for another that failed
     real = mv.tls_probe.probe
     monkeypatch.setattr(mv.tls_probe, "probe", lambda target, *rest: (
@@ -702,7 +567,7 @@ def test_git_mode_runs_the_probe(repo, capsys, fake_openssl, monkeypatch):
         else real(target, *rest)))
     code, receipt = run([*args, "--probe", "good.example.test"], capsys)
     assert code == 1 and [p["verdict"] for p in receipt["probes"]] == ["fail", "pass"]
-    assert receipt["evidence"] == "names and tests only"
+    assert receipt["evidence"] == "names only"
 
 
 # --- errors are exit 2, never a verdict ------------------------------------
@@ -710,23 +575,21 @@ def test_git_mode_runs_the_probe(repo, capsys, fake_openssl, monkeypatch):
 @pytest.mark.parametrize("extra,needle", [
     (["--base-ref", "no-such-ref"], "not a commit"),
     (["--base-ref=--upload-pack=x"], "not a commit"),
-    (["--base-ref", "HEAD", "--test-cmd", ""], "--test-cmd is empty"),
-    (["--base-ref", "HEAD", "--test-cmd", "  "], "--test-cmd is empty"),
     (["--base-ref", "HEAD", "--no-probe", " "], "--no-probe needs a reason"),
     (["--base-ref", "HEAD", "--no-probe", "none", "--probe", "h"], "cannot be combined"),
     (["--base-ref", "HEAD", "--probe", "example.test:https"], "not a probe target"),
-    (["--base-ref", "HEAD", "--timeout", "0"], "must be greater than zero"),
     (["--base-ref", "HEAD", "--probe-timeout", "-1"], "must be greater than zero"),
+    (["--base-ref", "HEAD", "--probe", "example.test", "--openssl", "/no/such/openssl"], "is not an executable file"),
 ])
 def test_git_mode_usage_errors(repo, capsys, extra, needle):
-    assert mv.main(extra + ["--test-cmd", "true"]) == 2
+    assert mv.main(extra) == 2
     assert needle in capsys.readouterr().err
 
 
 def test_outside_a_repository_is_an_error(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
-    assert mv.main(["--base-ref", "HEAD", "--test-cmd", "true"]) == 2
+    assert mv.main(["--base-ref", "HEAD"]) == 2
     assert "not inside a git repository" in capsys.readouterr().err
 
 
@@ -738,8 +601,8 @@ def test_a_failure_of_the_tool_is_exit_2_never_a_verdict(repo, capsys, monkeypat
     def broken(*_args):
         raise RuntimeError("the disk went away")
 
-    monkeypatch.setattr(mv, "run_command", broken)
-    assert mv.main(["--base-ref", base, "--test-cmd", "true", *NO_PROBE, *KEPT]) == 2
+    monkeypatch.setattr(mv, "renames", broken)
+    assert mv.main(["--base-ref", base, *NO_PROBE, *KEPT]) == 2
     captured = capsys.readouterr()
     assert "RuntimeError: the disk went away" in captured.err and captured.out == ""
 
@@ -749,13 +612,13 @@ def test_the_receipt_cannot_be_written_is_an_error(repo, capsys):
     commit(root, HYBRID, "hybrid")
     # Without --out this run prints PASS. Nothing that reads as a verdict may
     # reach stdout when the receipt file could not be written.
-    assert mv.main(["--base-ref", base, "--test-cmd", "true", *NO_PROBE, *KEPT]) == 0
+    assert mv.main(["--base-ref", base, *NO_PROBE, *KEPT]) == 0
     capsys.readouterr()
-    assert mv.main(["--base-ref", base, "--test-cmd", "true", *NO_PROBE, *KEPT,
+    assert mv.main(["--base-ref", base, *NO_PROBE, *KEPT,
                     "--out", str(root / "no-such-dir" / "receipt.json")]) == 2
     assert capsys.readouterr().out == ""
 
 
 def test_the_base_ref_is_required(repo, capsys):
-    assert mv.main(["--test-cmd", "true"]) == 2
+    assert mv.main([]) == 2
     assert "--base-ref is required" in capsys.readouterr().err

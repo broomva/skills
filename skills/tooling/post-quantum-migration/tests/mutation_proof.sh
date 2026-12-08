@@ -235,10 +235,6 @@ arm "a file newly too large to read is reported" crypto_inventory.py \
   "$T::test_diff_reports_a_file_that_is_newly_too_large_to_read" \
   'if state == "too-large" and before["files"].get(path) != "too-large")' 'if False)'
 
-arm "the diff exits 1 when a protection is removed" crypto_inventory.py \
-  "$T::test_cli_diff_exit_codes" \
-  'if c["introduced"] or c["protections_removed"] or c["switch_offs_removed"]:' 'if c["introduced"]:'
-
 arm "a file that only became readable is not compared" crypto_inventory.py \
   "$T::test_diff_does_not_count_names_in_a_file_that_only_became_readable" \
   'and wanted(f) and f["path"] not in not_comparable:' 'and wanted(f):'
@@ -250,10 +246,6 @@ arm "a file that only became readable blocks the comparison" crypto_inventory.py
 arm "inventories with different size limits are not compared" crypto_inventory.py \
   "$T::test_diff_refuses_inventories_taken_with_different_size_limits" \
   'if before["max_bytes"] != after["max_bytes"]:' 'if False:'
-
-arm "the diff exits 3 when the comparison is incomplete" crypto_inventory.py \
-  "$T::test_cli_diff_exits_3_when_the_comparison_is_incomplete" \
-  'return 3 if gaps else 0' 'return 0'
 
 arm "inventories with different excludes are not compared" crypto_inventory.py \
   "$T::test_diff_refuses_inventories_taken_with_different_excludes" \
@@ -308,15 +300,11 @@ arm "a connection the server refused is not a verdict" tls_probe.py \
 
 arm "an alert counts even when s_client exits 0" tls_probe.py \
   "$T::test_probe_gives_no_verdict_when_the_server_ended_the_connection_with_an_error" \
-  'if alert or returncode not in (0, None):' 'if returncode not in (0, None):'
+  'if alert or returncode != 0:' 'if returncode != 0:'
 
 arm "an unverified certificate is noted" tls_probe.py \
   "$T::test_probe_passes_on_a_hybrid_handshake_and_reads_the_chain" \
   'if "Verify return code: 0 (ok)" not in stdout:' 'if False:'
-
-arm "saved output gets the same judgement as a live probe" tls_probe.py \
-  "$T::test_cli_parse_gives_saved_output_the_same_judgement_as_a_live_probe" \
-  '**judge(text, "", None, [])}' '"handshake": parse_handshake(text), **classify(parse_handshake(text), [])}'
 
 arm "no verdict from a client that cannot ask" tls_probe.py \
   "$T::test_probe_refuses_a_verdict_when_the_client_cannot_offer_a_pq_group" \
@@ -361,14 +349,6 @@ arm "a removed protection fails the receipt" migration_verify.py \
   "$T::test_decide_fails" \
   'if c["protections_removed"]:' 'if False:'
 
-arm "a failed test command fails the receipt" migration_verify.py \
-  "$T::test_git_mode_fails_when_the_projects_tests_fail" \
-  'if cmd["outcome"] != "passed":' 'if False:'
-
-arm "a test that timed out is not a failure" migration_verify.py \
-  "$T::test_decide_is_unverified_when_something_was_not_checked" \
-  'if cmd["outcome"] == "timed out":        # it did not finish, so it showed nothing' 'if False:'
-
 arm "a removed switch-off means unverified until claimed" migration_verify.py \
   "$T::test_git_mode_a_removed_switch_off_is_unverified_until_claimed" \
   'if c["switch_offs_removed"] and not allow_removal:' 'if False:'
@@ -381,61 +361,21 @@ arm "an unreadable file means unverified" crypto_inventory.py \
   "$T::test_decide_is_unverified_when_something_was_not_checked" \
   'if c["files_unreadable"]:' 'if False:'
 
-arm "a timeout must be positive" migration_verify.py \
-  "$T::test_git_mode_usage_errors" \
-  'if args.timeout <= 0 or args.probe_timeout <= 0:' 'if False:'
-
 arm "a failed probe is not live evidence" migration_verify.py \
   "$T::test_git_mode_runs_the_probe" \
   'live = bool(probes) and all(p["verdict"] == "pass" for p in probes)' 'live = any(p["verdict"] == "pass" for p in probes)'
 
 arm "the size limit applies to the base commit too" migration_verify.py \
   "$T::test_git_mode_the_size_limit_applies_to_both_commits" \
-  'before, base_oids, _ = inventory_at(top, base, excludes, args.max_bytes)' 'before, base_oids, _ = inventory_at(top, base, excludes)'
-
-arm "the tests run in the clean checkout" migration_verify.py \
-  "$T::test_the_tests_run_on_the_committed_files_not_on_what_is_in_the_working_tree" \
-  'commands = [run_command(c, args.timeout, cwd, env) for c in args.test_cmd]' 'commands = [run_command(c, args.timeout) for c in args.test_cmd]'
-
-arm "no checkout hook runs in the clean checkout" migration_verify.py \
-  "$T::test_a_checkout_hook_of_the_callers_repository_does_not_run_in_the_clean_checkout" \
-  'r = _git(top, *no_hooks, "worktree", "add",' 'r = _git(top, "worktree", "add",'
+  'before, base_oids = inventory_at(top, base, excludes, args.max_bytes)' 'before, base_oids = inventory_at(top, base, excludes)'
 
 arm "git location variables do not reach git or the tests" migration_verify.py \
-  "$T::test_git_location_variables_from_the_caller_do_not_reach_the_tool_or_the_tests" \
-  'return {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}' 'return dict(os.environ)'
-
-arm "the clean checkout is made complete" migration_verify.py \
-  "$T::test_the_clean_checkout_is_complete_even_when_the_callers_is_sparse" \
-  '_git(path, *no_hooks, "sparse-checkout", "disable")' 'pass'
-
-arm "a clean checkout that stays incomplete means unverified" migration_verify.py \
-  "$T::test_a_clean_checkout_that_stays_incomplete_means_unverified" \
-  'gaps.append("the clean checkout does not hold every tracked file, so the tests ran "' 'str("the clean checkout does not hold every tracked file, so the tests ran "'
-
-arm "the clean checkout gets the pinned submodules" migration_verify.py \
-  "$T::test_the_tests_see_the_submodule_revision_the_head_commit_pins" \
-  'if submodules:' 'if False:'
-
-arm "a submodule that cannot be checked out means unverified" migration_verify.py \
-  "$T::test_a_submodule_that_cannot_be_checked_out_means_unverified" \
-  'yield path, gaps' 'yield path, []'
-
-arm "the tests start in the same subdirectory of the checkout" migration_verify.py \
-  "$T::test_git_mode_covers_the_whole_repository_from_a_subdirectory" \
-  'cwd = os.path.join(tree, subdirectory)' 'cwd = tree'
-
-arm "the original checkout is reachable only by name" migration_verify.py \
-  "$T::test_a_command_can_reach_the_callers_checkout_only_by_naming_it" \
-  'env = {**_environment(), "MIGRATION_VERIFY_ORIGIN": top}' 'env = _environment()'
+  "$T::test_git_location_variables_from_the_caller_do_not_reach_the_tools_git_calls" \
+  'env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}' 'env = dict(os.environ)'
 
 arm "uncommitted changes are reported" migration_verify.py \
   "$T::test_git_mode_an_uncommitted_change_is_reported_and_is_not_in_the_receipt" \
   'if _git(top, "status", "--porcelain", "--untracked-files=no").stdout.strip():' 'if False:'
-
-arm "no tests means unverified" migration_verify.py \
-  "$T::test_decide_is_unverified_when_something_was_not_checked" \
-  'if not commands:' 'if False:'
 
 arm "no probe and no reason means unverified" migration_verify.py \
   "$T::test_decide_is_unverified_when_something_was_not_checked" \
@@ -445,7 +385,7 @@ arm "an inventory that read nothing means unverified" crypto_inventory.py \
   "$T::test_git_mode_an_inventory_that_read_nothing_is_never_a_pass" \
   'if diff["coverage"][side]["files_scanned"] == 0:' 'if False:'
 
-arm "a file the scan stopped reading means unverified" crypto_inventory.py \
+arm "a finding that left with an unread file is named in the reasons" crypto_inventory.py \
   "$T::test_git_mode_a_file_the_scan_stopped_reading_never_passes" \
   'if c["resolved_file_unread"]:' 'if False:'
 
@@ -489,21 +429,31 @@ arm "a file that was too large and changed is listed" migration_verify.py \
   "$T::test_git_mode_a_file_that_was_too_large_and_then_changed_means_unverified" \
   '| set(changed_while_too_large(after, base_oids, head_oids)))' ')'
 
-arm "a command is not held up by a background process" migration_verify.py \
-  "$T::test_run_command_does_not_wait_for_a_background_process_the_command_left_behind" \
-  'stdout=sink, stderr=sink, timeout=timeout,' 'stdout=subprocess.PIPE, stderr=sink, timeout=timeout,'
-
 arm "nothing is printed when the receipt cannot be written" migration_verify.py \
   "$T::test_the_receipt_cannot_be_written_is_an_error" \
   '    if args.out:' $'    sys.stdout.write(text)\n    if args.out:'
 
+arm "a file moved into the scan earns no credit" migration_verify.py \
+  "$T::test_git_mode_a_file_moved_into_the_scan_earns_no_credit" \
+  'before, after, moved_into_the_scan(before, after, base_oids, head_oids, renamed))' 'before, after)'
+
+arm "a rename into the scan is recognised when the file was edited" migration_verify.py \
+  "$T::test_git_mode_a_file_moved_into_the_scan_earns_no_credit" \
+  'or came_from.get(path) in unread_at_base)}' ')}'
+
+arm "no progress is a failure only when everything was read" migration_verify.py \
+  "$T::test_decide_no_progress_is_a_failure_only_when_everything_was_read" \
+  '        if gaps:
+            gaps.append("no progress was seen in what could be compared")' '        if False:
+            gaps.append("no progress was seen in what could be compared")'
+
+arm "an openssl named by path must exist" migration_verify.py \
+  "$T::test_git_mode_usage_errors" \
+  'tls_probe.require_runnable(args.openssl)   # so is an openssl that cannot be started' 'pass'
+
 arm "the whole repository is read from a subdirectory" migration_verify.py \
   "$T::test_git_mode_covers_the_whole_repository_from_a_subdirectory" \
   'top = toplevel()' 'top = "."'
-
-arm "an empty test command is refused" migration_verify.py \
-  "$T::test_git_mode_usage_errors" \
-  'if any(not c.strip() for c in args.test_cmd):' 'if False:'
 
 arm "a bad probe target is refused" migration_verify.py \
   "$T::test_git_mode_usage_errors" \

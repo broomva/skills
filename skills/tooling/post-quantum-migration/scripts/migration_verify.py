@@ -1,33 +1,35 @@
 #!/usr/bin/env python3
-"""Write the receipt that says whether a migration step is verified.
+"""Write the receipt that says whether the names in a repository moved the
+right way between two commits, and whether an endpoint negotiates a
+post-quantum key exchange.
 
     migration_verify.py --base-ref origin/main [--head-ref HEAD] \\
-        --test-cmd "make test" [--test-cmd ...] \\
         (--probe HOST[:PORT] ... | --no-probe "why there is no endpoint") \\
         [--exclude PATTERN ...] [--max-bytes N] [--openssl PATH] [--out receipt.json] \\
         [--allow-kept-classical] [--allow-removal] [--allow-no-progress]
 
-Run it inside a git repository. The tool does every check itself and records
-what it observed:
+Run it inside a git repository. It checks two things itself and records what
+it observed:
 
 - Both inventories are taken from the two commits, reading every tracked file
   from the object store, whatever directory the tool is started in. The
   comparison starts from the merge base of the two refs, so a base branch
   that has moved on gives the branch no credit for changes it never made.
-- Every test command runs in a CLEAN CHECKOUT of the head commit that the tool
-  creates and removes. What is in the caller's working tree (an uncommitted
-  edit, a file git was told to ignore, a submodule at another revision) cannot
-  reach the tests, so the receipt's tests are the head commit's tests.
 - Every probe is a handshake with the endpoint named.
+
+It does NOT run the project's tests. Whether the migrated commit still works
+is the project's own test run to answer, in the place that ties a test run to
+a commit: its CI. A receipt is one of two things a migration step needs; the
+other is that run, green, on the same commit.
 
 Verdicts and exit codes
     PASS (0)        none of the failures below, and nothing left unchecked
     FAIL (1)        something was observed to be wrong: a finding introduced,
-                    a protection removed, no progress, a test command that
-                    failed, a probe that negotiated something classical
-    UNVERIFIED (3)  nothing failed, but something was not checked: a test that
-                    timed out, a probe with no answer, a file read on one side
-                    only, a claim below that was not made. Not a pass.
+                    a protection removed, no progress in a complete
+                    comparison, a probe that negotiated something classical
+    UNVERIFIED (3)  nothing failed, but something was not checked: a probe
+                    with no answer, a file read on one side only, a claim
+                    below that was not made. Not a pass.
     error (2)       bad arguments, an unknown ref, not a git repository, or
                     any failure of the tool itself. Never a verdict.
 
@@ -45,16 +47,13 @@ records them:
 from __future__ import annotations
 
 import argparse
-import contextlib
 import datetime
 import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -65,21 +64,17 @@ SCHEMA = "post-quantum-migration/receipt/1"
 EXIT = {"PASS": 0, "FAIL": 1, "UNVERIFIED": 3}
 GIT_TIMEOUT = 600
 
-
 # Variables that tell git WHERE the repository, its index or its objects are.
-# Inherited from the caller (a hook sets several), they would point the tool,
-# or a test command, at something other than the repository it was started in.
+# Inherited from the caller (a git hook sets several), they would point the
+# tool at something other than the repository it was started in.
 _GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                       "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
 
 
-def _environment() -> dict:
-    return {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}
-
-
 def _git(top: str, *args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}
     return subprocess.run(["git", "-C", top, *args], capture_output=True, input=stdin,
-                          timeout=GIT_TIMEOUT, env=_environment())
+                          timeout=GIT_TIMEOUT, env=env)
 
 
 def toplevel() -> str:
@@ -150,9 +145,8 @@ def read_blobs(top: str, oids: list[str]) -> dict:
 
 
 def inventory_at(top: str, commit: str, excludes: tuple[str, ...] = (),
-                 max_bytes: int = crypto_inventory.DEFAULT_MAX_BYTES) -> tuple[dict, dict, list]:
-    """Inventory of one commit, the object id of each of its paths, and the
-    paths of its submodules.
+                 max_bytes: int = crypto_inventory.DEFAULT_MAX_BYTES) -> tuple[dict, dict]:
+    """Inventory of one commit, and the object id of each of its paths.
 
     Read from the object store, not from `git archive`, so an `export-ignore`
     attribute cannot hide a file and nothing is written to disk.
@@ -160,54 +154,7 @@ def inventory_at(top: str, commit: str, excludes: tuple[str, ...] = (),
     entries = tree_entries(top, commit)
     inventory = crypto_inventory.scan_blobs(entries, lambda oids: read_blobs(top, oids),
                                             max_bytes=max_bytes, excludes=excludes)
-    return (inventory, {path: oid for path, _, oid, _ in entries},
-            sorted(path for path, _, _, kind in entries if kind == "submodule"))
-
-
-@contextlib.contextmanager
-def clean_checkout(top: str, commit: str, submodules: list[str]):
-    """A fresh checkout of `commit`, yielded as (path, gaps), removed afterwards.
-
-    The test commands run here and nowhere else. Checking that the caller's
-    working tree "matches" the commit means listing every way it can differ,
-    and the list is never complete (an edit the test restores, a file marked
-    skip-worktree, a submodule told to be ignored or never initialised). A
-    checkout the tool makes itself has none of those to begin with.
-    """
-    parent = tempfile.mkdtemp(prefix="post-quantum-migration-")
-    path = os.path.join(parent, "tree")
-    # No hooks: a post-checkout hook of the caller's repository would run in
-    # the new checkout and could put anything there.
-    no_hooks = ("-c", f"core.hooksPath={os.devnull}")
-    r = _git(top, *no_hooks, "worktree", "add", "--detach", "--force", path, commit)
-    if r.returncode != 0:
-        shutil.rmtree(parent, ignore_errors=True)
-        raise ValueError(f"could not check out {commit}: {r.stderr.decode(errors='replace').strip()}")
-    try:
-        gaps = []
-        # A repository set up for a sparse checkout hands its settings to a
-        # new worktree, which would give the tests only part of the commit.
-        # Sparseness is switched off for this worktree alone, and then checked:
-        # "S" marks a tracked file that was not written.
-        def sparse() -> bool:
-            listed = _git(path, "ls-files", "-t", "-z")
-            return listed.returncode != 0 or any(e[:1] == b"S" for e in listed.stdout.split(b"\x00"))
-
-        if sparse():
-            _git(path, *no_hooks, "sparse-checkout", "disable")
-            if sparse():
-                gaps.append("the clean checkout does not hold every tracked file, so the tests ran "
-                            "on part of the head commit")
-        if submodules:
-            r = _git(path, *no_hooks, "submodule", "update", "--init", "--recursive")
-            if r.returncode != 0:
-                gaps.append(f"the head commit's submodule(s) ({', '.join(submodules[:5])}) could not be "
-                            "checked out in the clean copy, so the tests ran without them")
-        yield path, gaps
-    finally:
-        _git(top, "worktree", "remove", "--force", path)
-        shutil.rmtree(parent, ignore_errors=True)
-        _git(top, "worktree", "prune")
+    return inventory, {path: oid for path, _, oid, _ in entries}
 
 
 def renames(top: str, base: str, head: str) -> dict:
@@ -225,6 +172,23 @@ def renames(top: str, base: str, head: str) -> dict:
         else:                                      # status, path
             i += 2
     return moved
+
+
+def moved_into_the_scan(before: dict, after: dict, base_oids: dict, head_oids: dict,
+                        renamed: dict) -> set:
+    """Head files the scan reads that held the same content, or were renamed
+    from a file, that the scan did NOT read at the base.
+
+    `git mv vendor/client.cfg client.cfg` writes nothing new. The names in the
+    file were there before, unseen, so they are not a protection added and not
+    a finding introduced: they cannot be compared at all.
+    """
+    unread_at_base = {path for path, state in before["files"].items() if state not in ("source", "docs")}
+    unseen_content = {base_oids[path] for path in unread_at_base if path in base_oids}
+    came_from = {new: old for old, new in renamed.items()}
+    return {path for path, state in after["files"].items()
+            if state == "source" and path not in before["files"]
+            and (head_oids.get(path) in unseen_content or came_from.get(path) in unread_at_base)}
 
 
 def moved_out_of_the_scan(resolved: list[dict], base_oids: dict, head_oids: dict,
@@ -293,27 +257,7 @@ def changed_while_too_large(after: dict, base_oids: dict, head_oids: dict) -> li
                   if state == "too-large" and base_oids.get(path) != head_oids.get(path))
 
 
-def run_command(cmd: str, timeout: float, cwd: str | None = None, env: dict | None = None) -> dict:
-    """Run one test command through the shell and record only its outcome.
-
-    The command gets no input: one that waits on the caller's stdin would
-    otherwise sit there until the timeout. Its output goes to a file, not a
-    pipe: a pipe stays open while any background process the command left
-    behind still holds it, and the run would wait on that instead of on the
-    command.
-    """
-    with tempfile.TemporaryFile() as sink:
-        try:
-            r = subprocess.run(cmd, shell=True, stdout=sink, stderr=sink, timeout=timeout,
-                               stdin=subprocess.DEVNULL, cwd=cwd, env=env)
-        except subprocess.TimeoutExpired:
-            return {"command": cmd, "exit_code": None, "outcome": "timed out"}
-        return {"command": cmd, "exit_code": r.returncode,
-                "outcome": "passed" if r.returncode == 0 else "failed",
-                "output_bytes": sink.seek(0, os.SEEK_END)}
-
-
-def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progress: bool = False,
+def decide(diff: dict, probes: list[dict], allow_no_progress: bool = False,
            extra_gaps: list[str] | None = None, allow_removal: bool = False,
            no_probe: str | None = None, allow_kept_classical: bool = False) -> tuple[str, list[str]]:
     """Verdict and reasons from observations. Pure: no I/O.
@@ -327,13 +271,6 @@ def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progre
         failures.append(f"{c['introduced']} finding(s) introduced")
     if c["protections_removed"]:
         failures.append(f"{c['protections_removed']} hybrid or post-quantum use(s) removed")
-    if not (c["resolved"] or c["protections_added"]) and not allow_no_progress:
-        failures.append("nothing was resolved and nothing hybrid or post-quantum was added")
-    for cmd in commands:
-        if cmd["outcome"] == "timed out":        # it did not finish, so it showed nothing
-            gaps.append(f"test command timed out: {cmd['command']}")
-        elif cmd["outcome"] != "passed":
-            failures.append(f"test command {cmd['outcome']}: {cmd['command']}")
     for p in probes:
         if p["verdict"] == "fail":
             failures.append(f"probe failed: {p['target']}: {p['reason']}")
@@ -341,6 +278,13 @@ def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progre
             gaps.append(f"probe could not determine: {p['target']}: {p['reason']}")
 
     gaps += crypto_inventory.coverage_gaps(diff)
+    if not (c["resolved"] or c["protections_added"]) and not allow_no_progress:
+        # "Nothing moved" is an observation only when everything was read.
+        # With a file unread or not comparable, progress is unknown instead.
+        if gaps:
+            gaps.append("no progress was seen in what could be compared")
+        else:
+            failures.append("nothing was resolved and nothing hybrid or post-quantum was added")
     if c["resolved_file_absent"] and not allow_removal:
         gaps.append(f"{c['resolved_file_absent']} finding(s) went away with their file, which was "
                     "deleted, renamed or moved out of the scan; --allow-removal if it was meant to go")
@@ -355,8 +299,6 @@ def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progre
         gaps.append(f"{c['classical_on_changed_lines']} classical name(s) sit on lines this change added "
                     "or edited (see `classical_on_changed_lines`): a fallback kept on purpose, or a new "
                     "use. --allow-kept-classical once the pull request accounts for each")
-    if not commands:
-        gaps.append("no test command was run")
     if not probes and not no_probe:
         gaps.append("no endpoint was probed; --probe HOST, or --no-probe REASON when there is none")
     if failures:
@@ -377,10 +319,9 @@ def _usage(message: str) -> int:
 
 
 def _main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].replace("\n", " "))
     ap.add_argument("--base-ref", help="commit or branch the migration started from")
     ap.add_argument("--head-ref", default="HEAD", help="migrated commit (default HEAD)")
-    ap.add_argument("--test-cmd", action="append", default=[])
     ap.add_argument("--probe", action="append", default=[], metavar="HOST[:PORT]")
     ap.add_argument("--no-probe", metavar="REASON",
                     help="why the change has no endpoint to probe; recorded in the receipt")
@@ -391,7 +332,6 @@ def _main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-kept-classical", action="store_true")
     ap.add_argument("--allow-removal", action="store_true")
     ap.add_argument("--allow-no-progress", action="store_true")
-    ap.add_argument("--timeout", type=float, default=1800.0)
     ap.add_argument("--probe-timeout", type=float, default=20.0)
     ap.add_argument("--openssl", default="openssl")
     ap.add_argument("--out")
@@ -399,36 +339,36 @@ def _main(argv: list[str] | None = None) -> int:
 
     if not args.base_ref:
         return _usage("--base-ref is required: the commit or branch the migration started from")
-    if any(not c.strip() for c in args.test_cmd):
-        return _usage("--test-cmd is empty; an empty command proves nothing")
     if args.no_probe is not None and (args.probe or not args.no_probe.strip()):
         return _usage("--no-probe needs a reason, and cannot be combined with --probe")
-    if args.timeout <= 0 or args.probe_timeout <= 0:
-        return _usage("--timeout and --probe-timeout must be greater than zero")
+    if args.probe_timeout <= 0:
+        return _usage("--probe-timeout must be greater than zero")
     for target in args.probe:
         tls_probe.parse_target(target)             # a bad target is an error, not a verdict
+    if args.probe:
+        tls_probe.require_runnable(args.openssl)   # so is an openssl that cannot be started
 
     gaps: list[str] = []
     warnings: list[str] = []
     top = toplevel()
-    subdirectory = os.path.relpath(os.getcwd(), top)
     named_base, head = resolve_ref(top, args.base_ref), resolve_ref(top, args.head_ref)
     base = merge_base(top, named_base, head)
     if base != named_base:
         warnings.append(f"{args.base_ref} is not an ancestor of the head commit; compared from "
                         f"their merge base {base[:12]}")
     excludes = tuple(args.exclude)
-    before, base_oids, _ = inventory_at(top, base, excludes, args.max_bytes)
-    after, head_oids, submodules = inventory_at(top, head, excludes, args.max_bytes)
+    before, base_oids = inventory_at(top, base, excludes, args.max_bytes)
+    after, head_oids = inventory_at(top, head, excludes, args.max_bytes)
     warnings += [f"--exclude {p!r} matched no file in either commit"
                  for p in after["excludes_unmatched"] if p in before["excludes_unmatched"]]
     if _git(top, "status", "--porcelain", "--untracked-files=no").stdout.strip():
         warnings.append("the working tree has uncommitted changes; they are not in the head commit, "
                         "so they are not in this receipt")
 
-    diff = crypto_inventory.diff_inventories(before, after)
-    moved = moved_out_of_the_scan(diff["resolved"], base_oids, head_oids, after["files"],
-                                  renames(top, base, head))
+    renamed = renames(top, base, head)
+    diff = crypto_inventory.diff_inventories(
+        before, after, moved_into_the_scan(before, after, base_oids, head_oids, renamed))
+    moved = moved_out_of_the_scan(diff["resolved"], base_oids, head_oids, after["files"], renamed)
     if moved:
         gaps.append("moved, not removed: " + "; ".join(moved))
     diff["files_too_large"] = sorted(set(diff["files_too_large"])
@@ -437,35 +377,22 @@ def _main(argv: list[str] | None = None) -> int:
     kept = classical_on_changed_lines(top, after, base_oids, head_oids)
     diff["counts"]["classical_on_changed_lines"] = len(kept)
 
-    commands = []
-    if args.test_cmd:
-        with clean_checkout(top, head, submodules) as (tree, checkout_gaps):
-            gaps += checkout_gaps
-            cwd = os.path.join(tree, subdirectory)
-            if not os.path.isdir(cwd):
-                warnings.append(f"{subdirectory} does not exist in the head commit; the tests ran at its root")
-                cwd = tree
-            # The caller's checkout is named, not used: a command that needs
-            # something from it (an installed dependency directory, a local
-            # settings file) has to fetch it in so many words.
-            env = {**_environment(), "MIGRATION_VERIFY_ORIGIN": top}
-            commands = [run_command(c, args.timeout, cwd, env) for c in args.test_cmd]
     probes = [tls_probe.probe(t, None, args.probe_timeout, args.openssl) for t in args.probe]
-    verdict, reasons = decide(diff, commands, probes, args.allow_no_progress, gaps,
+    verdict, reasons = decide(diff, probes, args.allow_no_progress, gaps,
                               args.allow_removal, args.no_probe, args.allow_kept_classical)
     live = bool(probes) and all(p["verdict"] == "pass" for p in probes)
     receipt = {
         "schema": SCHEMA,
         "verdict": verdict,
-        # What a PASS rests on. Names in files and the project's tests show
-        # the code moved; only a handshake shows what a deployment negotiates.
-        "evidence": "names, tests and a live handshake" if live else "names and tests only",
+        # What a PASS rests on. Names in files show the text moved; only a
+        # handshake shows what a deployment negotiates. Neither is a test run.
+        "evidence": "names and a live handshake" if live else "names only",
+        "not_checked": "the project's tests: this tool does not run them",
         "reasons": reasons,
         "warnings": warnings,
         "written_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "inventory_source": {"kind": "git", "base": base, "head": head,
                              "excludes": sorted(set(excludes)), "max_bytes": args.max_bytes},
-        "tests_ran_in": {"checkout": "a clean checkout of the head commit", "subdirectory": subdirectory},
         "inventories": {"before": _digest(before), "after": _digest(after)},
         "coverage": diff["coverage"],
         "waivers": {"no_probe": args.no_probe, "allow_kept_classical": args.allow_kept_classical,
@@ -481,7 +408,6 @@ def _main(argv: list[str] | None = None) -> int:
         "files_unreadable": diff["files_unreadable"],
         "files_too_large": diff["files_too_large"],
         "classical_on_changed_lines": kept,
-        "commands": commands,
         "probes": [{k: p.get(k) for k in ("target", "verdict", "reason", "handshake", "offered", "notes")}
                    for p in probes],
     }
@@ -492,7 +418,7 @@ def _main(argv: list[str] | None = None) -> int:
         with open(args.out, "w", encoding="utf-8") as fh:
             fh.write(text)
     sys.stdout.write(text)
-    headline = f"PASS ({receipt['evidence']})" if verdict == "PASS" else verdict
+    headline = f"PASS ({receipt['evidence']}; tests not run by this tool)" if verdict == "PASS" else verdict
     print(headline + "".join(f"\n  - {r}" for r in reasons)
           + "".join(f"\n  warning: {w}" for w in warnings), file=sys.stderr)
     return EXIT[verdict]

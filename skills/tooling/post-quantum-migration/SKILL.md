@@ -7,11 +7,11 @@ description: >-
   Inventories where a repository names RSA, elliptic curves, Diffie-Hellman,
   old TLS versions and classical token algorithms; plans the move one lane at a
   time; makes the change on a branch; then verifies it with a receipt that
-  re-reads both commits, runs the project's own tests and handshakes with the
-  deployed endpoint. Ships three scripts: crypto_inventory.py (scan and diff),
-  tls_probe.py (does a live endpoint negotiate a post-quantum key exchange) and
-  migration_verify.py (PASS, FAIL or UNVERIFIED; never a pass when something
-  was not checked). USE WHEN asked to make a project quantum-safe or
+  re-reads both commits from git and handshakes with the deployed endpoint,
+  alongside the project's own test run. Ships three scripts:
+  crypto_inventory.py (scan), tls_probe.py (does a live endpoint negotiate a
+  post-quantum key exchange) and migration_verify.py (PASS, FAIL or
+  UNVERIFIED; never a pass when something was not checked). USE WHEN asked to make a project quantum-safe or
   post-quantum ready, to find where a codebase uses RSA, ECDSA, ECDH or X25519,
   to move TLS or SSH to hybrid key exchange, to act on a post-quantum deadline
   or advisory, or to check that an earlier migration still holds. NOT FOR a
@@ -29,35 +29,45 @@ metadata:
 
 ## The one rule
 
-A migration step is done when `migration_verify.py` prints **PASS** for the
-migrated commit. FAIL means something observed is wrong. UNVERIFIED means
-nothing was wrong but something was not checked. Neither is done.
+A migration step is done when two things are true of the same migrated commit:
 
-A PASS says what it rests on. `names, tests and a live handshake` means an
-endpoint was seen negotiating a post-quantum key exchange. `names and tests
-only` means the text of the repository moved and the project's tests pass,
-and nothing was seen on the wire.
+1. `migration_verify.py` prints **PASS** for it. FAIL means something observed
+   is wrong. UNVERIFIED means nothing was wrong but something was not checked.
+   Neither is done.
+2. The project's own tests pass on it, in the project's CI.
+
+The verifier does not run tests. A test run has to be tied to a commit to mean
+anything, and the project's CI is what does that. The receipt says so itself,
+under `not_checked`.
+
+A PASS also says what it rests on. `names and a live handshake` means an
+endpoint was seen negotiating a post-quantum key exchange. `names only` means
+the text of the repository moved, and nothing was seen on the wire.
 
 ## The scripts
 
 All three are plain Python 3 with no dependencies. `migration_verify.py` works
 only inside a `git` repository; for a tree that is not one, `git init` it and
-commit the state before and the state after. `tls_probe.py` needs an `openssl` that can offer a post-quantum TLS
-group, which means OpenSSL 3.5 or newer; it checks, and gives no verdict when
+commit the state before and the state after. `tls_probe.py` needs an
+`openssl` that can offer a post-quantum TLS group, which means OpenSSL 3.5 or newer; it checks, and gives no verdict when
 the local one cannot. If the first `openssl` on the path is older, pass
 `--openssl /path/to/a/newer/one` to either script.
 
 | Script | What it does | Exit codes |
 |---|---|---|
 | `scripts/crypto_inventory.py scan <root>` | Lists every place the tree names an algorithm, curve, protocol version or typed private key, as JSON | 0 scanned · 3 scanned no file |
-| `scripts/crypto_inventory.py diff <before> <after>` | Compares two inventories: introduced, resolved, protections added and removed | 0 nothing got worse · 1 a finding introduced, or a protection or a switch-off removed · 3 nothing got worse, but a file was read on one side only, was unreadable or was too large |
 | `scripts/crypto_inventory.py rules` | Prints the rule table: each rule's family, category and status | 0 |
 | `scripts/tls_probe.py probe <target>` | Handshakes with a live endpoint and reports protocol, key-exchange group and certificate key types. The target is `HOST`, `HOST:PORT`, `[IPV6]:PORT` or an `https://` URL | 0 post-quantum or hybrid on TLS 1.3 · 1 not · 2 could not determine |
-| `scripts/tls_probe.py parse <file>` | Gives saved `openssl s_client ... 2>&1` output the same judgement as a live probe | as `probe` |
-| `scripts/migration_verify.py --base-ref <ref> --test-cmd "<cmd>" --probe <target>` | Takes both inventories from git commits, runs the tests in a clean checkout of the migrated commit, probes, writes the receipt | 0 PASS · 1 FAIL · 3 UNVERIFIED |
+| `scripts/migration_verify.py --base-ref <ref> --probe <target>` | Takes both inventories from git commits, probes, writes the receipt | 0 PASS · 1 FAIL · 3 UNVERIFIED |
 
 In all three, exit 2 means bad arguments or a failure of the tool itself. It is
 never an answer: treat it as "not run".
+
+Only `migration_verify.py` judges a change. `crypto_inventory.py` reports what
+a tree names and gives no verdict on a difference between two trees: telling a
+moved, renamed or changed file from one that was not takes git. `tls_probe.py`
+judges a handshake it ran itself; it does not judge saved output, because text
+alone cannot say whether the connection survived.
 
 Every finding has a `status`. `quantum-vulnerable`, `legacy-protocol` and
 `pre-pq-protocol` (TLS 1.2) are what still has to move. `hybrid` and
@@ -92,8 +102,8 @@ must stay secret or trusted, and who owns the key or the peer on the other side.
 
 Test fixtures produce noise. Exclude them deliberately with `--exclude`, which
 takes a file, a directory (`--exclude tests/fixtures`) or a glob. The patterns
-are stored in the inventory, two inventories taken with different excludes
-cannot be compared, and a pattern that matched nothing is reported.
+are stored in the inventory, and a pattern that matched nothing is reported.
+Pass the same patterns to the verifier at step 5.
 
 The rule table is a finite list; `crypto_inventory.py rules` prints it. A
 spelling it lacks is invisible, and adding that spelling later will not fail a
@@ -141,9 +151,19 @@ blocked item written down is a result; a silent gap is not.
 
 ### 5. Verify
 
+Two checks, on the same commit.
+
+**The project's tests.** Push the commit and let the project's CI run its
+tests. If the project has no CI, run its test command in a fresh clone of the
+commit (`git clone` it to a temporary directory and check the commit out), not
+in your working tree: an uncommitted edit, an ignored file or a variable in
+your shell can make a test pass there that fails for everyone else. Record
+which commit the run was on.
+
+**The receipt.**
+
 ```bash
 python3 scripts/migration_verify.py --base-ref <commit you started from> \
-    --test-cmd "<the project's own test command>" \
     --probe host.example:443 \
     --out receipt.json
 ```
@@ -153,34 +173,9 @@ covers the whole repository whichever directory it is started in, ignores
 untracked files, and leaves the caller no inventory to edit. The comparison
 starts from the merge base of the two refs, so a base branch that has moved on
 does not earn the branch credit for changes it never made; the receipt records
-the commit actually compared from.
-
-It runs each `--test-cmd` through the shell in a **clean checkout of the head
-commit** that it creates and removes, starting in the same subdirectory you
-ran it from. Nothing in your working tree reaches the tests: not an
-uncommitted edit, not an ignored file, not a submodule at another revision.
-The checkout gets the submodules the head commit pins. So the command has to
-do its own setup, as it would in CI:
-
-```bash
---test-cmd "npm ci && npm test"
---test-cmd 'ln -s "$MIGRATION_VERIFY_ORIGIN/node_modules" . && npm test'
-```
-
-`MIGRATION_VERIFY_ORIGIN` is the path of your checkout. A command that needs
-something from it (an installed dependency directory, a local settings file)
-has to fetch it by name, and the receipt records the command text as given.
-For the same reason, do not put a secret in a command. The receipt records the
-exit code and the size of the output, not the output. `--timeout` bounds each
-test command (default 1800 s) and `--probe-timeout` each probe (default 20 s).
-
-The checkout is made without running the repository's git hooks, and git's
-location variables (`GIT_DIR` and the like) are not passed on. In a
-repository configured for a sparse checkout, the clean checkout is made
-complete anyway; if it still does not hold every tracked file, the verdict is
-UNVERIFIED.
-
-Uncommitted changes are reported as a warning and are not part of the receipt.
+the commit actually compared from. Uncommitted changes are reported as a
+warning and are not part of the receipt. `--probe-timeout` bounds each probe
+(default 20 s).
 
 **PASS** needs all of these:
 
@@ -195,13 +190,13 @@ Uncommitted changes are reported as a warning and are not part of the receipt.
 - the two inventories compare like with like: both read at least one file;
   every file read at the base is still read at the head
   (`files_no_longer_read`); no file is read at the head that was skipped at
-  the base (`files_newly_read`), because its names are then newly visible, not
-  newly written; no file or directory was unreadable (`files_unreadable`); and
-  no text file added or changed in the range was too large to read
-  (`files_too_large`; the limit is `--max-bytes`, default 1 MB);
-- at least one test command, and every one exits 0 in the clean checkout. One
-  that times out showed nothing, so it gives UNVERIFIED, not FAIL. If the head
-  commit's submodules cannot be checked out there, that is UNVERIFIED too;
+  the base, or was moved in from where the scan does not read
+  (`files_newly_read`), because its names are then newly visible, not newly
+  written; no file was unreadable (`files_unreadable`); and no file added or
+  changed in the range was over the size limit (`files_too_large`; the limit
+  is `--max-bytes`, default 1 MB). When any of these is not so, the verdict is
+  UNVERIFIED even if nothing else moved: the migration may be in the file
+  that was not read;
 - at least one probe, and every one passes. The probe shows what the endpoint
   you name negotiates. Nothing ties that endpoint to the head commit, so
   deploy the head commit first (step 6).
@@ -233,8 +228,8 @@ record the line in the pull request, and pass it as the `--no-probe` reason.
 
 ### 6. Dogfood
 
-A green receipt says the checks ran. Dogfooding is using the changed path the
-way a real peer will. Do each of these that applies and record what happened:
+A green receipt and a green test run say the checks ran. Dogfooding is using
+the changed path the way a real peer will. Do each of these that applies and record what happened:
 
 - **Positive control.** Probe the deployed migrated commit: exit 0.
 - **Negative control.** Probe a deployment of the base commit: exit 1. A probe
@@ -247,8 +242,9 @@ way a real peer will. Do each of these that applies and record what happened:
 
 ### 7. Deliver
 
-Open the pull request with the receipt, the inventory counts before and after,
-the list of blocked items, and the open owner decisions. Then follow the
+Open the pull request with the receipt, the test run for the same commit, the
+inventory counts before and after, the list of blocked items, and the open
+owner decisions. Then follow the
 project's review and merge rules.
 
 ## Owner decisions
@@ -275,8 +271,10 @@ Stop and ask before any of these. Prepare the change; do not make it.
   each file it looked at with what became of it (`files`). Read those before
   trusting an empty result. In `scan`, a skipped directory counts once and
   the files under it are not listed; the verifier's own inventories list
-  every tracked file. A new binary file does not block a PASS; a file that
-  was read and no longer is, and a new text file that is too large, do.
+  every tracked file. A new binary file within the size limit does not
+  block a PASS. A file that was read and no longer is does, and so does any
+  file added or changed that is over the size limit: it is not opened, so
+  the tool cannot tell whether it is text.
 - Text in an encoding it does not recognise. UTF-8, and UTF-16 or UTF-32 with
   a byte-order mark, are read. Anything else with a NUL byte in its first
   8192 bytes is treated as binary.
@@ -301,7 +299,7 @@ Stop and ask before any of these. Prepare the change; do not make it.
   as a use.
 - What a git filter writes on checkout. The scanner reads files as git stores
   them. Where a filter (Git LFS, a smudge filter) rewrites content on
-  checkout, the tests see the rewritten file and the scanner the stored one.
+  checkout, a build sees the rewritten file and the scanner the stored one.
 - What a probe did not ask. `tls_probe.py` reports the key exchange. It notes a
   classical certificate chain but does not fail on one, and it does not
   authenticate the peer: when openssl did not verify the certificate the
@@ -344,6 +342,8 @@ use that project's own equivalents.
 |---|---|
 | "The scan is clean, so we're done." | Read `files_skipped` and the list above. A clean scan of what it could read is not a clean system. |
 | "The tests pass, ship it." | Tests show the old behaviour survived. The probe and the dogfood steps show the new one exists. |
+| "The receipt is PASS, ship it." | The receipt does not run tests. Without a green test run on the same commit, half of the rule is missing. |
+| "The tests pass on my machine." | In which tree, with which variables set? A run counts when it is on the commit: CI, or a fresh clone. |
 | "The probe passes on my machine." | Against which commit, deployed where? Probe the deployment of the migrated commit, and probe the base once to see it fail. |
 | "UNVERIFIED is close enough." | It means a check did not run. Run it, or state in the pull request exactly what is unverified. |
 | "One more option and it passes." | Each waiver is a claim that you checked something the tool could not. It is written into the receipt. Use one only when the claim is true, and say why. |

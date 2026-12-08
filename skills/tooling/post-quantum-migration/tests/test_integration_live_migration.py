@@ -79,8 +79,7 @@ def project(tmp_path, monkeypatch):
     root = tmp_path / "project"
     root.mkdir()
     git(root, "init", "-q")
-    base = commit(root, {"tls.conf": "groups X25519:P-256\n",
-                         "test.sh": "grep -q '^groups ' tls.conf\n"}, "classical key exchange")
+    base = commit(root, {"tls.conf": "groups X25519:P-256\n"}, "classical key exchange")
     monkeypatch.chdir(root)
     deployment = Deployment(root, tmp_path)
     yield root, base, deployment
@@ -148,7 +147,7 @@ def test_a_migration_commit_passes_only_once_it_is_deployed(project, capsys):
     root, base, deployment = project
     head = commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
     # X25519 stays on the edited line as the fallback, and the run says so.
-    args = ["--base-ref", base, "--test-cmd", "sh test.sh", "--probe", deployment.target,
+    args = ["--base-ref", base, "--probe", deployment.target,
             "--allow-kept-classical"]
 
     deployment.deploy(base)                     # the commit exists but the old config is still live
@@ -158,7 +157,7 @@ def test_a_migration_commit_passes_only_once_it_is_deployed(project, capsys):
     deployment.deploy(head)                     # now the migrated commit is what is running
     code, receipt = verify(args, capsys)
     assert code == 0 and receipt["verdict"] == "PASS"
-    assert receipt["evidence"] == "names, tests and a live handshake"
+    assert receipt["evidence"] == "names and a live handshake"
     assert receipt["probes"][0]["handshake"]["group"] == "X25519MLKEM768"
     assert receipt["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256",
                                     "count": 1, "now": "source"}]
@@ -169,7 +168,7 @@ def test_a_rollback_is_caught(project, capsys):
     hybrid = commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
     rolled_back = commit(root, {"tls.conf": "groups X25519:P-256\n"}, "revert")
     deployment.deploy(rolled_back)
-    code, receipt = verify(["--base-ref", hybrid, "--test-cmd", "sh test.sh",
+    code, receipt = verify(["--base-ref", hybrid, 
                             "--probe", deployment.target], capsys)
     assert code == 1
     assert any("introduced" in r for r in receipt["reasons"])
@@ -180,6 +179,6 @@ def test_a_rollback_is_caught(project, capsys):
 def test_an_unreachable_deployment_is_unverified_not_passed(project, capsys):
     root, base, deployment = project
     commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
-    code, receipt = verify(["--base-ref", base, "--test-cmd", "sh test.sh",
+    code, receipt = verify(["--base-ref", base, 
                             "--probe", deployment.target], capsys)   # nothing is listening
     assert code == 3 and receipt["verdict"] == "UNVERIFIED"
