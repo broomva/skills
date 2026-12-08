@@ -6,8 +6,8 @@
     crypto_inventory.py rules
 
 With --commit the scanner reads that commit's tree and file contents from
-git's object store. Nothing is checked out and nothing on disk is read, so
-the inventory is of the commit: every path in its tree is listed in `files`
+git's object store. Nothing is checked out and no file of the working tree is
+read, so the inventory is of the commit: every path in its tree is listed in `files`
 with what became of it, and the commit's full id is recorded. Without
 --commit it reads a directory as it is on disk.
 
@@ -389,7 +389,7 @@ def _resolve_commit(repo: str, name: str) -> str:
 def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
     """Inventory of one commit, read from git's object store.
 
-    Nothing is checked out, so what is on disk plays no part: not a sparse
+    Nothing is checked out, so the working tree plays no part: not a sparse
     checkout, not a filesystem that folds case, not an uncommitted edit, not an
     untracked or ignored file, not a filter that rewrites files on checkout.
     EVERY path in the commit's tree is listed in `files`, read or not, so here

@@ -63,16 +63,19 @@ Keep the quotes around what you fill in.
 | `scripts/crypto_inventory.py scan <directory>` | The same for a directory as it is on disk, for a tree that is not in git | 0 complete · 3 incomplete |
 | `scripts/crypto_inventory.py rules` | The rule table: each rule's family, category and status | 0 |
 
-Exit 3 means the inventory has a hole: no file was scanned, or a file or a
-directory could not be read. With `--commit` that is a file whose content is
-not in this repository, as in a partial clone; the scanner does not fetch it
-(git 2.45 or newer; an older git would). The inventory is still written, and
-`files_skipped` says what was missed.
+Exit 3 means the inventory has a hole: no file was scanned, or a file the
+scanner set out to read, or a directory, could not be read. With `--commit`
+that is usually a file whose content is not in this repository, as in a
+partial clone; the scanner does not fetch it, which needs git 2.45 or newer.
+A file the rules skip by name or size (a lockfile, a file over the size
+limit) is not read at all, so it makes no hole. The inventory is still
+written, and `files_skipped` says what was missed.
 
 Exit 2 means there is no inventory: bad arguments, a commit git does not
 know, a name with a `:` in it (`HEAD:dir` is a directory of a commit, `:file`
 an entry of the index), a clone made without the commit's directories, a
-repository git refuses to open, or a failure of the tool itself. It is never an answer: treat it as "not run".
+repository git refuses to open, or a failure of the tool itself. It is never
+an answer: treat it as "not run".
 
 Every finding has a `status`, and it describes the name, not the line.
 `quantum-vulnerable`, `legacy-protocol` and `pre-pq-protocol` (TLS 1.2) are
@@ -82,19 +85,20 @@ names it, and is listed like a line that uses it. Reading the line is how you
 tell them apart.
 
 With `--commit` the scanner reads the commit's tree and file contents from
-git's object store. Nothing is checked out and nothing on disk is read, so
-the inventory is of that commit and of nothing else:
+git's object store. Nothing is checked out and no file of the working tree is
+read, so the inventory is of that commit and of nothing else:
 
 - every path in the commit's tree is in `files`, with `source` or `docs` if
   it was read and the reason if it was not, and the inventory records the
-  commit's full id under `commit`. That holds whichever directory of the
-  repository you name;
+  commit's full id under `commit`. That holds from any directory in which
+  git finds the repository;
 - an uncommitted edit, an untracked or ignored file, a sparse checkout and a
   filesystem that cannot hold two names differing only in case change
-  nothing, because no file is read from disk. No `GIT_` variable of your
-  shell reaches git, git's configuration files outside the repository are
-  not read, a local `git replace` is ignored, and nothing is written in the
-  repository. A branch name, `HEAD` or a tag is whatever commit it points at
+  nothing, because no file of the working tree is read. No `GIT_` variable
+  of your shell reaches git, git's system and user configuration files are
+  not read unless the repository's own configuration includes them, a local
+  `git replace` is ignored, and the only file written is the one you name
+  with `--out`. A branch name, `HEAD` or a tag is whatever commit it points at
   when you run the command; the id that was read is in the inventory;
 - a file is read as git stores it. One kept in Git LFS is read as its
   pointer, and a filter that rewrites files on checkout is not applied;
