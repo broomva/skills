@@ -541,7 +541,7 @@ def test_nothing_the_scanner_writes_says_where_the_tree_is(tmp_path):
 @pytest.mark.parametrize("case,code", [
     ("unreadable-file", 3), ("unreadable-directory", 3), ("nothing-to-read", 3), ("only-skipped-files", 3),
     ("no-such-root", 2), ("root-is-a-file", 2), ("unknown-option", 2), ("output-exists", 2),
-    ("output-directory-missing", 2), ("size-limit-of-zero", 2),
+    ("output-directory-missing", 2), ("size-limit-of-zero", 2), ("empty-output-name", 2),
 ])
 def test_a_scan_that_did_not_finish_never_exits_0(tmp_path, case, code):
     # End to end, in a real process. A caller that checks only the exit status
@@ -571,6 +571,8 @@ def test_a_scan_that_did_not_finish_never_exits_0(tmp_path, case, code):
         args += ["--out", str(tmp_path / "no-dir" / "inv.json")]
     elif case == "size-limit-of-zero":
         args += ["--max-bytes", "0"]
+    elif case == "empty-output-name":
+        args += ["--out", ""]                              # what an unset shell variable gives
     if locked:
         os.chmod(locked, 0)
     try:
@@ -579,6 +581,8 @@ def test_a_scan_that_did_not_finish_never_exits_0(tmp_path, case, code):
         if locked:
             os.chmod(locked, 0o755)
     assert r.returncode == code and "error:" in r.stderr
+    if code == 2:
+        assert r.stdout == ""                              # no inventory reads as one that was made
     assert (proj / "src" / "a.py").read_text() == "RS256\n"
 
 

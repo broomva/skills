@@ -351,13 +351,13 @@ def _main(argv: list[str] | None = None) -> int:
         if not os.access(args.root, os.R_OK | os.X_OK):
             print("error: the root cannot be read", file=sys.stderr)
             return 2
-        if args.out and os.path.lexists(args.out):
+        if args.out is not None and os.path.lexists(args.out):
             print("error: --out names something that exists; the scanner does not write over a file",
                   file=sys.stderr)
             return 2
         inv = scan_tree(args.root, args.max_bytes)
         text = json.dumps(inv, indent=2) + "\n"
-        if args.out:
+        if args.out is not None:                   # an empty name is an error, not "use stdout"
             with open(args.out, "x", encoding="utf-8") as fh:      # "x": never over a file
                 fh.write(text)
         else:

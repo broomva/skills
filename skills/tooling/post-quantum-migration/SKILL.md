@@ -222,12 +222,10 @@ output.
 What this check leaves open:
 
 - Every lane but key exchange. It says nothing about signatures, stored data,
-  authentication or the protocol floor. For the protocol floor the same idea
-  applies with the version in place of the group: `openssl s_client -connect
-  host.example:443 -tls1_2 </dev/null` must complete against the base
-  deployment and be refused by the migrated one, and the same command with
-  `-tls1_3` must complete against the migrated one. For the other lanes, say
-  in the pull request what shows the new algorithm is used.
+  authentication or the protocol floor. For those, say in the pull request
+  what shows the change, and what that evidence cannot tell apart. A client
+  forced to an old protocol version, for example, is refused by a raised
+  floor and also by an endpoint it shares no cipher with.
 - An `openssl` that cannot offer the group fails against every endpoint,
   migrated or not. That is why the first command comes first, and why the
   negative control at step 6 is required.
@@ -271,21 +269,29 @@ what shows instead that the new algorithm is used: a test that exercises it.
 Green checks say the checks ran. Dogfooding is using the changed path the way
 a real peer will. Do each of these that applies and record what happened:
 
-- **Positive control.** The handshake check against the deployed migrated
-  commit: exit status 0 and the line that names the group or algorithm.
-- **Negative control.** The same command against a deployment of the base
-  commit, which must refuse it: exit status 1 from `openssl`, 255 from `ssh`,
-  with the lines step 5c gives for a refusal, and the command without the
-  group or algorithm option completing against that same deployment. A check
-  that has never been seen to fail has not been shown to work. One that fails
-  against both deployments has shown nothing: the client may be unable to
-  offer the algorithm, or something else may be ending the handshake.
+- **Controls.** A check counts when the same command gives one answer against
+  a deployment of the base commit and the other answer against the migrated
+  one. A check that gives the same answer against both has shown nothing: the
+  client may be unable to offer the algorithm, or something else may be
+  ending the handshake. Which command that is depends on what the step did:
+  - *The step added a hybrid group or algorithm.* The command of step 5c,
+    which offers only the hybrid. The migrated deployment accepts it: exit
+    status 0 and the line that names the group or algorithm. The base
+    deployment refuses it: exit status 1 from `openssl`, 255 from `ssh`, with
+    the lines step 5c gives for a refusal, while the command without the
+    group or algorithm option completes against that same deployment.
+  - *The step removed a classical fallback.* The base already accepts the
+    hybrid, so the command of step 5c passes against both. Offer only the
+    classical name that was removed instead (`-groups X25519`, or
+    `-o KexAlgorithms=curve25519-sha256`). The base deployment accepts it and
+    the migrated one refuses it, while the command of step 5c still completes
+    against the migrated one.
 - **Interoperability.** Connect with a real client the project's users run, and
   with one that lacks post-quantum support. Whether the second connects or is
   refused must match the fallback decision the owner made.
-- **Rollback.** Revert the change, deploy it, and confirm the service still
-  works and the handshake check is refused again. An inventory of the revert should
-  read like the one from step 2.
+- **Rollback.** Revert the change, deploy it, and confirm that the service
+  still answers a client and that the control gives the base's answer again.
+  An inventory of the revert should read like the one from step 2.
 
 ### 7. Deliver
 
