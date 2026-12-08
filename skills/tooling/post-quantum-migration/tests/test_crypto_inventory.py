@@ -127,6 +127,8 @@ def statuses(text):
     ("openssl dgst -dsa", "dsa", "dsa"),
     ('TLS_VERSION = "1.2"', "tls-1.2", 'TLS_VERSION = "1.2'),
     ('{"tls_version": "1.0"}', "legacy-tls", 'tls_version": "1.0'),
+    ('TLS_VERSION = "1-2"', "tls-1.2", 'TLS_VERSION = "1-2'),
+    ("tls_version: 1-1", "legacy-tls", "tls_version: 1-1"),
     # a protocol version given as an option
     ("openssl s_client -tls1_2 -connect h:443", "tls-1.2", "tls1_2"),
     ("curl --tlsv1.2 https://example.test", "tls-1.2", "tlsv1.2"),
@@ -174,10 +176,12 @@ def test_a_line_that_refuses_a_name_is_listed_like_any_other(text, rule, match, 
     assert [(f["rule"], f["match"], f["status"]) for f in ci.scan_text(text)] == [(rule, match, status)]
 
 
-@pytest.mark.parametrize("text", ["x := getRsa()", 'sig = "RSAwithSHA256"', "alg: rs256", "g = MLKEM768X25519"])
+@pytest.mark.parametrize("text", ["x := getRsa()", 'sig = "RSAwithSHA256"', "alg: rs256", "g = MLKEM768X25519",
+                                  "mlkem768x25519-sha256foo", "TLS_VERSION = '1-3'"])
 def test_spellings_the_table_is_known_to_miss(text):
-    # SKILL.md lists these under "What the scanner cannot see". If a rule starts
-    # to match one, this fails: take it off that list.
+    # SKILL.md lists the first four under "What the scanner cannot see". If a
+    # rule starts to match one, this fails: take it off that list. The last two
+    # are a longer word and a version that is not 1.2 or older.
     assert rules(text) == []
 
 
@@ -471,6 +475,15 @@ def test_an_exclude_that_points_outside_the_tree_is_refused_and_not_repeated(tmp
     assert not out.exists() and "demo" not in printed.err + printed.out and "other" not in printed.err + printed.out
 
 
+def test_an_exclude_written_with_a_leading_dot_slash_means_the_same_path(tmp_path, capsys):
+    make_tree(tmp_path / "proj", {"main.py": "x = 1\n", "src/a.py": "RS256\n"})
+    out = tmp_path / "inv.json"
+    assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(out), "--exclude", "./src"]) == 0
+    inv = json.loads(out.read_text())
+    assert inv["files"]["src/a.py"] == "excluded-by-pattern" and inv["excludes"] == ["src"]
+    assert inv["excludes_unmatched"] == [] and "matched no file" not in capsys.readouterr().err
+
+
 def test_an_exclude_comes_before_every_other_reason_a_path_is_skipped(tmp_path):
     make_tree(tmp_path, {"src/a.py": "RS256\n", "vendor/lib.py": "RS256\n", "package-lock.json": "{}\n"})
     os.symlink(tmp_path / "src" / "a.py", tmp_path / "link.py")
@@ -526,7 +539,7 @@ def test_a_root_that_cannot_be_read_is_an_error_not_an_empty_scan(tmp_path, caps
         assert ci.main(["scan", str(tmp_path / "no-read")]) == 2
     finally:
         os.chmod(tmp_path / "no-read", 0o755)
-    assert "cannot read the directory" in capsys.readouterr().err
+    assert "the root cannot be read" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("command", [["scan", "."], ["rules"]])
@@ -550,6 +563,28 @@ def test_the_scanner_has_no_command_that_judges_a_change(capsys):
         ci.main(["diff", "before.json", "after.json"])
     assert stop.value.code == 2
     capsys.readouterr()
+
+
+@pytest.mark.parametrize("existing", ["file", "link"])
+def test_cli_scan_does_not_write_over_something_that_exists(tmp_path, capsys, existing):
+    make_tree(tmp_path / "proj", {"main.py": "RS256\n"})
+    out = tmp_path / "proj" / "main.py"
+    if existing == "link":
+        out = tmp_path / "inv.json"
+        os.symlink(tmp_path / "proj" / "main.py", out)
+    assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(out)]) == 2
+    assert "does not write over a file" in capsys.readouterr().err
+    assert (tmp_path / "proj" / "main.py").read_text() == "RS256\n"
+
+
+def test_no_error_message_repeats_a_path(tmp_path, capsys):
+    # What the scanner prints is pasted into pull requests.
+    make_tree(tmp_path / "proj", {"main.py": "RS256\n"})
+    assert ci.main(["scan", str(tmp_path / "absent")]) == 2
+    assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(tmp_path / "no-such-dir" / "inv.json")]) == 2
+    assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(tmp_path / "proj" / "main.py")]) == 2
+    printed = capsys.readouterr()
+    assert str(tmp_path) not in printed.err + printed.out and printed.err.count("error:") == 3
 
 
 def test_cli_scan_writes_the_inventory_to_a_file(tmp_path):

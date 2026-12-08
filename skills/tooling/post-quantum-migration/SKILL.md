@@ -43,8 +43,13 @@ says "done":
 ## The script
 
 One script, plain Python 3 with no dependencies. It is in this skill's folder,
-not in the project being migrated: in the commands below, `<skill>` stands for
-the folder this file is in.
+not in the project being migrated.
+
+In every command in this file, a name in angle brackets is yours to fill in,
+and no command writes to a fixed path. `<skill>` is the folder this file is
+in. `<new file>` and `<new directory>` must not exist yet: the scanner refuses
+to write over anything, and a checkout cannot be made over a directory. Keep
+the quotes around what you fill in.
 
 | Command | What it reports | Exit codes |
 |---|---|---|
@@ -85,9 +90,11 @@ inventory outside the tree, or the next scan reads it.
 ### 2. Inventory
 
 ```bash
-git worktree add --detach /tmp/base <base commit>       # a directory that does not exist yet
-python3 <skill>/scripts/crypto_inventory.py scan /tmp/base --out /tmp/before.json
+git worktree add --detach "<new directory>" <base commit> \
+  && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
 ```
+
+The `&&` matters: if the checkout fails, there is nothing to scan.
 
 Read the summary line it prints, including what it skipped. Then open the findings and **read the code at each one**. A finding
 is a lead produced by pattern matching, not a fact. For each confirmed finding
@@ -157,8 +164,8 @@ which commit the run was on.
 **b. The inventory, before and after, read against the change.**
 
 ```bash
-git worktree add --detach /tmp/migrated <migrated commit>
-python3 <skill>/scripts/crypto_inventory.py scan /tmp/migrated --out /tmp/after.json
+git worktree add --detach "<new directory>" <migrated commit> \
+  && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
 git diff <base commit> <migrated commit>
 ```
 
@@ -180,8 +187,8 @@ The most common first step keeps the classical group as a fallback on the line
 that gains the hybrid one. Say in the pull request that the fallback is the
 owner's decision.
 
-When both inventories are in the pull request, remove the two checkouts:
-`git worktree remove /tmp/base` and `git worktree remove /tmp/migrated`.
+When both inventories are in the pull request, remove each of the two
+checkouts with `git worktree remove "<directory>"`.
 
 **c. The handshake.** For anything that listens on TLS, deploy the commit
 first, then ask the endpoint for the hybrid group the plan chose. This needs
@@ -192,12 +199,20 @@ openssl list -tls-groups        # must name the group, here X25519MLKEM768
 openssl s_client -connect host.example:443 -tls1_3 -groups X25519MLKEM768 </dev/null; echo "exit status: $?"
 ```
 
-Record the whole output. Three things together say the endpoint negotiated
-the group: the exit status is 0, a line reads
+Record the exit status and the two lines named here, not the whole output,
+which also prints details of the session. Three things together say the
+endpoint negotiated the group: the exit status is 0, a line reads
 `Negotiated TLS1.3 group: X25519MLKEM768`, and a line reads
-`New, TLSv1.3, Cipher is` followed by a cipher. An endpoint that does not
-accept the group ends the handshake: the exit status is 1 and the line reads
-`New, (NONE), Cipher is (NONE)`. Anything else is no answer; read the output.
+`New, TLSv1.3, Cipher is` followed by a cipher.
+
+An endpoint that does not accept the group ends the handshake: the exit status
+is 1 and the line reads `New, (NONE), Cipher is (NONE)`. A handshake ends the
+same way for other reasons, such as no cipher in common. So a failure counts
+as a refusal of the group only when the same command without
+`-groups X25519MLKEM768` completes against the same endpoint, with exit status
+0 and `New, TLSv1.3, Cipher is` followed by a cipher. If that fails too, the
+check says nothing about the group. Anything else is no answer; read the
+output.
 
 What this check leaves open:
 
@@ -205,8 +220,8 @@ What this check leaves open:
   migrated or not. That is why the first command comes first, and why the
   negative control at step 6 is required.
 - The client offers one group, so the check shows the endpoint accepts it. It
-  does not show what a client that also offers classical groups is given. Run
-  the command again without `-groups` to see what this client's defaults get.
+  does not show what a client that also offers classical groups is given. The
+  command without `-groups` shows what this client's defaults get.
 - It does not verify the certificate and presents none. An endpoint that
   requires a client certificate may refuse after the lines above are printed.
 - Nothing ties the endpoint you name to a commit except you.
@@ -218,14 +233,17 @@ ran. This needs an OpenSSH client that has the algorithm:
 
 ```bash
 ssh -Q kex                      # must name the algorithm, here mlkem768x25519-sha256
-ssh -o KexAlgorithms=mlkem768x25519-sha256 -v <host> exit 2> ssh.log; echo "ssh exit status: $?"
-grep 'kex: algorithm' ssh.log
+ssh -o KexAlgorithms=mlkem768x25519-sha256 -v <host> exit 2> "<new file>"; echo "ssh exit status: $?"
+grep -e 'kex: algorithm' -e 'no matching key exchange' "<that file>"
 ```
 
-Record all of it. Two things together say the host negotiated the algorithm:
+Record the exit status and the `kex: algorithm` line, and for a refusal the
+`no matching key exchange` line. Leave the rest of the log out of the pull
+request: it names files in your home directory. Two things together say the
+host negotiated the algorithm:
 the exit status is 0, and the line reads
 `kex: algorithm: mlkem768x25519-sha256`. A host that does not accept it ends
-the connection: the exit status is 255 and `ssh.log` reads
+the connection: the exit status is 255 and the log reads
 `no matching key exchange method found`. The exit status is also 255 when the
 login fails for any other reason, so read the log. Without the `-o` option the
 same command shows what this client's defaults negotiate. The lines were
@@ -245,9 +263,11 @@ a real peer will. Do each of these that applies and record what happened:
   commit: exit status 0 and the line that names the group or algorithm.
 - **Negative control.** The same command against a deployment of the base
   commit, which must refuse it: exit status 1 from `openssl`, 255 from `ssh`,
-  with the lines step 5c gives for a refusal. A check that has never been seen
-  to fail has not been shown to work, and one that fails against both shows
-  only that the client cannot offer the algorithm.
+  with the lines step 5c gives for a refusal, and the command without the
+  group or algorithm option completing against that same deployment. A check
+  that has never been seen to fail has not been shown to work, and one that
+  fails against both deployments shows only that the client cannot offer the
+  algorithm.
 - **Interoperability.** Connect with a real client the project's users run, and
   with one that lacks post-quantum support. Whether the second connects or is
   refused must match the fallback decision the owner made.
@@ -261,6 +281,9 @@ Open the pull request with the test run, the two inventories and your answers
 to the questions in step 5b, the handshake output, the dogfood record, the
 list of blocked items, and the open owner decisions. Then follow the project's
 review and merge rules. The reviewer decides whether the step is done.
+
+Paste the lines this file names, not whole outputs. A full log can hold paths
+on your machine or details of a session; the inventory holds neither.
 
 ## Owner decisions
 
@@ -288,7 +311,7 @@ Stop and ask before any of these. Prepare the change; do not make it.
   lockfile with another name is read as source.
 - A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
   link inside the tree (the directory you name may itself be one), a
-  submodule or other nested repository, a pipe or device. The
+  submodule or other nested git repository, a pipe or device. The
   inventory counts the skipped ones by reason (`files_skipped`) and lists
   each file it looked at with what became of it (`files`). Read those before
   trusting an empty result. A skipped directory counts once and the files

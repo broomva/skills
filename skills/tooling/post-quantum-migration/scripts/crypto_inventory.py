@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inventory the cryptography a repository names.
 
-    crypto_inventory.py scan <root> [--out FILE] [--exclude PATTERN ...] [--max-bytes N]
+    crypto_inventory.py scan <root> [--out NEW_FILE] [--exclude PATTERN ...] [--max-bytes N]
     crypto_inventory.py rules
 
 A finding is a LEAD: a place where the text of a file names an algorithm, a
@@ -67,7 +67,7 @@ RULES = [
      r"X25519[_-]?Kyber768(?:Draft00)?)" + _X),
     ("hybrid-ssh-kex", "ML-KEM or NTRU Prime hybrid", "key-exchange", "hybrid",
      r"(?i)" + _BL + r"(?:mlkem768x25519-sha256|mlkem768nistp256-sha256|mlkem1024nistp384-sha384|"
-     r"sntrup761x25519-sha512)(?:@openssh\.com)?"),
+     r"sntrup761x25519-sha512)(?:@openssh\.com)?" + _X),
     ("hybrid-ssh-signature", "ML-DSA hybrid", "signature", "hybrid",
      r"(?i)" + _BL + r"(?:ssh-)?mldsa44-ed25519" + _X),
     ("ml-kem", "ML-KEM", "key-exchange", "post-quantum",
@@ -86,9 +86,9 @@ RULES = [
      r"(?i)" + _BL + r"HQC(?:[-_]?(?:128|192|256))?" + _X),
     ("legacy-tls", "TLS 1.1 or older, or SSL", "protocol", "legacy-protocol",
      r"(?i)" + _BL + r"(?:TLS[ _-]?v?1(?:[._-][01](?!\d)|(?![._-]?\d))|TLSv?1[01](?!\d)|Version(?:TLS1[01]|SSL30)|"
-     r"TLS[ _-]?VERSION[ _=:\"']{1,5}1(?:[._][01](?!\d)|(?![._]?\d))|SSL[ _-]?v?[23](?:[._]?0)?)" + _X),
+     r"TLS[ _-]?VERSION[ _=:\"']{1,5}1(?:[._-][01](?!\d)|(?![._-]?\d))|SSL[ _-]?v?[23](?:[._]?0)?)" + _X),
     ("tls-1.2", "TLS 1.2", "protocol", "pre-pq-protocol",
-     r"(?i)" + _BL + r"(?:TLS[ _-]?v?1[._-]2|TLSv?12|VersionTLS12|TLS[ _-]?VERSION[ _=:\"']{1,5}1[._]2)" + _X),
+     r"(?i)" + _BL + r"(?:TLS[ _-]?v?1[._-]2|TLSv?12|VersionTLS12|TLS[ _-]?VERSION[ _=:\"']{1,5}1[._-]2)" + _X),
     ("private-key-block", "private key in the tree", "key-material", "quantum-vulnerable",
      r"-----BEGIN (?:RSA|EC|DSA) PRIVATE KEY-----"),
     ("jwt-alg", "RSA or ECDSA token signature", "token-alg", "quantum-vulnerable",
@@ -297,7 +297,7 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str
 
     `excludes` are recorded in the inventory. `files_skipped` counts what was not
     read, by reason. A skipped DIRECTORY (one in SKIP_DIRS, a symlink, a
-    nested repository such as a submodule) counts once whatever it holds, and
+    nested git repository such as a submodule) counts once whatever it holds, and
     the files under it are not listed in `files`.
     """
     root = os.path.abspath(root)
@@ -372,20 +372,26 @@ def _main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "scan":
         if not os.path.isdir(args.root):
-            print(f"error: not a directory: {args.root}", file=sys.stderr)
+            print("error: the root is not a directory", file=sys.stderr)
             return 2
         if not os.access(args.root, os.R_OK | os.X_OK):
-            print(f"error: cannot read the directory: {args.root}", file=sys.stderr)
+            print("error: the root cannot be read", file=sys.stderr)
             return 2
         if any(_outside_the_tree(pattern) for pattern in args.exclude):
             # The pattern is not echoed: it may be a path on this machine.
             print("error: --exclude takes a path or a glob relative to the scanned directory, without '..'",
                   file=sys.stderr)
             return 2
-        inv = scan_tree(args.root, args.max_bytes, tuple(args.exclude))
+        if args.out and os.path.lexists(args.out):
+            print("error: --out names something that exists; the scanner does not write over a file",
+                  file=sys.stderr)
+            return 2
+        # "./src" means "src": paths in the inventory carry no "./".
+        excludes = tuple(re.sub(r"^(?:\./+)+", "", pattern) for pattern in args.exclude)
+        inv = scan_tree(args.root, args.max_bytes, excludes)
         text = json.dumps(inv, indent=2) + "\n"
         if args.out:
-            with open(args.out, "w", encoding="utf-8") as fh:
+            with open(args.out, "x", encoding="utf-8") as fh:      # "x": never over a file
                 fh.write(text)
         else:
             sys.stdout.write(text)
@@ -419,7 +425,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = open(os.devnull, "w")         # nothing more can be written to the reader
         return 2
     except Exception as exc:  # noqa: BLE001
-        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        # No message of this tool repeats a path: its output is pasted into pull
+        # requests. An OSError's text names the file, so only its reason is printed.
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc
+        print(f"error: {type(exc).__name__}: {reason}", file=sys.stderr)
         return 2
 
 

@@ -214,11 +214,31 @@ arm "DSA after a hyphen is read" crypto_inventory.py \
 
 arm "a TLS version after a space and a quote is read" crypto_inventory.py \
   "$T::test_rule_finds" \
-  '{1,5}1[._]2)' '{1,3}1[._]2)'
+  '{1,5}1[._-]2)' '{1,3}1[._-]2)'
 
 arm "every exclude that covers an unreadable directory counts as matched" crypto_inventory.py \
   "$T::test_an_unreadable_directory_under_an_exclude_is_excluded_not_a_read_failure" \
   'if rel and inv.excluded(rel) else' 'if rel and _matching_exclude(rel, inv.excludes[:1]) and not inv.used_excludes.update(inv.excludes[:1]) else'
+
+arm "an exclude with a leading ./ means the same path" crypto_inventory.py \
+  "$T::test_an_exclude_written_with_a_leading_dot_slash_means_the_same_path" \
+  'excludes = tuple(re.sub(r"^(?:\./+)+", "", pattern) for pattern in args.exclude)' 'excludes = tuple(args.exclude)'
+
+arm "the scanner does not write over something that exists" crypto_inventory.py \
+  "$T::test_cli_scan_does_not_write_over_something_that_exists" \
+  'if args.out and os.path.lexists(args.out):' 'if False:'
+
+arm "an SSH hybrid name ends at a word break" crypto_inventory.py \
+  "$T::test_spellings_the_table_is_known_to_miss" \
+  'sntrup761x25519-sha512)(?:@openssh\.com)?" + _X),' 'sntrup761x25519-sha512)(?:@openssh\.com)?"),'
+
+arm "a TLS version written with a hyphen is read" crypto_inventory.py \
+  "$T::test_rule_finds" \
+  '{1,5}1[._-]2)" + _X),' '{1,5}1[._]2)" + _X),'
+
+arm "an error does not repeat a path" crypto_inventory.py \
+  "$T::test_no_error_message_repeats_a_path" \
+  'reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc' 'reason = exc'
 
 echo
 if [ "$fail" -eq 0 ]; then echo "ALL ARMS PASS: each named behaviour has a test that fails without it"
