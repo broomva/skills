@@ -45,6 +45,12 @@ says "done":
 One script, plain Python 3 with no dependencies. It is in this skill's folder,
 not in the project being migrated.
 
+The commands in this file were run with git 2.50, OpenSSL 3.6 and 4.1 and
+OpenSSH 10.2, on unmodified configurations. A git, ssh or openssl set up to
+behave differently (hooks, proxies, jump hosts, a service that starts in
+plain text) may give no answer; each check says what counts as an answer, and
+anything else is not one.
+
 In every command in this file, a name in angle brackets is yours to fill in,
 and no command writes to a fixed path. `<skill>` is the folder this file is
 in. `<repository>` is the project's repository, as a path or a URL.
@@ -92,7 +98,7 @@ the next scan reads it.
 ### 2. Inventory
 
 ```bash
-git clone --quiet "<repository>" "<new directory>" \
+git clone --quiet -- "<repository>" "<new directory>" \
   && git -C "<new directory>" checkout --quiet --detach <base commit> \
   && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
 ```
@@ -100,7 +106,9 @@ git clone --quiet "<repository>" "<new directory>" \
 The `&&` matters: if the clone or the checkout fails, there is nothing to
 scan. Check that the whole line ended with exit status 0: 3 means the
 inventory has a hole, 2 that there is none. The commit must be one the
-repository holds, so commit before you inventory.
+repository holds, so commit before you inventory, and give it by its id: a
+branch name that is local to your repository is not a branch in the clone,
+and the checkout stops with an error.
 
 Read the summary line it prints, including what it skipped. Then open the findings and **read the code at each one**. A finding
 is a lead produced by pattern matching, not a fact. For each confirmed finding
@@ -167,7 +175,7 @@ which commit the run was on.
 **b. The inventory, before and after, read against the change.**
 
 ```bash
-git clone --quiet "<repository>" "<new directory>" \
+git clone --quiet -- "<repository>" "<new directory>" \
   && git -C "<new directory>" checkout --quiet --detach <migrated commit> \
   && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
 ```
@@ -337,8 +345,8 @@ Stop and ask before any of these. Prepare the change; do not make it.
 - A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
   link inside the tree (the directory you name may itself be one), a
   submodule or other nested git repository, a pipe or device. A clone made as
-  in step 2 does not fetch submodules, and a Git LFS file is in it as the
-  pointer or the content, whichever the clone was given. The
+  in step 2 does not fetch submodules, and a file that Git LFS or another
+  filter rewrites on checkout is read as the clone holds it. The
   inventory counts the skipped ones by reason (`files_skipped`) and lists
   each file it looked at with what became of it (`files`). Read those before
   trusting an empty result. A skipped directory counts once and the files
