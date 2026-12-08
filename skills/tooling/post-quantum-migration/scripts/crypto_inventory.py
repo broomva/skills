@@ -275,9 +275,9 @@ class _Inventory:
         """Why this path will not be read, judged from its name and size."""
         if rel.rsplit("/", 1)[-1] in SKIP_FILES:
             return "lockfile"
-        pattern = _matching_exclude(rel, self.excludes)
-        if pattern is not None:
-            self.used_excludes.add(pattern)
+        matching = [pattern for pattern in self.excludes if _matching_exclude(rel, (pattern,))]
+        if matching:
+            self.used_excludes.update(matching)    # every pattern that covers it, not only the first
             return "excluded-by-pattern"
         if size is not None and size > self.max_bytes:
             return "too-large"
@@ -439,13 +439,12 @@ def check_inventory(inv, name: str) -> None:
 _READ = ("source", "docs")
 
 
-def compare(before: dict, after: dict, renamed: dict | None = None, not_comparable: dict | None = None) -> dict:
+def compare(before: dict, after: dict, renamed: dict | None = None) -> dict:
     """What the names in two inventories say changed. A report, not a verdict
     on the change: it compares names in text, file by file.
 
     `renamed` maps an old path to its new one, so a renamed file is compared
-    with itself. `not_comparable` maps a later path to the reason the caller
-    knows it cannot be compared (only git can tell some of them).
+    with itself (only git can tell).
 
     A file takes part only when both inventories read it, or when it exists on
     one side only. A file read on one side and skipped on the other (grown
@@ -455,7 +454,9 @@ def compare(before: dict, after: dict, renamed: dict | None = None, not_comparab
 
     The result sorts what it found into three groups:
       worse    a classical name added, or a hybrid or post-quantum name gone
-      review   things a reader has to settle (see `review_items`)
+               from a file that is still there and still read
+      review   things a reader has to settle (see `review_items`), among
+               them any name that left together with its file
       info     classical names gone from a file that is still read, and
                hybrid or post-quantum names added
     """
@@ -469,8 +470,7 @@ def compare(before: dict, after: dict, renamed: dict | None = None, not_comparab
     bf = {renamed.get(path, path): state for path, state in before["files"].items()}
     af = after["files"]
 
-    skip = {path: {"before": bf.get(path, "absent"), "after": af.get(path, "absent"), "why": why}
-            for path, why in (not_comparable or {}).items()}
+    skip = {}
     for path in sorted(set(bf) & set(af)):
         b, a = bf[path], af[path]
         if (b in _READ) != (a in _READ) or "unreadable" in (b, a):
@@ -511,7 +511,11 @@ def compare(before: dict, after: dict, renamed: dict | None = None, not_comparab
     b_refused, a_refused = bag(before, refused, renamed), bag(after, refused)
 
     gone = b_classical - a_classical
-    with_file = Counter({key: n for key, n in gone.items() if key[0] not in af})
+    protection_gone = b_protected - a_protected
+    # A name whose file is no longer there did not necessarily go anywhere:
+    # the file may have been moved to where the scan does not read. That is a
+    # question for a reader, whichever kind of name it is.
+    with_file = Counter({key: n for key, n in (gone + protection_gone).items() if key[0] not in af})
     unreadable_directories = [f"{side}: {n}" for side, inv in (("before", before), ("after", after))
                               for n in [(inv.get("files_skipped") or {}).get("unreadable-directory", 0)] if n]
     empty = [side for side, inv in (("before", before), ("after", after)) if inv["files_scanned"] == 0]
@@ -522,11 +526,11 @@ def compare(before: dict, after: dict, renamed: dict | None = None, not_comparab
                      for side, inv in (("before", before), ("after", after))},
         "worse": {
             "classical_added": rows(a_classical - b_classical),
-            "protections_removed": rows(b_protected - a_protected),
+            "protections_removed": rows(protection_gone - with_file),
         },
         "review": {
-            # Classical names that left together with their file: deleted on
-            # purpose, or still in use from somewhere the scan does not read?
+            # Names that left together with their file: deleted on purpose,
+            # or still in use from somewhere the scan does not read?
             "removed_with_file": rows(with_file),
             # A refusal of a classical name that is gone: did something at
             # least as strict replace it?
@@ -574,11 +578,15 @@ def _main(argv: list[str] | None = None) -> int:
         json.dump([{"rule": r, "family": f, "category": c, "status": s_} for r, f, c, s_, _ in RULES],
                   sys.stdout, indent=2)
         sys.stdout.write("\n")
+        sys.stdout.flush()
         return 0
 
     if args.cmd == "scan":
         if not os.path.isdir(args.root):
             print(f"error: not a directory: {args.root}", file=sys.stderr)
+            return 2
+        if not os.access(args.root, os.R_OK | os.X_OK):
+            print(f"error: cannot read the directory: {args.root}", file=sys.stderr)
             return 2
         inv = scan_tree(args.root, args.max_bytes, tuple(args.exclude))
         text = json.dumps(inv, indent=2) + "\n"
@@ -587,6 +595,7 @@ def _main(argv: list[str] | None = None) -> int:
                 fh.write(text)
         else:
             sys.stdout.write(text)
+            sys.stdout.flush()                     # a reader that went away is an error, found here
         src = inv["summary"]["source"]
         need = sum(src.get(k, 0) for k in NEEDS_MIGRATION)
         prot = sum(src.get(k, 0) for k in PROTECTED)

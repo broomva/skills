@@ -464,6 +464,12 @@ def test_an_exclude_names_a_file_a_directory_or_a_glob(tmp_path, pattern):
     assert inv["excludes_unmatched"] == []
 
 
+def test_two_excludes_that_cover_the_same_file_both_count_as_matched(tmp_path):
+    make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/fixtures/keys.py": "RS256\n"})
+    inv = ci.scan_tree(str(tmp_path), excludes=("tests", "tests/fixtures"))
+    assert inv["excludes_unmatched"] == []
+
+
 def test_an_exclude_that_matches_nothing_is_reported(tmp_path, capsys):
     make_tree(tmp_path, {"src/a.py": "RS256\n"})
     assert ci.scan_tree(str(tmp_path), excludes=("test",))["excludes_unmatched"] == ["test"]
@@ -537,6 +543,32 @@ def test_a_failure_of_the_tool_is_exit_2_never_an_answer(tmp_path, capsys):
     make_tree(tmp_path / "proj", {"main.py": "RS256\n"})
     assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(tmp_path / "no-dir" / "inv.json")]) == 2
     assert "error:" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory with no permissions")
+def test_a_root_that_cannot_be_read_is_an_error_not_an_empty_scan(tmp_path, capsys):
+    make_tree(tmp_path / "no-read", {"a.py": "RS256\n"})
+    os.chmod(tmp_path / "no-read", 0)
+    try:
+        assert ci.main(["scan", str(tmp_path / "no-read")]) == 2
+    finally:
+        os.chmod(tmp_path / "no-read", 0o755)
+    assert "cannot read the directory" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", [["scan", "."], ["rules"]])
+def test_a_reader_that_went_away_is_exit_2(tmp_path, command):
+    import subprocess
+    make_tree(tmp_path, {"a.py": "RS256\n"})
+    script = os.path.join(os.path.dirname(os.path.abspath(ci.__file__)), "crypto_inventory.py")
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        r = subprocess.run(["python3", script, *command], stdout=writer, stderr=subprocess.PIPE,
+                           text=True, cwd=tmp_path)
+    finally:
+        os.close(writer)
+    assert r.returncode == 2 and "scanned 1 file" not in r.stderr
 
 
 def test_the_scanner_has_no_command_that_judges_a_change(capsys):
@@ -658,13 +690,14 @@ def test_compare_leaves_out_a_file_read_on_one_side_only(tmp_path):
     assert ci.verdict_of(c) == "REVIEW"
 
 
-def test_compare_leaves_out_files_the_caller_says_cannot_be_compared(tmp_path):
-    before = inventory(tmp_path, "b", {"a.py": "RS256\n"})
-    after = inventory(tmp_path, "a", {"a.py": "RS256\n", "client.cfg": "group = MLKEM768\nold = ES384\n"})
-    told = ci.compare(before, after, not_comparable={"client.cfg": "moved in"})
-    assert told["worse"]["classical_added"] == [] and told["info"]["protections_added"] == []
-    assert told["review"]["not_comparable"] == [
-        {"path": "client.cfg", "before": "absent", "after": "source", "why": "moved in"}]
+def test_compare_a_protection_that_left_with_its_file_is_for_a_reader_too(tmp_path):
+    # The file may have been deleted, or moved to where the scan does not
+    # read. Without the file the tool did not see the protection go.
+    before = inventory(tmp_path, "b", {"tls.conf": "groups X25519MLKEM768\n", "other.conf": "sign = ML-DSA\n"})
+    after = inventory(tmp_path, "a", {"other.conf": "sign = pending\n"})
+    c = ci.compare(before, after)
+    assert rows(c["review"], "removed_with_file") == [("tls.conf", "X25519MLKEM768", 1)]
+    assert rows(c["worse"], "protections_removed") == [("other.conf", "ML-DSA", 1)]
 
 
 def test_compare_reports_switch_offs_that_came_and_went(tmp_path):

@@ -52,18 +52,20 @@ def test_parse_hybrid_handshake():
 
 def test_parse_classical_handshake_reads_the_temp_key_line():
     h = tp.parse_handshake(CLASSICAL_HANDSHAKE)
-    assert (h["protocol"], h["group"]) == ("TLSv1.3", "X25519")
+    assert (h["protocol"], h["group"]) == ("TLSv1.3", "X25519, 253 bits")
 
 
 def test_parse_tls12_handshake_with_the_older_field_names():
     h = tp.parse_handshake(TLS12_HANDSHAKE)
-    assert (h["protocol"], h["group"]) == ("TLSv1.2", "ECDH, P-256")
+    assert (h["protocol"], h["group"]) == ("TLSv1.2", "ECDH, P-256, 256 bits")
 
 
 def test_parse_handshake_keeps_the_curve_or_the_family_of_a_classical_key():
-    for line, group in [("Peer Temp Key: ECDH, prime256v1, 256 bits", "ECDH, prime256v1"),
-                        ("Peer Temp Key: DH, 2048 bits", "DH"),
-                        ("Peer Temp Key: X25519, 253 bits", "X25519")]:
+    # the size is kept: it is all that tells ffdhe2048 from ffdhe3072
+    for line, group in [("Peer Temp Key: ECDH, prime256v1, 256 bits", "ECDH, prime256v1, 256 bits"),
+                        ("Peer Temp Key: DH, 2048 bits", "DH, 2048 bits"),
+                        ("Peer Temp Key: DH, 3072 bits", "DH, 3072 bits"),
+                        ("Peer Temp Key: X25519, 253 bits", "X25519, 253 bits")]:
         assert tp.parse_handshake(f"{line}\nProtocol: TLSv1.3\n")["group"] == group
 
 
@@ -77,7 +79,7 @@ def test_parse_handshake_reads_the_indented_protocol_line_of_the_session_block()
                     "New, TLSv1/SSLv3, Cipher is AEAD-CHACHA20-POLY1305-SHA256\n"
                     "SSL-Session:\n    Protocol  : TLSv1.3\n")
     h = tp.parse_handshake(older_client)
-    assert (h["protocol"], h["group"]) == ("TLSv1.3", "ECDH, X25519")
+    assert (h["protocol"], h["group"]) == ("TLSv1.3", "ECDH, X25519, 253 bits")
 
 
 def test_a_handshake_that_did_not_complete_has_no_protocol():
@@ -124,8 +126,9 @@ def test_classify_notes_where_a_p256_key_sits_in_the_chain():
     # Ed25519 and RSA-PSS keys are classical too
     for algorithm in ("ED25519", "ED448", "rsassaPss"):
         assert tp.classify(hs, [{"key_algorithm": algorithm}])["notes"] == ["classical-certificate-chain"]
-    # one post-quantum certificate in the chain, and it is no longer a classical chain
+    # one post-quantum certificate anywhere in the chain, and it is no longer a classical chain
     assert tp.classify(hs, [{"key_algorithm": "ML-DSA-65"}, RSA])["notes"] == []
+    assert tp.classify(hs, [RSA, {"key_algorithm": "ML-DSA-65"}])["notes"] == []
 
 
 # --- the probe, against a scripted openssl ---------------------------------
@@ -234,6 +237,25 @@ def test_probe_gives_no_verdict_when_the_server_ended_the_connection_with_an_err
     # the same holds for a classical handshake: not a pass, and not a "fail" either
     monkeypatch.setenv("FAKE_SCLIENT", CLASSICAL_HANDSHAKE)
     assert tp.probe("example.test", None, 5, fake_openssl)["verdict"] == "indeterminate"
+
+
+def test_the_wait_for_a_refusal_starts_when_the_handshake_is_done(fake_openssl, monkeypatch):
+    # The network is slow: 1.3 s pass before the handshake completes, and the
+    # server refuses 0.4 s after it. A wait counted from the start would have
+    # run out before the handshake and missed the refusal.
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    monkeypatch.setenv("FAKE_SLOW_START", "1.3")
+    monkeypatch.setenv("FAKE_LATE_REFUSAL", "0.4")
+    monkeypatch.setenv("FAKE_LATE_ALERT", ALERT)
+    r = tp.probe("example.test", None, 10, fake_openssl)
+    assert r["verdict"] == "indeterminate" and "tlsv13 alert certificate required" in r["reason"]
+
+
+def test_a_probe_that_runs_out_of_time_gets_no_verdict(fake_openssl, monkeypatch):
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    monkeypatch.setenv("FAKE_SLOW_START", "5")
+    r = tp.probe("example.test", None, 0.5, fake_openssl)
+    assert r["verdict"] == "indeterminate" and "did not finish" in r["reason"]
 
 
 def test_probe_is_indeterminate_when_no_handshake_completes(fake_openssl, monkeypatch):

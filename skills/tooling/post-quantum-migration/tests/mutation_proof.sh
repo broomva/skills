@@ -232,12 +232,12 @@ arm "a file read on one side only is left out" crypto_inventory.py \
   'if (b in _READ) != (a in _READ) or "unreadable" in (b, a):' 'if False:'
 
 arm "names in a file that is left out are not scored" crypto_inventory.py \
-  "$T::test_compare_leaves_out_files_the_caller_says_cannot_be_compared" \
+  "$T::test_compare_leaves_out_a_file_read_on_one_side_only" \
   'if f["surface"] == "source" and wanted(f) and path not in skip:' 'if f["surface"] == "source" and wanted(f):'
 
 arm "a name that left with its file is for a reader" crypto_inventory.py \
   "$T::test_compare_a_name_that_left_with_its_file_is_for_a_reader" \
-  'with_file = Counter({key: n for key, n in gone.items() if key[0] not in af})' 'with_file = Counter()'
+  'with_file = Counter({key: n for key, n in (gone + protection_gone).items() if key[0] not in af})' 'with_file = Counter()'
 
 arm "a renamed file is compared with itself when told" crypto_inventory.py \
   "$T::test_compare_a_renamed_file_is_compared_with_itself_when_the_caller_says_so" \
@@ -267,6 +267,23 @@ arm "the without prefix switches a name off" crypto_inventory.py "$OFF" \
 
 arm "the disable prefix switches a name off" crypto_inventory.py "$OFF" \
   '(?:no|disabled?|without)[_-]$' '(?:no|without)[_-]$'
+
+arm "a protection that left with its file is for a reader" crypto_inventory.py \
+  "$T::test_compare_a_protection_that_left_with_its_file_is_for_a_reader_too" \
+  '"protections_removed": rows(protection_gone - with_file),' '"protections_removed": rows(protection_gone),'
+
+arm "every exclude that covers a file counts as matched" crypto_inventory.py \
+  "$T::test_two_excludes_that_cover_the_same_file_both_count_as_matched" \
+  'matching = [pattern for pattern in self.excludes if _matching_exclude(rel, (pattern,))]' \
+  'matching = [p for p in [_matching_exclude(rel, self.excludes)] if p]'
+
+arm "a root that cannot be read is an error" crypto_inventory.py \
+  "$T::test_a_root_that_cannot_be_read_is_an_error_not_an_empty_scan" \
+  'if not os.access(args.root, os.R_OK | os.X_OK):' 'if False:'
+
+arm "a scanner whose reader went away is exit 2" crypto_inventory.py \
+  "$T::test_a_reader_that_went_away_is_exit_2" \
+  '    except BrokenPipeError:' '    except ZeroDivisionError:'
 
 # --- the probe -------------------------------------------------------------
 T=test_tls_probe.py
@@ -319,6 +336,14 @@ arm "an unverified certificate is noted" tls_probe.py \
   "$T::test_probe_passes_on_a_hybrid_handshake_and_reads_the_chain" \
   'if "Verify return code: 0 (ok)" not in stdout:' 'if False:'
 
+arm "the wait for a refusal starts when the handshake is done" tls_probe.py \
+  "$T::test_the_wait_for_a_refusal_starts_when_the_handshake_is_done" \
+  'if through_at is None and _HANDSHAKE_DONE.search("".join(out)):' 'if through_at is None:'
+
+arm "a probe that runs out of time gets no verdict" tls_probe.py \
+  "$T::test_a_probe_that_runs_out_of_time_gets_no_verdict" \
+  'if now >= deadline:' 'if False:'
+
 arm "no verdict from a client that cannot ask" tls_probe.py \
   "$T::test_probe_refuses_a_verdict_when_the_client_cannot_offer_a_pq_group" \
   'if not groups:' 'if False:'
@@ -361,7 +386,7 @@ arm "a classical name added is WORSE" crypto_inventory.py \
 
 arm "a protection gone is WORSE" crypto_inventory.py \
   "$T::test_worse_when_a_protection_is_gone" \
-  '"protections_removed": rows(b_protected - a_protected),' '"protections_removed": rows(Counter()),'
+  'protection_gone = b_protected - a_protected' 'protection_gone = Counter()'
 
 arm "something for a reader is REVIEW, not CLEAN" crypto_inventory.py \
   "$T::test_review_when_a_classical_name_sits_on_a_changed_line" \
@@ -377,27 +402,7 @@ arm "a file that cannot be compared is not listed line by line too" inventory_de
 
 arm "a renamed file is compared with itself" inventory_delta.py \
   "$T::test_a_renamed_file_is_compared_with_itself" \
-  'if bf.get(old) == "source" and af.get(new) == "source"}' 'if False}'
-
-arm "content copied in from outside the scan is not compared" inventory_delta.py \
-  "$T::test_content_copied_from_outside_the_scan_over_a_file_it_reads_is_not_compared" \
-  'if oid in unread_at_base:' 'if False:'
-
-arm "a file renamed in from outside the scan is not compared" inventory_delta.py \
-  "$T::test_a_file_moved_into_the_scan_is_not_compared" \
-  'elif origin is not None and bf.get(origin) not in _READ:' 'elif False:'
-
-arm "a file too large to read that changed is reported" inventory_delta.py \
-  "$T::test_a_file_too_large_on_both_sides_that_changed_is_reported" \
-  'elif state == "too-large":' 'elif False:'
-
-arm "content moved out of the scan is reported" inventory_delta.py \
-  "$T::test_content_copied_out_of_the_scan_is_reported_while_the_original_stays" \
-  'moved_out.append({"from": old, "to": path, "now": state})' 'pass'
-
-arm "a copy that was already there is not a move" inventory_delta.py \
-  "$T::test_a_copy_that_was_already_there_is_not_reported_as_a_move" \
-  'if base_oids.get(path) == oid:' 'if False:'
+  'if before["files"].get(old) == "source" and after["files"].get(new) == "source"}' 'if False}'
 
 arm "the comparison starts from the merge base" inventory_delta.py \
   "$T::test_compares_from_the_merge_base_when_the_base_branch_moved_on" \
@@ -405,7 +410,31 @@ arm "the comparison starts from the merge base" inventory_delta.py \
 
 arm "a git replacement does not stand in for a commit" inventory_delta.py \
   "$T::test_a_git_replacement_does_not_stand_in_for_the_commit_named" \
-  'env.update(GIT_NO_REPLACE_OBJECTS="1")' 'pass'
+  'env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")' 'env.update(GIT_NO_LAZY_FETCH="1")'
+
+arm "a partial clone is not made to fetch" inventory_delta.py \
+  "$T::test_a_partial_clone_is_not_made_to_fetch" \
+  'env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")' 'env.update(GIT_NO_REPLACE_OBJECTS="1")'
+
+arm "a file written where the scan does not read is listed" inventory_delta.py \
+  "$T::test_anything_written_where_the_scan_does_not_read_is_listed" \
+  'comparison["review"]["changed_but_not_read"] = changed_but_not_read(after, base_oids, head_oids)' 'comparison["review"]["changed_but_not_read"] = []'
+
+arm "an unread file this change did not touch is not listed" inventory_delta.py \
+  "$T::test_an_unread_file_this_change_did_not_touch_is_not_listed" \
+  '            and base_oids.get(path) != head_oids.get(path)]' '            and True]'
+
+arm "a path the caller excluded is not listed as unread" inventory_delta.py \
+  "$T::test_a_file_moved_away_is_a_name_that_left_with_its_file" \
+  'if state not in _READ and state != "excluded-by-pattern"' 'if state not in _READ'
+
+arm "paths that differ in bytes that are not UTF-8 stay apart" inventory_delta.py \
+  "$T::test_two_paths_that_differ_only_in_bytes_that_are_not_utf8_stay_two_files" \
+  'entries.append((path.decode("utf-8", errors="surrogateescape"),' 'entries.append((path.decode("utf-8", errors="replace"),'
+
+arm "a repository setting does not merge hunks" inventory_delta.py \
+  "$T::test_a_repository_setting_cannot_turn_an_unchanged_line_into_a_changed_one" \
+  '"-U0", "--inter-hunk-context=0", "--no-color"' '"-U0", "--no-color"'
 
 arm "git location variables do not reach git" inventory_delta.py \
   "$T::test_git_location_variables_from_the_caller_do_not_reach_git" \

@@ -732,19 +732,19 @@
       "name": "post-quantum-migration",
       "kind": "skill",
       "parts": [
-        "verifiers",
         "evidence",
+        "verifiers",
         "flow"
       ],
       "rungs": [
-        "replay",
-        "measurement"
+        "measurement",
+        "judgment"
       ],
       "domains": [
         "code",
         "infrastructure"
       ],
-      "note": "a cryptography migration judged by a receipt: both commits re-read, the tests run, the live endpoint probed"
+      "note": "a cryptography migration shown by evidence: names compared between two commits, the live endpoint probed, a reviewer decides"
     },
     {
       "name": "praxis",

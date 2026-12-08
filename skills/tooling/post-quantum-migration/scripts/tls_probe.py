@@ -8,10 +8,10 @@ TARGET is HOST, HOST:PORT, [IPV6]:PORT or an https:// URL. The port defaults
 to 443. --timeout bounds each step (asking openssl for its groups, the
 handshake, reading each certificate), not the whole run.
 
-After the handshake the probe waits one second for the server to refuse the
-connection, which a server that requires a client certificate does. A refusal
-that arrives later than that is not seen, and the probe then reports the group
-that was negotiated.
+Once s_client reports the handshake done, the probe waits one more second for
+the server to refuse the connection, which a server that requires a client
+certificate does. A refusal that arrives later than that is not seen, and the
+probe then reports the group that was negotiated.
 
 `probe` drives the local `openssl s_client`. A client that does not OFFER a
 post-quantum group negotiates a classical one with every server, so the probe
@@ -40,6 +40,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 import urllib.parse
 
 SCHEMA = "post-quantum-migration/tls-probe/1"
@@ -113,7 +115,7 @@ def parse_handshake(text: str) -> dict:
     # line, which older clients print as "TLSv1/SSLv3" whatever was negotiated.
     protocol = first(r"^[ \t]*Protocol\s*:\s*(\S+)") or first(r"^New, (TLSv[\d.]+|SSLv\d)")
     group = (first(r"^Negotiated TLS1\.3 group:\s*(\S+)")
-             or first(r"^(?:Peer|Server) Temp Key:\s*(.+?)(?:,\s*\d+ bits)?\s*$"))
+             or first(r"^(?:Peer|Server) Temp Key:\s*(.+?)\s*$"))
     return {
         "protocol": protocol,
         "group": group,
@@ -168,28 +170,57 @@ def _run(argv: list[str], timeout: float, stdin: str | None = None) -> subproces
                           capture_output=True, text=True, errors="replace", timeout=timeout)
 
 
+_HANDSHAKE_DONE = re.compile(r"^New, ", re.M)       # s_client's summary line, printed once it is through
+
+
 def _handshake(argv: list[str], timeout: float, linger: float = 1.0) -> subprocess.CompletedProcess:
     """Run s_client and give the server a moment to answer before hanging up.
 
     With its input already closed, s_client leaves as soon as the handshake is
-    done. A server that then REJECTS the connection (it wanted a client
+    done. A server that then REFUSES the connection (it wanted a client
     certificate, say) sends its alert a moment later, and whether s_client saw
-    it was a race. Holding the input open for `linger` seconds lets the alert
-    arrive, and s_client then exits non-zero.
+    it was a race. So the input is held open until `linger` seconds AFTER
+    s_client has printed its handshake summary; a slow start does not eat into
+    that wait. If the alert arrives, s_client exits non-zero by itself.
     """
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, errors="replace")
+    out, err = [], []
+
+    def drain(stream, into):
+        for line in stream:
+            into.append(line)
+
+    readers = [threading.Thread(target=drain, args=(proc.stdout, out), daemon=True),
+               threading.Thread(target=drain, args=(proc.stderr, err), daemon=True)]
+    for reader in readers:
+        reader.start()
+    deadline = time.monotonic() + timeout
+    through_at = None
+    while proc.poll() is None:
+        now = time.monotonic()
+        if through_at is None and _HANDSHAKE_DONE.search("".join(out)):
+            through_at = now
+        if through_at is not None and now - through_at >= linger:
+            break                                  # it stayed connected: hang up
+        if now >= deadline:
+            proc.kill()
+            proc.wait()
+            raise subprocess.TimeoutExpired(argv, timeout)
+        time.sleep(0.02)
     try:
-        try:
-            proc.wait(timeout=min(linger, timeout))
-        except subprocess.TimeoutExpired:
-            pass                                   # still connected: now close the input
-        out, err = proc.communicate(timeout=timeout)
+        proc.stdin.close()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=max(0.1, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         proc.kill()
-        proc.communicate()
+        proc.wait()
         raise
-    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+    for reader in readers:
+        reader.join(timeout=5)
+    return subprocess.CompletedProcess(argv, proc.returncode, "".join(out), "".join(err))
 
 
 _ALERT = re.compile(r"(?i)\b(?:tlsv1\d?|sslv3) alert [a-z ]+")

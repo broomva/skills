@@ -22,8 +22,9 @@ Result and exit codes
                  is gone, in a file both commits let the scan read
     REVIEW (3)   neither of those, but the report lists things a reader has
                  to settle: a classical name on a changed line, a file that
-                 could not be compared, a name that left with its file, a
-                 refusal of a classical name that appeared or disappeared
+                 could not be compared, a file added or changed where the scan
+                 does not read, a name that left with its file, a refusal of a
+                 classical name that appeared or disappeared
     error (2)    bad arguments, an unknown ref, not a git repository, or any
                  failure of the tool itself. Never a result.
 """
@@ -58,8 +59,9 @@ _GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_
 def _git(top: str, *args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}
     # A commit id must name that commit's own tree, not one a local
-    # `git replace` substituted for it.
-    env.update(GIT_NO_REPLACE_OBJECTS="1")
+    # `git replace` substituted for it. And in a partial clone, reading must
+    # not fetch: a blob that is not here is reported as unreadable instead.
+    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
     return subprocess.run(["git", "-C", top, *args], capture_output=True, input=stdin,
                           timeout=GIT_TIMEOUT, env=env)
 
@@ -100,7 +102,9 @@ def tree_entries(top: str, commit: str) -> list[tuple]:
         meta, _, path = record.partition(b"\t")
         mode, otype, oid, size = meta.split()
         kind = "symlink" if mode == b"120000" else "submodule" if otype == b"commit" else "file"
-        entries.append((path.decode("utf-8", errors="replace"),
+        # surrogateescape keeps two paths that differ only in bytes that are
+        # not UTF-8 apart; "replace" would turn both into the same name.
+        entries.append((path.decode("utf-8", errors="surrogateescape"),
                         int(size) if size.isdigit() else 0, oid.decode(), kind))
     return entries
 
@@ -141,7 +145,7 @@ def renames(top: str, base: str, head: str) -> dict:
     r = _git(top, "diff", "--name-status", "-M", "-z", base, head)
     if r.returncode != 0:
         raise ValueError("git diff --name-status failed")
-    fields = [f.decode("utf-8", errors="replace") for f in r.stdout.split(b"\x00") if f]
+    fields = [f.decode("utf-8", errors="surrogateescape") for f in r.stdout.split(b"\x00") if f]
     moved, i = {}, 0
     while i < len(fields):
         if fields[i][:1] in ("R", "C"):            # status, old path, new path
@@ -156,49 +160,25 @@ def renames(top: str, base: str, head: str) -> dict:
 _READ = ("source", "docs")
 
 
-def where_content_went(before: dict, after: dict, base_oids: dict, head_oids: dict, renamed: dict):
-    """What only git can tell the comparison about files that changed place.
+def same_files(before: dict, after: dict, renamed: dict) -> dict:
+    """old -> new for a rename between two paths the scan reads as source, so
+    the file is compared with itself."""
+    return {old: new for old, new in renamed.items()
+            if before["files"].get(old) == "source" and after["files"].get(new) == "source"}
 
-    Returns (same_file, not_comparable, moved_out):
-      same_file       old -> new for a rename between two paths the scan
-                      reads, so the file is compared with itself
-      not_comparable  new path -> why, for a file the scan reads now whose
-                      content sat, at the base, where the scan did not read:
-                      its names are newly visible, not newly written
-      moved_out       rows for content the scan read at the base that now
-                      sits where it does not read
+
+def changed_but_not_read(after: dict, base_oids: dict, head_oids: dict) -> list[dict]:
+    """Files this change added or changed that the scan does not read.
+
+    One plain rule in place of guessing where content went: whatever was
+    written to a place the scan does not look (a `vendor` directory, a
+    lockfile, a binary, a file over the size limit, a link, a submodule) is
+    listed, and a reader looks at it. A path the caller excluded is left out:
+    that was the caller's choice, and the report records the excludes.
     """
-    bf, af = before["files"], after["files"]
-    same_file = {old: new for old, new in renamed.items()
-                 if bf.get(old) == "source" and af.get(new) == "source"}
-
-    unread_at_base = defaultdict(list)             # object id -> paths not read at the base
-    read_at_base = defaultdict(list)               # object id -> source paths at the base
-    for path, state in bf.items():
-        (read_at_base if state == "source" else unread_at_base)[base_oids.get(path)].append(path)
-    came_from = {new: old for old, new in renamed.items()}
-
-    not_comparable, moved_out = {}, []
-    for path, state in sorted(af.items()):
-        oid = head_oids.get(path)
-        if base_oids.get(path) == oid:
-            continue                               # untouched by this change
-        origin = came_from.get(path)
-        if state == "source":
-            if oid in unread_at_base:
-                not_comparable[path] = ("its content is identical to " + unread_at_base[oid][0]
-                                        + " at the base, which the scan did not read")
-            elif origin is not None and bf.get(origin) not in _READ:
-                not_comparable[path] = f"renamed from {origin}, which the scan did not read"
-        elif state == "too-large":
-            not_comparable[path] = "added or changed, and too large to read"
-        elif state not in _READ:
-            sources = list(read_at_base.get(oid, []))
-            if origin is not None and bf.get(origin) == "source" and origin not in sources:
-                sources.append(origin)
-            for old in sources:
-                moved_out.append({"from": old, "to": path, "now": state})
-    return same_file, not_comparable, moved_out
+    return [{"path": path, "state": state} for path, state in sorted(after["files"].items())
+            if state not in _READ and state != "excluded-by-pattern"
+            and base_oids.get(path) != head_oids.get(path)]
 
 
 _HUNK = re.compile(rb"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
@@ -208,7 +188,10 @@ def changed_lines(top: str, old_oid: str, new_oid: str):
     """Line ranges of the new blob that the change added or edited, or None
     when git gives no line diff (a file it treats as binary, such as UTF-16
     text; every line then counts as changed)."""
-    r = _git(top, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", old_oid, new_oid)
+    # --inter-hunk-context=0: a repository setting can merge two hunks and
+    # with them the unchanged line in between.
+    r = _git(top, "diff", "-U0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv",
+             old_oid, new_oid)
     hunks = _HUNK.findall(r.stdout)
     if r.returncode not in (0, 1) or not hunks:
         return None
@@ -275,11 +258,10 @@ def _main(argv: list[str] | None = None) -> int:
     warnings += [f"--exclude {p!r} matched no file in either commit"
                  for p in after["excludes_unmatched"] if p in before["excludes_unmatched"]]
 
-    same_file, not_comparable, moved_out = where_content_went(
-        before, after, base_oids, head_oids, renames(top, base, head))
-    comparison = crypto_inventory.compare(before, after, same_file, not_comparable)
+    same_file = same_files(before, after, renames(top, base, head))
+    comparison = crypto_inventory.compare(before, after, same_file)
     skipped = {row["path"] for row in comparison["review"]["not_comparable"]}
-    comparison["review"]["content_moved_out_of_the_scan"] = moved_out
+    comparison["review"]["changed_but_not_read"] = changed_but_not_read(after, base_oids, head_oids)
     comparison["review"]["classical_on_changed_lines"] = classical_on_changed_lines(
         top, after, base_oids, head_oids, same_file, skipped)
 

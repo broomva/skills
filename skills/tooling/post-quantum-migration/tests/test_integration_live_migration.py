@@ -89,7 +89,7 @@ def test_the_probe_tells_a_classical_deployment_from_a_hybrid_one(project):
     deployment.deploy(base)
     before = tp.probe(deployment.target, "localhost", 10, OPENSSL)
     assert before["verdict"] == "fail" and "classical" in before["reason"]
-    assert before["handshake"]["group"] in ("X25519", "ECDH, prime256v1")
+    assert before["handshake"]["group"] in ("X25519, 253 bits", "ECDH, prime256v1, 256 bits")
 
     head = commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
     deployment.deploy(head)
@@ -133,7 +133,7 @@ def test_a_finite_field_only_server_is_classical_not_indeterminate(project):
     head = commit(root, {"tls.conf": "groups ffdhe2048\n"}, "finite-field only")
     deployment.deploy(head)
     r = tp.probe(deployment.target, "localhost", 10, OPENSSL)
-    assert r["verdict"] == "fail" and r["handshake"]["group"] == "DH"
+    assert r["verdict"] == "fail" and r["handshake"]["group"] == "DH, 2048 bits"
 
 
 def test_the_probe_judges_what_is_deployed_not_what_is_committed(project):

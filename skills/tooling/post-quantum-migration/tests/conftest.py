@@ -81,7 +81,18 @@ FAKE_OPENSSL = textwrap.dedent("""\
         say("FAKE_GROUPS")
         sys.exit(int(os.environ.get("FAKE_LIST_RC", "0")))
     if args[:1] == ["s_client"]:
+        import time
+        time.sleep(float(os.environ.get("FAKE_SLOW_START", "0")))       # a slow network before the handshake
         say("FAKE_SCLIENT")
+        sys.stdout.flush()
+        late = float(os.environ.get("FAKE_LATE_REFUSAL", "0"))           # the server refuses this long after it
+        if late:
+            import select
+            hung_up, _, _ = select.select([sys.stdin], [], [], late)
+            if hung_up:                           # the client closed its input before the refusal came
+                sys.exit(0)
+            sys.stderr.write(os.environ.get("FAKE_LATE_ALERT", ""))
+            sys.exit(1)
         sys.stderr.write(os.environ.get("FAKE_SCLIENT_ERR", ""))
         sys.exit(int(os.environ.get("FAKE_SCLIENT_RC", "0")))
     if args[:1] == ["x509"]:

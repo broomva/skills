@@ -160,68 +160,56 @@ def test_a_deleted_file_is_a_review_item_not_a_fix(repo, capsys):
     assert report["info"]["classical_removed"] == []
 
 
-@pytest.mark.parametrize("new_path,state", [
-    ("vendor/legacy.py", "in-excluded-directory"),
-    ("legacy.md", "docs"),
-    ("tests/legacy.py", "excluded-by-pattern"),
+@pytest.mark.parametrize("new_path,listed", [
+    ("vendor/legacy.py", [{"path": "vendor/legacy.py", "state": "in-excluded-directory"}]),
+    ("legacy.md", []),                    # prose is read, so nothing was written out of sight
+    ("tests/legacy.py", []),              # the caller excluded this path; the report records the exclude
 ])
-def test_content_moved_where_the_scan_does_not_read_is_reported(repo, capsys, new_path, state):
+def test_a_file_moved_away_is_a_name_that_left_with_its_file(repo, capsys, new_path, listed):
     root, base = repo
     commit(root, {new_path: "alg = 'RS256'\n"}, "moved", delete=["legacy.py"])
     code, report = run(base, capsys, "--exclude", "tests")
-    assert code == 3
-    if state == "docs":
-        # prose is read, so git's rename is all the tool has to go on
-        assert review(report, "removed_with_file")[0]["path"] == "legacy.py"
-    else:
-        assert review(report, "content_moved_out_of_the_scan") == [
-            {"from": "legacy.py", "to": new_path, "now": state}]
+    assert code == 3 and review(report, "removed_with_file")[0]["path"] == "legacy.py"
+    assert review(report, "changed_but_not_read") == listed
 
 
-def test_content_copied_out_of_the_scan_is_reported_while_the_original_stays(repo, capsys):
-    # sign.conf keeps a line that includes the copy. The name left the file
-    # the scan reads; the setting did not leave the system.
+def test_a_protection_moved_where_the_scan_does_not_read_is_not_reported_as_removed(repo, capsys):
+    # `git mv tls.conf vendor/tls.conf`, with the hybrid group intact. The tool
+    # did not see a protection go; it stopped seeing the file.
+    root, base = repo
+    base = commit(root, {"tls.conf": "groups X25519MLKEM768\n"}, "hybrid")
+    commit(root, {"vendor/tls.conf": "groups X25519MLKEM768\n"}, "moved to vendor", delete=["tls.conf"])
+    code, report = run(base, capsys)
+    assert code == 3 and report["worse"]["protections_removed"] == []
+    assert review(report, "removed_with_file")[0]["match"] == "X25519MLKEM768"
+    assert review(report, "changed_but_not_read") == [{"path": "vendor/tls.conf", "state": "in-excluded-directory"}]
+@pytest.mark.parametrize("copy", ["sign = RSA\n", "sign = RSA\n# copied, then edited\n"])
+def test_anything_written_where_the_scan_does_not_read_is_listed(repo, capsys, copy):
+    # sign.conf now only includes the copy. The name left the file the scan
+    # reads; the setting did not leave the system. The tool cannot follow an
+    # include, so it lists what was written out of its sight, edited or not.
     root, base = repo
     base = commit(root, {"sign.conf": "sign = RSA\n"}, "a classical setting")
-    commit(root, {"vendor/sign.conf": "sign = RSA\n", "sign.conf": "include vendor/sign.conf\n"}, "moved behind an include")
+    commit(root, {"vendor/sign.conf": copy, "sign.conf": "include vendor/sign.conf\n"}, "moved behind an include")
     code, report = run(base, capsys)
-    assert code == 3 and review(report, "content_moved_out_of_the_scan") == [
-        {"from": "sign.conf", "to": "vendor/sign.conf", "now": "in-excluded-directory"}]
-
-
-def test_a_copy_that_was_already_there_is_not_reported_as_a_move(repo, capsys):
-    # vendor/legacy.py held the same bytes at the base and is untouched.
+    assert code == 3 and review(report, "changed_but_not_read") == [
+        {"path": "vendor/sign.conf", "state": "in-excluded-directory"}]
+def test_an_unread_file_this_change_did_not_touch_is_not_listed(repo, capsys):
     root, base = repo
-    base = commit(root, {"vendor/legacy.py": "alg = 'RS256'\n"}, "a vendored copy that was always there")
+    base = commit(root, {"vendor/legacy.py": "alg = 'RS256'\n", "logo.png": b"\x89PNG\x00"}, "unread files, there before")
     commit(root, {}, "the legacy module is gone", delete=["legacy.py"])
     code, report = run(base, capsys)
-    assert review(report, "content_moved_out_of_the_scan") == []
+    assert review(report, "changed_but_not_read") == []
     assert review(report, "removed_with_file")[0]["path"] == "legacy.py"
-
-
-@pytest.mark.parametrize("edit_on_the_way", [False, True])
-def test_a_file_moved_into_the_scan_is_not_compared(repo, capsys, edit_on_the_way):
-    # vendor/client.cfg already said MLKEM768 at the base, where the scan does
-    # not read. Moving it to where the scan reads writes nothing new.
+def test_a_file_moved_into_the_scan_reads_as_new(repo, capsys):
+    # The tool does not guess where content came from. A file that arrives
+    # where the scan reads is reported as it now reads, names and all.
     root, base = repo
-    text = "".join(f"option_{i} = {i}\n" for i in range(30)) + "group = MLKEM768\nold = ES384\n"
-    base = commit(root, {"vendor/client.cfg": text}, "in a vendored file")
-    commit(root, {"client.cfg": text + ("# moved\n" if edit_on_the_way else "")}, "only moved",
-           delete=["vendor/client.cfg"])
+    base = commit(root, {"vendor/client.cfg": "group = MLKEM768\nold = ES384\n"}, "in a vendored file")
+    commit(root, {"client.cfg": "group = MLKEM768\nold = ES384\n"}, "moved in", delete=["vendor/client.cfg"])
     code, report = run(base, capsys)
-    assert code == 3 and report["worse"]["classical_added"] == [] and report["info"]["protections_added"] == []
-    assert [row["path"] for row in review(report, "not_comparable")] == ["client.cfg"]
-
-
-def test_content_copied_from_outside_the_scan_over_a_file_it_reads_is_not_compared(repo, capsys):
-    root, base = repo
-    base = commit(root, {"vendor/sign.conf": "sign = ML-DSA\n", "sign.conf": "sign = pending\n"}, "base")
-    commit(root, {"sign.conf": "sign = ML-DSA\n"}, "copied over")
-    code, report = run(base, capsys)
-    assert code == 3 and report["info"]["protections_added"] == []
-    assert review(report, "not_comparable")[0]["why"].startswith("its content is identical to vendor/sign.conf")
-
-
+    assert code == 1 and report["worse"]["classical_added"][0]["path"] == "client.cfg"
+    assert report["info"]["protections_added"][0]["path"] == "client.cfg"
 def test_a_new_file_with_new_content_is_compared_as_usual(repo, capsys):
     root, base = repo
     commit(root, {"client.cfg": "group = X25519MLKEM768\n"}, "a new file, written here")
@@ -264,25 +252,19 @@ def test_a_file_that_only_became_readable_is_not_compared(repo, capsys):
     assert review(report, "classical_on_changed_lines") == []        # listed once, as not comparable
 
 
-def test_a_file_too_large_on_both_sides_that_changed_is_reported(repo, capsys):
+def test_a_file_too_large_on_both_sides_that_changed_is_listed(repo, capsys):
     root, base = repo
     base = commit(root, {"big.py": "alg = 'pass'\n" + "#" * 2000}, "over the limit used below")
     commit(root, {"big.py": "alg = 'RS256'\n" + "#" * 2000}, "changed while unread")
     code, report = run(base, capsys, "--max-bytes", "1000")
-    assert code == 3 and review(report, "not_comparable") == [
-        {"path": "big.py", "before": "too-large", "after": "too-large",
-         "why": "added or changed, and too large to read"}]
+    assert code == 3 and review(report, "changed_but_not_read") == [{"path": "big.py", "state": "too-large"}]
     assert run(base, capsys, "--max-bytes", "5000")[0] == 1               # read, and it holds RS256
-
-
-def test_a_new_file_too_large_to_read_is_reported(repo, capsys):
+def test_a_new_file_too_large_to_read_is_listed(repo, capsys):
     root, base = repo
     commit(root, {"generated.py": "alg = 'ES384'\n" + "#" * 2000}, "a big new file")
     code, report = run(base, capsys, "--max-bytes", "1000")
-    assert code == 3 and review(report, "not_comparable")[0]["path"] == "generated.py"
+    assert code == 3 and review(report, "changed_but_not_read") == [{"path": "generated.py", "state": "too-large"}]
     assert run(base, capsys, "--max-bytes", "1000", "--exclude", "generated.py")[0] == 0
-
-
 def test_a_blob_that_cannot_be_read_is_reported(repo, capsys):
     root, base = repo
     commit(root, {"new.conf": "algorithm = RSA-in-an-object-that-will-go-missing\n"}, "a new file")
@@ -351,16 +333,15 @@ def test_sees_a_file_that_export_ignore_would_hide(repo, capsys):
     assert run(base, capsys)[0] == 1
 
 
-def test_counts_a_symlink_and_does_not_follow_it(repo, capsys, tmp_path):
+def test_lists_a_new_symlink_and_does_not_follow_it(repo, capsys, tmp_path):
     root, base = repo
     outside = tmp_path / "outside.py"
     outside.write_text("ES384\n")
     os.symlink(outside, root / "link.py")
     commit(root, {"tls.conf": "groups X25519:P-256\nmore X25519MLKEM768\n"}, "a link out of the repository")
     code, report = run(base, capsys)
-    assert code == 0 and report["coverage"]["after"]["files_skipped"] == {"symlink": 1}
-
-
+    assert code == 3 and report["worse"]["classical_added"] == []
+    assert review(report, "changed_but_not_read") == [{"path": "link.py", "state": "symlink"}]
 def test_a_head_ref_that_is_not_checked_out_is_the_commit_that_is_read(repo, capsys):
     root, base = repo
     appended = commit(root, {"tls.conf": "groups X25519:P-256\nmore X25519MLKEM768\n"}, "hybrid")
@@ -396,6 +377,61 @@ def test_a_git_replacement_does_not_stand_in_for_the_commit_named(repo, capsys):
     assert code == 1 and report["worse"]["classical_added"][0]["match"] == "ES384"
 
 
+def test_two_paths_that_differ_only_in_bytes_that_are_not_utf8_stay_two_files(repo, capsys):
+    # Git paths are bytes. Decoded carelessly, "a\xe9.conf" and "a\xf6.conf"
+    # become the same name, and a protection moved from one to the other
+    # looks like nothing happened.
+    root, base = repo
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.test",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.test"}
+
+    def put(path: bytes, content: bytes):
+        oid = subprocess.run(["git", "-C", str(root), "hash-object", "-w", "--stdin"], input=content,
+                             capture_output=True, check=True).stdout.decode().strip()
+        subprocess.run([b"git", b"-C", os.fsencode(str(root)), b"update-index", b"--add", b"--cacheinfo",
+                        b"100644," + oid.encode() + b"," + path], check=True, capture_output=True, env=env)
+
+    def commit_index(message):
+        subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", message], check=True,
+                       capture_output=True, env=env)
+        return git(root, "rev-parse", "HEAD")
+
+    put(b"a\xe9.conf", b"groups X25519MLKEM768\n")
+    put(b"a\xf6.conf", b"groups none\n")
+    first = commit_index("two files")
+    put(b"a\xe9.conf", b"groups none\n")
+    put(b"a\xf6.conf", b"groups X25519MLKEM768\n")
+    commit_index("the protection moves from one to the other")
+    code, report = run(first, capsys)
+    assert report["coverage"]["after"]["files_scanned"] == report["coverage"]["before"]["files_scanned"] == 5
+    assert code == 1 and len(report["worse"]["protections_removed"]) == 1
+
+
+def test_a_repository_setting_cannot_turn_an_unchanged_line_into_a_changed_one(repo, capsys):
+    root, base = repo
+    base = commit(root, {"tls.conf": "# before\ngroup = X25519\n# after\n"}, "three lines")
+    commit(root, {"tls.conf": "# before, edited\ngroup = X25519\n# after, edited\n"}, "the lines around it change")
+    git(root, "config", "diff.interHunkContext", "1")
+    code, report = run(base, capsys)
+    assert code == 0 and review(report, "classical_on_changed_lines") == []
+
+
+def test_a_partial_clone_is_not_made_to_fetch(repo, capsys, tmp_path, monkeypatch):
+    # In a clone made without file contents, reading a file would fetch it
+    # from the remote and write a pack. The tool reads what is there and
+    # reports the rest as unreadable.
+    root, base = repo
+    commit(root, {"tls.conf": "groups X25519:P-256\nmore X25519MLKEM768\n"}, "hybrid")
+    git(root, "config", "uploadpack.allowFilter", "true")
+    clone = tmp_path / "partial"
+    git(tmp_path, "clone", "-q", "--filter=blob:none", "--no-checkout", f"file://{root}", str(clone))
+    packs = sorted((clone / ".git" / "objects" / "pack").glob("*.pack"))
+    monkeypatch.chdir(clone)
+    code, report = run(base, capsys)
+    assert sorted((clone / ".git" / "objects" / "pack").glob("*.pack")) == packs
+    assert code == 3 and review(report, "not_comparable")
+
+
 def test_git_location_variables_from_the_caller_do_not_reach_git(repo, capsys, monkeypatch, tmp_path):
     root, base = repo
     commit(root, {"tls.conf": "groups X25519:P-256\nmore X25519MLKEM768\n"}, "hybrid")
@@ -424,6 +460,9 @@ def test_applies_excludes_to_both_commits_and_records_them(repo, capsys):
         assert code == 0 and report["source"]["excludes"] == [pattern] and report["warnings"] == []
     code, report = run(base, capsys, "--exclude", "test")
     assert code == 1 and report["warnings"] == ["--exclude 'test' matched no file in either commit"]
+    # two patterns that cover the same file are both matched
+    code, report = run(base, capsys, "--exclude", "tests", "--exclude", "tests/fixture.py")
+    assert code == 0 and report["warnings"] == []
 
 
 # --- errors are exit 2, never a result -----------------------------------------

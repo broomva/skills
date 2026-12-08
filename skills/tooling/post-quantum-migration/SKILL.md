@@ -168,7 +168,7 @@ Read the result and then read the report:
 
 | Result | What the tool saw | What you do |
 |---|---|---|
-| WORSE | a classical name added, or a hybrid or post-quantum name gone | Fix it, or explain in the pull request why the row is not what it looks like |
+| WORSE | a classical name added, or a hybrid or post-quantum name gone from a file that is still there and still read | Fix it, or explain in the pull request why the row is not what it looks like |
 | REVIEW | nothing worse, and rows under `review` | Settle every row, in writing, in the pull request |
 | CLEAN | nothing worse and nothing under `review` | Nothing more for this report. It is still only about names |
 
@@ -177,9 +177,9 @@ The `review` rows, and the question each one asks:
 | Row | The question |
 |---|---|
 | `classical_on_changed_lines` | A classical name sits on a line this change added or edited. A fallback kept on purpose, or a new use? The count per file cannot tell: one use replacing another leaves it unchanged. |
-| `removed_with_file` | A classical name left together with its file. Deleted on purpose, or still used from somewhere the scan does not read? |
-| `content_moved_out_of_the_scan` | Content the scan read at the base now sits where it does not read (a `vendor` directory, an excluded path). Is it still loaded from there? |
-| `not_comparable` | A file was read on one side only (it grew past the size limit, turned binary, was moved in from an unread place) or could not be read. Its names are left out of the comparison. Read the file yourself. |
+| `removed_with_file` | A name, classical or post-quantum, left together with its file. Deleted on purpose, or moved to where the scan does not read and still used from there? |
+| `changed_but_not_read` | This change added or changed a file the scan does not read: under `vendor`, a lockfile, a binary, a file over the size limit, a link, a submodule. What is in it, and is anything loaded from it? The tool does not guess where content went; it lists everything written out of its sight. A path you excluded is not listed. |
+| `not_comparable` | A file was read in one commit and not in the other (it grew past the size limit, turned binary), or could not be read at all. Its names are left out of the comparison in both directions. Read the file yourself. |
 | `switch_offs_removed` | A refusal of a classical name is gone. Did something at least as strict replace it? |
 | `switch_offs_added` | A new refusal of a classical name. Is it really one? The scanner recognises the form, not the meaning. |
 | `unreadable_directories`, `inventory_read_no_file` | The scan could not open something, or read nothing at all. |
@@ -192,6 +192,14 @@ Confirm the fallback is the owner's decision and say so in the pull request.
 that are still read, and hybrid or post-quantum names added. Check that each
 `protections_added` row is code or configuration in use and not a note: the
 tool reports text.
+
+A file that arrives where the scan reads is reported as it now reads, whether
+it was written here or moved in from `vendor`: its classical names count as
+added. Say so in the pull request if that is what happened.
+
+In a partial clone the tool does not fetch what is missing (git 2.45 or
+newer); a file whose content is not present locally is listed under
+`not_comparable`.
 
 **c. The handshake.** For anything that listens:
 
@@ -219,8 +227,10 @@ a real peer will. Do each of these that applies and record what happened:
 - **Interoperability.** Connect with a real client the project's users run, and
   with one that lacks post-quantum support. Whether the second connects or is
   refused must match the fallback decision the owner made.
-- **Rollback.** Revert the change and confirm the service still works, the
-  probe reports classical again and `inventory_delta.py` reports WORSE.
+- **Rollback.** Revert the change and confirm the service still works and the
+  probe reports classical again. `inventory_delta.py --base-ref <the migrated
+  commit>` on the revert reports WORSE; against the original base it sees no
+  difference, because the revert is the original.
 
 ### 7. Deliver
 
@@ -289,12 +299,12 @@ Stop and ask before any of these. Prepare the change; do not make it.
   a classical certificate chain but does not fail on one, and it does not
   authenticate the peer: when openssl did not verify the certificate the
   result carries the note `certificate-not-verified`.
-- A connection the server refuses late. After the handshake the probe waits
-  one second for the server to refuse the connection, which is what one that
-  requires a client certificate does; it then gives no answer (exit 2). A
-  refusal that arrives later than that is not seen, and the probe reports the
-  group that was negotiated. `--timeout` bounds each step of a probe, not the
-  whole run.
+- A connection the server refuses late. Once the handshake is done the probe
+  waits one more second for the server to refuse the connection, which is
+  what one that requires a client certificate does; it then gives no answer
+  (exit 2). A refusal that arrives later than that is not seen, and the probe
+  reports the group that was negotiated. `--timeout` bounds each step of a
+  probe, not the whole run.
 
 Prose is reported as `docs` and does not count in a comparison, in either
 direction: files ending `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc`,
