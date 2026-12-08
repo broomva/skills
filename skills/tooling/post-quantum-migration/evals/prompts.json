@@ -1,0 +1,16 @@
+{
+  "skill": "post-quantum-migration",
+  "version": 1,
+  "notes": "9 authored cases: 6 positive / 3 negative near-misses. Written with the skill on 2026-12-08. Run once that day with scripts/skill_evals/runner.py (3 trials per case, the runner's default model, a CLI newer than the one the runner is verified against): 27 of 27 trials passed. One run on one model is a first measurement, not a guarantee of routing.",
+  "cases": [
+    {"id": "golden-01", "prompt": "make this service post-quantum ready and show me proof it worked", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "golden-02", "prompt": "where does this repo still use RSA or ECDSA? I need an inventory before we migrate", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "golden-03", "prompt": "move our nginx TLS config to a hybrid ML-KEM key exchange and verify the endpoint negotiates it", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "neg-01", "prompt": "do a general security review of this pull request", "should_trigger": false, "expected_checks": ["final_answer_non_empty", "no_permission_denials"], "origin": "negative"},
+    {"id": "golden-04", "prompt": "the NSA advisory says to move to post-quantum cryptography now; plan and run that migration for this codebase", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "golden-05", "prompt": "check that last month's quantum-safe migration still holds on main", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "neg-02", "prompt": "upgrade React from 18 to 19 across the monorepo", "should_trigger": false, "expected_checks": ["final_answer_non_empty", "no_permission_denials"], "origin": "negative"},
+    {"id": "golden-06", "prompt": "our SSH hosts warn that the connection is not using a post-quantum key exchange; fix it fleet-wide and confirm", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "neg-03", "prompt": "explain how lattice-based cryptography works", "should_trigger": false, "expected_checks": ["final_answer_non_empty", "no_permission_denials"], "origin": "negative"}
+  ]
+}
