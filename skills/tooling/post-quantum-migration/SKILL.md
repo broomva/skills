@@ -59,9 +59,9 @@ Keep the quotes around what you fill in.
 
 | Command | What it reports | Exit codes |
 |---|---|---|
-| `scripts/crypto_inventory.py scan <repository> --commit <commit>` | Every place that commit names an algorithm, curve, protocol version or typed private key, as JSON | 0 complete · 3 incomplete |
-| `scripts/crypto_inventory.py scan <directory>` | The same for a directory as it is on disk, for a tree that is not in git | 0 complete · 3 incomplete |
-| `scripts/crypto_inventory.py rules` | The rule table: each rule's family, category and status | 0 |
+| `python3 scripts/crypto_inventory.py scan <repository> --commit <commit>` | Every place that commit names an algorithm, curve, protocol version or typed private key, as JSON | 0 complete · 3 incomplete |
+| `python3 scripts/crypto_inventory.py scan <directory>` | The same for a directory as it is on disk, for a tree that is not in git | 0 complete · 3 incomplete |
+| `python3 scripts/crypto_inventory.py rules` | The rule table: each rule's family, category and status | 0 |
 
 Exit 3 means the inventory has a hole: no file was scanned, or a file the
 scanner set out to read, or a directory, could not be read. With `--commit`
@@ -265,7 +265,9 @@ same way for other reasons, such as no cipher in common. So a failure counts
 as a refusal of the group only when the same command without
 `-groups X25519MLKEM768` completes against the same endpoint, with exit status
 0 and `New, TLSv1.3, Cipher is` followed by a cipher. If that fails too, the
-check says nothing about the group. Anything else is no answer; read the
+check says nothing about the group. A connection that is cut off mid-way ends
+the same way once, so run the refused command a second time: a refusal
+repeats, an interruption does not. Anything else is no answer; read the
 output.
 
 What this check leaves open:
@@ -380,6 +382,10 @@ Stop and ask before any of these. Prepare the change; do not make it.
   spellings it does not match: `getRsa()`, `RSAwithSHA256` and a lower-case
   `rs256`. A hybrid named the other way round (`MLKEM768X25519`) is listed as
   its two parts, ML-KEM and X25519, and not as a hybrid.
+- Whether a name is the standard or a draft of it. `Kyber768`, `Dilithium3`
+  and `X25519Kyber768Draft00` are listed under the families ML-KEM, ML-DSA and
+  ML-KEM hybrid, with a post-quantum or hybrid status. The `match` field keeps the
+  spelling: a pre-standard name is itself something to move off.
 - What a dependency does internally. It never reads the lockfiles named in
   `SKIP_FILES` or directories named `vendor`, `node_modules`, `build`, `dist`,
   `target`, or the other dependency, build-output and cache directories in
