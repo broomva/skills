@@ -61,8 +61,9 @@ tell them apart.
 
 The scanner reads the directory it is given as it is on disk: uncommitted
 edits, untracked files and ignored files included. To inventory a commit, scan
-a clean checkout of it (`git status --short` prints nothing), or a separate
-one: `git worktree add --detach /tmp/base <commit>`.
+a fresh checkout of it: `git worktree add --detach /tmp/base <commit>`. In a
+working tree, `git status --short --ignored` lists what else a scan would
+read. Write the inventory outside the tree, or the next scan reads it.
 
 ## The flow
 
@@ -80,10 +81,10 @@ one: `git worktree add --detach /tmp/base <commit>`.
 ### 2. Inventory
 
 ```bash
-python3 scripts/crypto_inventory.py scan . --out /tmp/before.json
+python3 scripts/crypto_inventory.py scan . --out /tmp/before.json     # in a fresh checkout of the base commit
 ```
 
-Take it on the base commit. Read the summary line it prints, including what it
+ Read the summary line it prints, including what it
 skipped. Then open the findings and **read the code at each one**. A finding
 is a lead produced by pattern matching, not a fact. For each confirmed finding
 write down three things the scanner cannot know: what the cryptography
@@ -150,8 +151,8 @@ which commit the run was on.
 **b. The inventory, before and after, read against the change.**
 
 ```bash
-python3 scripts/crypto_inventory.py scan . --out /tmp/after.json     # a clean checkout of the migrated commit
-git diff <base commit> HEAD
+python3 scripts/crypto_inventory.py scan . --out /tmp/after.json     # in a fresh checkout of the migrated commit
+git diff <base commit> <migrated commit>
 ```
 
 Use the same `--exclude` patterns as at step 2. No tool compares the two
@@ -164,8 +165,8 @@ inventories beside it and answer each of these in the pull request:
 | Does every classical name the plan said would go still appear? Where? | The findings for each file the plan named, in both inventories |
 | Is a classical name on a line the change added or edited? A fallback kept on purpose, or a new use? | `git diff`. The counts in `summary` cannot tell: one use replacing another leaves them unchanged |
 | Is each hybrid or post-quantum name in the second inventory code or configuration in use, and not a note or a comment? | The line each new finding points to |
-| Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git diff --stat -M`, and `files` in both inventories |
-| Did the change touch a file the scanner did not read? What is in it? | `git diff --name-only`, against `files` in the second inventory, which gives the reason for each file not read |
+| Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git diff --stat -M <base commit> <migrated commit>`, and `files` in both inventories |
+| Did the change touch a file the scanner did not read? What is in it? | `git diff --name-only <base commit> <migrated commit>`, against `files` in the second inventory, which gives the reason for each file not read. A file under a skipped directory is not in `files` at all |
 | Did anything stop being read between the two inventories, or start? | `files_skipped` and `files` in both |
 
 The most common first step keeps the classical group as a fallback on the line
