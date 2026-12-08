@@ -1,0 +1,52 @@
+name: test-post-quantum-migration
+
+# Test gate for the `post-quantum-migration` skill (skills/tooling/post-quantum-migration/).
+# Path-filtered so it runs only when that skill changes.
+#
+# Runs the scanner's unit suite and the mutation proof on every listed Python,
+# then scans the skill's own folder.
+
+on:
+  pull_request:
+    paths:
+      - 'skills/tooling/post-quantum-migration/**'
+      - '.github/workflows/test-post-quantum-migration.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/tooling/post-quantum-migration/**'
+      - '.github/workflows/test-post-quantum-migration.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: test-post-quantum-migration-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: skills/tooling/post-quantum-migration
+
+jobs:
+  test:
+    name: pytest + mutation proof (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pytest
+        run: pip install pytest
+      - name: Unit tests (-rs prints the reason for any skip)
+        run: python3 -m pytest tests -q -rs
+      - name: Mutation proof (the suite must be able to fail)
+        run: ./tests/mutation_proof.sh
+      - name: Self-scan (the scanner must run on its own source and find its fixtures)
+        run: |
+          python3 scripts/crypto_inventory.py scan . --out /tmp/self.json
+          python3 -c "import json; d=json.load(open('/tmp/self.json')); assert d['files_scanned'] and d['findings'], d['summary']"

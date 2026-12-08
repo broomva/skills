@@ -1,0 +1,333 @@
+---
+name: post-quantum-migration
+tier: D
+category: tooling
+description: >-
+  Migrate a codebase toward post-quantum cryptography and show the evidence.
+  Inventories where a repository names RSA, elliptic curves, Diffie-Hellman,
+  old TLS versions and classical token algorithms; plans the move one lane at a
+  time; makes the change on a branch; then gathers the evidence that it
+  worked: the project's own tests on the migrated commit, an inventory before
+  and after read against the change, and a handshake with the deployed
+  endpoint. Ships one script, crypto_inventory.py, which lists what a tree
+  names and judges nothing; the comparison and the handshake are steps a
+  reader carries out with git and openssl. USE WHEN asked to make a
+  project quantum-safe or post-quantum ready, to find where a codebase uses
+  RSA, ECDSA, ECDH or X25519, to move TLS or SSH to hybrid key exchange, to
+  act on a post-quantum deadline or advisory, or to check that an earlier
+  migration still holds. NOT FOR a general security review, for dependency
+  upgrades unrelated to cryptography, for designing new cryptography, or for
+  rotating production keys and certificates, which stays with the system's
+  owner.
+license: MIT
+metadata:
+  author: "Broomva <carlosdavidescobar@gmail.com>"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/post-quantum-migration"
+  repository: "https://github.com/broomva/skills"
+---
+
+# post-quantum-migration — move a codebase to post-quantum cryptography, and show the evidence
+
+## The one rule
+
+A migration step is done when the pull request shows all of the evidence in
+step 5 for the same commit, and a reviewer has read it. Nothing in this skill
+says "done":
+
+- the inventory (`crypto_inventory.py`) lists names in text. They are leads:
+  they show where to look. They cannot show what a name does.
+- a handshake is an observation of what an endpoint negotiated with one
+  client, at that moment.
+- the project's own tests, run on the commit, show the old behaviour survived.
+
+## The script
+
+One script, plain Python 3 with no dependencies.
+
+| Command | What it reports | Exit codes |
+|---|---|---|
+| `scripts/crypto_inventory.py scan <root>` | Every place a tree names an algorithm, curve, protocol version or typed private key, as JSON | 0 scanned · 3 scanned no file |
+| `scripts/crypto_inventory.py rules` | The rule table: each rule's family, category and status | 0 |
+
+Exit 2 means bad arguments or a failure of the tool itself. It is never an
+answer: treat it as "not run".
+
+Every finding has a `status`, and it describes the name, not the line.
+`quantum-vulnerable`, `legacy-protocol` and `pre-pq-protocol` (TLS 1.2) are
+classical names; `hybrid` and `post-quantum` are the names a migration moves
+to. A line that refuses an algorithm (`OP_NO_TLSv1`, `!kRSA`, a deny list)
+names it, and is listed like a line that uses it. Reading the line is how you
+tell them apart.
+
+The scanner reads the directory it is given as it is on disk: uncommitted
+edits, untracked files and ignored files included. To inventory a commit, scan
+a clean checkout of it (`git status --short` prints nothing), or a separate
+one: `git worktree add --detach /tmp/base <commit>`.
+
+## The flow
+
+### 1. Ground rules, before touching anything
+
+- Read the project's own primer and follow its branching, review and merge
+  rules. This skill adds a procedure; it does not replace the project's.
+- Work on a branch. Record the commit you start from: the base commit.
+- Find out which rules the project is under. A system bound to a specific
+  profile (for example CNSA 2.0 for US national-security systems) has its
+  algorithms and parameter sets chosen for it, and they may exclude options
+  that are fine elsewhere.
+- Decide with the owner anything in **Owner decisions** below before it comes up.
+
+### 2. Inventory
+
+```bash
+python3 scripts/crypto_inventory.py scan . --out /tmp/before.json
+```
+
+Take it on the base commit. Read the summary line it prints, including what it
+skipped. Then open the findings and **read the code at each one**. A finding
+is a lead produced by pattern matching, not a fact. For each confirmed finding
+write down three things the scanner cannot know: what the cryptography
+protects, how long that must stay secret or trusted, and who owns the key or
+the peer on the other side.
+
+Test fixtures produce noise. Exclude them deliberately with `--exclude`, which
+takes a file, a directory (`--exclude tests/fixtures`) or a glob. The patterns
+are stored in the inventory, and a pattern that matched nothing is reported.
+Use the same patterns for the inventory at step 5.
+
+The rule table is a finite list; `crypto_inventory.py rules` prints it. A
+spelling it lacks is invisible, here and at step 5. So while reading the
+findings, also search for how this project's own libraries name their
+algorithms. If the scanner misses one, list those uses by hand in the plan and
+check them by hand at step 5.
+
+### 3. Plan, one lane at a time
+
+Sort the confirmed findings into lanes and order them by exposure:
+
+1. **Key exchange in transit** (TLS, SSH, VPN). Traffic recorded today can be
+   decrypted later, so this lane comes first.
+2. **Stored data and backups** whose keys are wrapped or exchanged with a
+   classical public-key algorithm. Data protected only by a strong symmetric
+   key is not in scope.
+3. **Signatures on long-lived things**: releases, firmware, documents.
+4. **Authentication**: certificates, tokens, device identity.
+5. **Protocol floor**: anything still allowing TLS 1.2 or older.
+
+For each lane, choose the target from three checks, in this order:
+
+- what the project's runtime and libraries support **at the versions actually
+  installed** (read their documentation or run them; do not answer from memory);
+- what the project's governing profile requires;
+- current guidance from the standards body. This field moves; a target that
+  was right when this skill was written may not be right now.
+
+Write the plan where the project keeps plans, or in the pull request. Mark as
+**blocked** every item the ecosystem cannot serve yet, with what it waits on. A
+blocked item written down is a result; a silent gap is not.
+
+### 4. Migrate
+
+- One lane per change. Prefer a configuration change to a code change, and a
+  library upgrade to new code.
+- Never implement an algorithm. Use a maintained library and its defaults.
+- Put the algorithm choice in configuration so the next change is cheap.
+- Do not remove a classical mechanism until its replacement is in place and
+  shown to work.
+- Commit. The evidence in step 5 is about commits, not the working tree.
+
+### 5. Gather the evidence
+
+Four things, all for the same commit. Put each in the pull request.
+
+**a. The project's tests.** Push the commit and let the project's CI run its
+tests. If the project has no CI, run its test command in a fresh clone of the
+commit (`git clone` it to a temporary directory and check the commit out), not
+in your working tree: an uncommitted edit, an ignored file or a variable in
+your shell can make a test pass there that fails for everyone else. Record
+which commit the run was on.
+
+**b. The inventory, before and after, read against the change.**
+
+```bash
+python3 scripts/crypto_inventory.py scan . --out /tmp/after.json     # a clean checkout of the migrated commit
+git diff <base commit> HEAD
+```
+
+Use the same `--exclude` patterns as at step 2. No tool compares the two
+inventories for you, because a comparison of names cannot tell a fallback from
+a new use, or a deleted file from a moved one. Read the diff with the two
+inventories beside it and answer each of these in the pull request:
+
+| Question | Where to look |
+|---|---|
+| Does every classical name the plan said would go still appear? Where? | The findings for each file the plan named, in both inventories |
+| Is a classical name on a line the change added or edited? A fallback kept on purpose, or a new use? | `git diff`. The counts in `summary` cannot tell: one use replacing another leaves them unchanged |
+| Is each hybrid or post-quantum name in the second inventory code or configuration in use, and not a note or a comment? | The line each new finding points to |
+| Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git diff --stat -M`, and `files` in both inventories |
+| Did the change touch a file the scanner did not read? What is in it? | `git diff --name-only`, against `files` in the second inventory, which gives the reason for each file not read |
+| Did anything stop being read between the two inventories, or start? | `files_skipped` and `files` in both |
+
+The most common first step keeps the classical group as a fallback on the line
+that gains the hybrid one. Say in the pull request that the fallback is the
+owner's decision.
+
+**c. The handshake.** For anything that listens on TLS, deploy the commit
+first, then ask the endpoint for the hybrid group the plan chose. This needs
+OpenSSL 3.5 or newer:
+
+```bash
+openssl list -tls-groups        # must name the group, here X25519MLKEM768
+openssl s_client -connect host.example:443 -tls1_3 -groups X25519MLKEM768 </dev/null; echo "exit status: $?"
+```
+
+Record the whole output. Three things together say the endpoint negotiated
+the group: the exit status is 0, a line reads
+`Negotiated TLS1.3 group: X25519MLKEM768`, and a line reads
+`New, TLSv1.3, Cipher is` followed by a cipher. An endpoint that does not
+accept the group ends the handshake: the exit status is 1 and the line reads
+`New, (NONE), Cipher is (NONE)`. Anything else is no answer; read the output.
+
+What this check leaves open:
+
+- An `openssl` that cannot offer the group fails against every endpoint,
+  migrated or not. That is why the first command comes first, and why the
+  negative control at step 6 is required.
+- The client offers one group, so the check shows the endpoint accepts it. It
+  does not show what a client that also offers classical groups is given. Run
+  the command again without `-groups` to see what this client's defaults get.
+- It does not verify the certificate and presents none. An endpoint that
+  requires a client certificate may refuse after the lines above are printed.
+- Nothing ties the endpoint you name to a commit except you.
+- The lines were observed with OpenSSL 3.6 and 4.1. Another version may
+  word them differently.
+
+For SSH, check the negotiated key exchange, and check that the connection went
+through. The line naming the algorithm is printed before the key exchange
+finishes, so on its own it proves nothing:
+
+```bash
+ssh -v <host> exit 2> ssh.log; echo "ssh exit status: $?"
+grep 'kex: algorithm' ssh.log
+```
+
+Record both: the exit status, which must be 0, and the line. If the change has
+no endpoint (a library, a signing step), say so, and say what shows instead
+that the new algorithm is used: a test that exercises it.
+
+**d. The dogfood controls.** Step 6.
+
+### 6. Dogfood
+
+Green checks say the checks ran. Dogfooding is using the changed path the way
+a real peer will. Do each of these that applies and record what happened:
+
+- **Positive control.** The handshake check against the deployed migrated
+  commit: exit status 0 and the group line.
+- **Negative control.** The same command against a deployment of the base
+  commit: exit status 1. A check that has never been seen to fail has not been
+  shown to work, and one that fails against both shows only that the client
+  cannot offer the group.
+- **Interoperability.** Connect with a real client the project's users run, and
+  with one that lacks post-quantum support. Whether the second connects or is
+  refused must match the fallback decision the owner made.
+- **Rollback.** Revert the change, deploy it, and confirm the service still
+  works and the handshake check fails again. An inventory of the revert should
+  read like the one from step 2.
+
+### 7. Deliver
+
+Open the pull request with the test run, the two inventories and your answers
+to the questions in step 5b, the handshake output, the dogfood record, the
+list of blocked items, and the open owner decisions. Then follow the project's
+review and merge rules. The reviewer decides whether the step is done.
+
+## Owner decisions
+
+Stop and ask before any of these. Prepare the change; do not make it.
+
+- Rotating, reissuing or revoking a production key or certificate.
+- Changing deployed infrastructure, DNS, a load balancer or a CDN setting.
+- Dropping the classical fallback, which can lock out existing clients.
+- Accepting a blocked lane as out of scope.
+- Anything the project is contractually or legally bound to keep.
+
+## What the scanner cannot see
+
+- What a line does with a name. A use, a refusal, a comment and a string all
+  read the same to it.
+- What a name does at run time. A setting loaded through an `include`, an
+  algorithm chosen from a variable, an environment value or a negotiation.
+- What a dependency does internally. It never reads lockfiles or directories
+  named `vendor`, `node_modules`, `build`, `dist`, `target`, or the other
+  dependency, build-output and cache directories in `SKIP_DIRS` at the top of
+  `scripts/crypto_inventory.py`.
+- A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
+  link, a submodule or other nested repository, a pipe or device. The
+  inventory counts the skipped ones by reason (`files_skipped`) and lists
+  each file it looked at with what became of it (`files`). Read those before
+  trusting an empty result. A skipped directory counts once and the files
+  under it are not listed. A file over the size limit is not opened, so the
+  tool cannot tell whether it is text.
+- Text in an encoding it does not recognise. UTF-8, and UTF-16 or UTF-32 with
+  a byte-order mark, are read. Anything else with a NUL byte in its first
+  8192 bytes is treated as binary.
+- Random data. A base64 blob can spell `RSA` by chance and be listed. That
+  errs toward a false alarm; exclude the data file if it happens.
+- Configuration that lives outside the repository: a cloud console, a secret
+  store, a device.
+- A family named only by two letters. `EC` and `DH` are read in
+  `getInstance("EC")`, `-algorithm EC`, `KEYTYPE_EC` and a JWK `kty`, and
+  nowhere else.
+- A private key whose header does not name its type (`BEGIN PRIVATE KEY`,
+  `BEGIN ENCRYPTED PRIVATE KEY`, `BEGIN OPENSSH PRIVATE KEY`), or a
+  certificate's algorithm.
+
+Prose is reported as `docs` and counted apart from source in `summary`: files
+ending `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc`, `.asciidoc`, `.tex` or
+`.org`, and files named like `README`, `CHANGELOG`, `NOTES`, `TODO` or
+`LICENSE`, with no extension or as `.txt` (`PROSE_NAMES` in the script has the
+list). Every other text file is source, `requirements.txt` and
+`CMakeLists.txt` included. A name in a code comment is still source.
+
+Only the matched name is written to the inventory, never the rest of its line.
+
+## Running the skill's own tests
+
+```bash
+python3 -m pytest tests -q          # the scanner
+./tests/mutation_proof.sh           # each named behaviour has a test that fails without it
+```
+
+The handshake and the comparison are steps a reader carries out, so no test
+here covers them. The record of their use is the dogfood in the pull request
+that added this skill.
+
+## In a Broomva workspace
+
+Run the migration under `/autonomous`, use `/dogfood` for step 6, pass
+`cross-review` before merging, and wait on CI with `p9`. In any other project,
+use that project's own equivalents.
+
+## Anti-rationalization
+
+| Excuse | Reality |
+|---|---|
+| "The scan is clean, so we're done." | Read `files_skipped` and the list above. A clean scan of what it could read is not a clean system. |
+| "The counts went down, ship it." | A count cannot tell one use replacing another. Read the diff. |
+| "The tests pass, ship it." | Tests show the old behaviour survived. The handshake and the dogfood steps show the new one exists. |
+| "The tests pass on my machine." | In which tree, with which variables set? A run counts when it is on the commit: CI, or a fresh clone. |
+| "The handshake printed the group." | With which exit status, against which commit, deployed where? Run it against the base once to see it fail. |
+| "That finding is only a deny list." | Then say so in the pull request. The scanner cannot tell, and the reviewer should not have to. |
+| "I'll remove the old algorithm now and add the new one next." | Replace, show it works, then remove. |
+| "I know which algorithm to use." | Check the installed library and the project's profile first. Memory is the least current source here. |
+
+## References
+
+- NIST, *Transition to Post-Quantum Cryptography Standards* (IR 8547):
+  https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf
+- NIST FIPS 203 (ML-KEM): https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf
+- NIST FIPS 204 (ML-DSA): https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf
+- OpenSSH, post-quantum cryptography: https://www.openssh.org/pq.html
+- IETF RFC 9958, post-quantum cryptography for engineers:
+  https://datatracker.ietf.org/doc/rfc9958/
