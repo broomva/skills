@@ -84,8 +84,7 @@ read. Write the inventory outside the tree, or the next scan reads it.
 python3 scripts/crypto_inventory.py scan . --out /tmp/before.json     # in a fresh checkout of the base commit
 ```
 
- Read the summary line it prints, including what it
-skipped. Then open the findings and **read the code at each one**. A finding
+Read the summary line it prints, including what it skipped. Then open the findings and **read the code at each one**. A finding
 is a lead produced by pattern matching, not a fact. For each confirmed finding
 write down three things the scanner cannot know: what the cryptography
 protects, how long that must stay secret or trusted, and who owns the key or
