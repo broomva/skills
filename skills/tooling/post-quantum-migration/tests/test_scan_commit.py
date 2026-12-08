@@ -275,14 +275,52 @@ def test_every_entry_of_the_tree_is_listed_with_what_became_of_it(repo, tmp_path
     assert inv["summary"] == {"source": {"pre-pq-protocol": 1, "quantum-vulnerable": 1}, "docs": 1}
 
 
-def test_a_file_over_the_size_limit_is_listed_without_being_read(repo, monkeypatch):
+def test_a_file_over_the_size_limit_is_read_and_checked_before_it_is_left_out(repo, monkeypatch):
+    # The limit is applied to the length the content really has, after its
+    # hash was checked. Leaving a file out is a decision, and needs evidence.
     root, _ = repo
     head = commit(root, {"big.txt": "RSA " * 400})
     asked = []
     real = ci._read_blobs
     monkeypatch.setattr(ci, "_read_blobs", lambda repo_, oids: asked.extend(oids) or real(repo_, oids))
     inv = ci.scan_commit(str(root), head, max_bytes=1000)
-    assert inv["files"]["big.txt"] == "too-large" and git(root, "rev-parse", f"{head}:big.txt") not in asked
+    assert inv["files"]["big.txt"] == "too-large" and git(root, "rev-parse", f"{head}:big.txt") in asked
+    assert not [f for f in inv["findings"] if f["path"] == "big.txt"]
+
+
+@pytest.mark.parametrize("reported", [10 ** 9, 1])
+def test_the_size_git_reports_cannot_leave_a_file_out_or_let_one_in(repo, monkeypatch, reported):
+    # A size that is not checked decides nothing: a small file reported as
+    # huge is still searched, a huge one reported as small is still too large.
+    root, _ = repo
+    head = commit(root, {"big.txt": "RSA " * 400})
+    real = ci._git
+
+    def fake(repo_, *args, stdin=None):
+        out = real(repo_, *args, stdin=stdin)
+        if args[:2] != ("cat-file", "--batch-check"):
+            return out
+        return b"".join(line.rsplit(b" ", 1)[0] + b" " + str(reported).encode() + b"\n" for line in out.splitlines())
+    monkeypatch.setattr(ci, "_git", fake)
+    inv = ci.scan_commit(str(root), head, max_bytes=1000)
+    assert inv["files"]["app/main.py"] == "source" and ("app/main.py", "RS256") in names(inv)
+    assert inv["files"]["big.txt"] == "too-large"
+
+
+def test_a_binary_file_over_the_size_limit_is_listed_as_binary(repo):
+    root, _ = repo
+    head = commit(root, {"blob.bin": b"\x00" + b"RSA " * 400})
+    assert ci.scan_commit(str(root), head, max_bytes=1000)["files"]["blob.bin"] == "binary"
+
+
+def test_a_full_id_stands_for_itself_or_for_nothing(repo, monkeypatch):
+    root, head = repo
+    other = commit(root, {"more.py": "ES384\n"})
+    real = ci._git
+    monkeypatch.setattr(ci, "_git", lambda repo_, *args, stdin=None: (
+        (other + "\n").encode() if args[0] == "rev-parse" else real(repo_, *args, stdin=stdin)))
+    with pytest.raises(ci.GitError):
+        ci.scan_commit(str(root), head)                   # asked for one commit, told another
 
 
 def test_many_files_are_read_in_batches(repo, monkeypatch):

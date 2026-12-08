@@ -231,7 +231,10 @@ class _Inventory:
             return "too-large"
         return None
 
-    def add(self, rel: str, raw: bytes) -> None:
+    def add(self, rel: str, raw: bytes, sized: bool = True) -> None:
+        """Search one file's content. `sized` is False when nothing vouched
+        for its length before it was read: then the size limit is applied
+        here, to the length it really has."""
         # Text in UTF-32 or UTF-16 is full of NUL bytes, so a byte-order mark
         # is checked before the binary test. UTF-32 first: its little-endian
         # mark begins with the UTF-16 one.
@@ -244,6 +247,9 @@ class _Inventory:
             return
         else:
             text = raw.decode("utf-8-sig", errors="replace")
+        if not sized and len(raw) > self.max_bytes:
+            self.skip(rel, "too-large")
+            return
         surface = surface_of(rel)
         self.files[rel] = surface
         for f in scan_text(text):
@@ -413,8 +419,8 @@ def _read_blobs(repo: str, oids: list[str]) -> dict:
 
 def _blob_sizes(repo: str, oids: list[str]) -> dict:
     """The size git reports for each file content, without reading it. Used
-    only to leave a file over the size limit unread; what IS read is checked
-    by its hash. One that is not in the object store is absent from the answer."""
+    only to split the reading into batches: no file is left out because of
+    it. One that is not in the object store is absent from the answer."""
     lines = _git(repo, "cat-file", "--batch-check", stdin=("\n".join(oids) + "\n").encode()).split(b"\n")
     if len(lines) != len(oids) + 1 or lines[-1] != b"":
         raise GitError("cat-file")
@@ -440,8 +446,8 @@ def _resolve_commit(repo: str, name: str) -> str:
     if name.startswith("-") or ":" in name:
         raise GitError("rev-parse")
     first = _git(repo, "rev-parse", "--verify", "--quiet", name).decode().strip()
-    if not _OBJECT_ID.fullmatch(first):
-        raise GitError("rev-parse")
+    if not _OBJECT_ID.fullmatch(first) or (_OBJECT_ID.fullmatch(name) and first != name):
+        raise GitError("rev-parse")               # a full id stands for itself or for nothing
     sha = _git(repo, "rev-parse", "--verify", "--quiet", first + "^{commit}").decode().strip()
     if not _OBJECT_ID.fullmatch(sha):
         raise GitError("rev-parse")
@@ -490,8 +496,15 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
 
     The commit, every directory of it and every file that is read are raw git
     objects, each checked against the id that names it (see _read_objects).
-    So the only things taken from git on trust are which commit a name stands
-    for, and how large a file is before it is read.
+    A file is left out of the search only on something that was checked: its
+    name or its kind, from a checked directory (a lockfile, a file under a
+    skipped directory, a link, a submodule), or its own checked content (a
+    binary, a file longer than the size limit). So an exit of 0 says that
+    every path of the commit was either searched or left out for such a
+    reason. The one thing taken from git on trust is which commit a name
+    stands for; a full id stands for itself.
+
+    Every file not left out by name is read whole, whatever its size.
 
     A FILE whose content is not in this object store is listed as unreadable.
     A DIRECTORY of the commit that is not here (a partial clone made without
@@ -527,16 +540,11 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
                 else:
                     candidates.append((rel, entry))
         level = below
+    # The sizes git reports decide only how the reading is split into batches.
+    # No file is left out on the strength of one: every candidate is read,
+    # checked against its id, and only then held to the size limit.
     sizes = _blob_sizes(repo, sorted({oid for _, oid in candidates})) if candidates else {}
-    wanted = []
-    for rel, oid in candidates:
-        # A file whose content is not in this object store has no size. It is
-        # asked for anyway, and comes back as unreadable.
-        reason = inv.skip_reason(rel, sizes.get(oid))
-        if reason:
-            inv.skip(rel, reason)
-        else:
-            wanted.append((rel, sizes.get(oid, 0), oid))
+    wanted = [(rel, sizes.get(oid, 0), oid) for rel, oid in candidates]
     start = 0
     while start < len(wanted):
         end, total = start, 0
@@ -547,7 +555,7 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
         contents = _read_blobs(repo, sorted({oid for _, _, oid in batch}))
         for rel, _, oid in batch:
             if oid in contents:
-                inv.add(rel, contents[oid])
+                inv.add(rel, contents[oid], sized=False)
             else:
                 inv.skip(rel, "unreadable")        # not in this object store, e.g. a partial clone
     return dict(inv.result(), commit=sha)

@@ -67,9 +67,10 @@ Exit 3 means the inventory has a hole: no file was scanned, or a file the
 scanner set out to read, or a directory, could not be read. With `--commit`
 that is usually a file whose content is not in this repository, as in a
 partial clone; the scanner does not fetch it, which needs git 2.45 or newer.
-A file the rules skip by name or size (a lockfile, a file over the size
-limit) is not read at all, so it makes no hole. The inventory is still
-written, and `files_skipped` says what was missed.
+A file left out for a reason that was checked makes no hole: a lockfile, a
+file under a skipped directory, a link or a submodule, by its name or kind; a
+binary or a file over the size limit, by its own content. The inventory is
+still written, and `files_skipped` says what was missed.
 
 Exit 2 means there is no inventory: bad arguments, a commit git does not
 know, a name with a `:` in it (`HEAD:dir` is a directory of a commit, `:file`
@@ -105,9 +106,12 @@ read, so the inventory is of that commit and of nothing else:
 - the commit, each directory of it and each file that is read are raw git
   objects, and each is checked against the id that names it, which is the
   hash of its content. An answer from git that is cut short, or is not the
-  object asked for, is an error and not an inventory. What is taken from git
-  on trust is which commit a name stands for, and how large a file is before
-  it is read;
+  object asked for, is an error and not an inventory. A file is left out
+  of the search only on something that was checked this way: its name or
+  kind, or its own content. So exit 0 says every path of the commit was
+  searched or was left out for a reason the inventory gives. What is taken
+  from git on trust is which commit a name stands for, and a full commit id
+  stands only for itself;
 - a symbolic link and a submodule are entries of the tree: they are listed
   and not followed. Inventory a submodule in its own repository.
 
@@ -374,10 +378,12 @@ Stop and ask before any of these. Prepare the change; do not make it.
 - A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
   link, a submodule, a file under a skipped directory. The inventory counts
   them by reason (`files_skipped`) and lists every path of the commit with
-  what became of it (`files`). Read those before trusting an empty result. A
-  file over the size limit is not read, so the tool cannot tell whether it is
-  text. When a directory is scanned in place of a commit, a skipped directory
-  counts once and the files under it are not listed, and a nested git
+  what became of it (`files`). Read those before trusting an empty result.
+  With `--commit` a file over the size limit is read and checked like any
+  other, and then not searched; raise `--max-bytes` to search it. When a
+  directory is scanned in place of a commit, a file over the limit is not
+  opened, so the tool cannot tell whether it is text; a skipped directory
+  counts once and the files under it are not listed; and a nested git
   repository, a pipe and a device are skipped too.
 - Text in an encoding it does not recognise. UTF-8, and UTF-16 or UTF-32 with
   a byte-order mark, are read. Anything else with a NUL byte in its first
