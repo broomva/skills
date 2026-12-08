@@ -42,15 +42,19 @@ says "done":
 
 ## The script
 
-One script, plain Python 3 with no dependencies.
+One script, plain Python 3 with no dependencies. It is in this skill's folder,
+not in the project being migrated: in the commands below, `<skill>` stands for
+the folder this file is in.
 
 | Command | What it reports | Exit codes |
 |---|---|---|
-| `scripts/crypto_inventory.py scan <root>` | Every place a tree names an algorithm, curve, protocol version or typed private key, as JSON | 0 scanned · 3 scanned no file |
+| `scripts/crypto_inventory.py scan <root>` | Every place a tree names an algorithm, curve, protocol version or typed private key, as JSON | 0 complete · 3 incomplete |
 | `scripts/crypto_inventory.py rules` | The rule table: each rule's family, category and status | 0 |
 
-Exit 2 means bad arguments or a failure of the tool itself. It is never an
-answer: treat it as "not run".
+Exit 3 means the inventory has a hole: no file was scanned, or a file or a
+directory could not be read. The inventory is still written, and
+`files_skipped` says what was missed. Exit 2 means bad arguments or a failure
+of the tool itself. It is never an answer: treat it as "not run".
 
 Every finding has a `status`, and it describes the name, not the line.
 `quantum-vulnerable`, `legacy-protocol` and `pre-pq-protocol` (TLS 1.2) are
@@ -61,9 +65,9 @@ tell them apart.
 
 The scanner reads the directory it is given as it is on disk: uncommitted
 edits, untracked files and ignored files included. To inventory a commit, scan
-a fresh checkout of it: `git worktree add --detach /tmp/base <commit>`. In a
-working tree, `git status --short --ignored` lists what else a scan would
-read. Write the inventory outside the tree, or the next scan reads it.
+a fresh checkout of it, as the commands below do. In a working tree,
+`git status --short --ignored` lists what else a scan would read. Write the
+inventory outside the tree, or the next scan reads it.
 
 ## The flow
 
@@ -81,7 +85,8 @@ read. Write the inventory outside the tree, or the next scan reads it.
 ### 2. Inventory
 
 ```bash
-python3 scripts/crypto_inventory.py scan . --out /tmp/before.json     # in a fresh checkout of the base commit
+git worktree add --detach /tmp/base <base commit>       # a directory that does not exist yet
+python3 <skill>/scripts/crypto_inventory.py scan /tmp/base --out /tmp/before.json
 ```
 
 Read the summary line it prints, including what it skipped. Then open the findings and **read the code at each one**. A finding
@@ -91,8 +96,10 @@ protects, how long that must stay secret or trusted, and who owns the key or
 the peer on the other side.
 
 Test fixtures produce noise. Exclude them deliberately with `--exclude`, which
-takes a file, a directory (`--exclude tests/fixtures`) or a glob. The patterns
-are stored in the inventory, and a pattern that matched nothing is reported.
+takes a file, a directory (`--exclude tests/fixtures`) or a glob, relative to
+the scanned directory. A glob that matches a directory covers everything
+under it. An absolute path, or one with `..`, is refused. The patterns are
+stored in the inventory, and a pattern that matched nothing is reported.
 Use the same patterns for the inventory at step 5.
 
 The rule table is a finite list; `crypto_inventory.py rules` prints it. A
@@ -150,7 +157,8 @@ which commit the run was on.
 **b. The inventory, before and after, read against the change.**
 
 ```bash
-python3 scripts/crypto_inventory.py scan . --out /tmp/after.json     # in a fresh checkout of the migrated commit
+git worktree add --detach /tmp/migrated <migrated commit>
+python3 <skill>/scripts/crypto_inventory.py scan /tmp/migrated --out /tmp/after.json
 git diff <base commit> <migrated commit>
 ```
 
@@ -202,18 +210,26 @@ What this check leaves open:
 - The lines were observed with OpenSSL 3.6 and 4.1. Another version may
   word them differently.
 
-For SSH, check the negotiated key exchange, and check that the connection went
-through. The line naming the algorithm is printed before the key exchange
-finishes, so on its own it proves nothing:
+For SSH, offer the one key exchange the plan chose and check that the session
+ran. This needs an OpenSSH client that has the algorithm:
 
 ```bash
-ssh -v <host> exit 2> ssh.log; echo "ssh exit status: $?"
+ssh -Q kex                      # must name the algorithm, here mlkem768x25519-sha256
+ssh -o KexAlgorithms=mlkem768x25519-sha256 -v <host> exit 2> ssh.log; echo "ssh exit status: $?"
 grep 'kex: algorithm' ssh.log
 ```
 
-Record both: the exit status, which must be 0, and the line. If the change has
-no endpoint (a library, a signing step), say so, and say what shows instead
-that the new algorithm is used: a test that exercises it.
+Record all of it. Two things together say the host negotiated the algorithm:
+the exit status is 0, and the line reads
+`kex: algorithm: mlkem768x25519-sha256`. A host that does not accept it ends
+the connection: the exit status is 255 and `ssh.log` reads
+`no matching key exchange method found`. The exit status is also 255 when the
+login fails for any other reason, so read the log. Without the `-o` option the
+same command shows what this client's defaults negotiate. The lines were
+observed with OpenSSH 10.2.
+
+If the change has no endpoint (a library, a signing step), say so, and say
+what shows instead that the new algorithm is used: a test that exercises it.
 
 **d. The dogfood controls.** Step 6.
 
@@ -223,16 +239,17 @@ Green checks say the checks ran. Dogfooding is using the changed path the way
 a real peer will. Do each of these that applies and record what happened:
 
 - **Positive control.** The handshake check against the deployed migrated
-  commit: exit status 0 and the group line.
+  commit: exit status 0 and the line that names the group or algorithm.
 - **Negative control.** The same command against a deployment of the base
-  commit: exit status 1. A check that has never been seen to fail has not been
-  shown to work, and one that fails against both shows only that the client
-  cannot offer the group.
+  commit, which must refuse it: exit status 1 from `openssl`, 255 from `ssh`,
+  with the lines step 5c gives for a refusal. A check that has never been seen
+  to fail has not been shown to work, and one that fails against both shows
+  only that the client cannot offer the algorithm.
 - **Interoperability.** Connect with a real client the project's users run, and
   with one that lacks post-quantum support. Whether the second connects or is
   refused must match the fallback decision the owner made.
 - **Rollback.** Revert the change, deploy it, and confirm the service still
-  works and the handshake check fails again. An inventory of the revert should
+  works and the handshake check is refused again. An inventory of the revert should
   read like the one from step 2.
 
 ### 7. Deliver
@@ -258,12 +275,17 @@ Stop and ask before any of these. Prepare the change; do not make it.
   read the same to it.
 - What a name does at run time. A setting loaded through an `include`, an
   algorithm chosen from a variable, an environment value or a negotiation.
-- What a dependency does internally. It never reads lockfiles or directories
-  named `vendor`, `node_modules`, `build`, `dist`, `target`, or the other
-  dependency, build-output and cache directories in `SKIP_DIRS` at the top of
-  `scripts/crypto_inventory.py`.
+- A spelling the rule table lacks. `rules` prints the table. Among the
+  spellings it does not match: `getRsa()`, `RSAwithSHA256`, a lower-case
+  `rs256`, and a hybrid named the other way round (`MLKEM768X25519`).
+- What a dependency does internally. It never reads the lockfiles named in
+  `SKIP_FILES` or directories named `vendor`, `node_modules`, `build`, `dist`,
+  `target`, or the other dependency, build-output and cache directories in
+  `SKIP_DIRS`; both lists are at the top of `scripts/crypto_inventory.py`. A
+  lockfile with another name is read as source.
 - A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
-  link, a submodule or other nested repository, a pipe or device. The
+  link inside the tree (the directory you name may itself be one), a
+  submodule or other nested repository, a pipe or device. The
   inventory counts the skipped ones by reason (`files_skipped`) and lists
   each file it looked at with what became of it (`files`). Read those before
   trusting an empty result. A skipped directory counts once and the files

@@ -29,9 +29,10 @@ esac
 trap 'rm -rf "${TMP:?}"' EXIT
 fail=0
 
-stage() {
-  rm -rf "${TMP:?}/s"; cp -R "$SKILL" "${TMP:?}/s"
-  rm -rf "${TMP:?}/s/tests/__pycache__" "${TMP:?}/s/scripts/__pycache__"
+stage() { # a fresh copy of the skill. If any step fails, what follows would not be about the skill.
+  rm -rf "${TMP:?}/s" && cp -R "$SKILL" "${TMP:?}/s" \
+    && rm -rf "${TMP:?}/s/tests/__pycache__" "${TMP:?}/s/scripts/__pycache__" \
+    || { echo "FAIL  could not stage a copy of the skill"; exit 2; }
 }
 
 sane() {
@@ -157,7 +158,7 @@ arm "a .txt file is source" crypto_inventory.py \
 
 arm "an exclude without a glob covers a directory" crypto_inventory.py \
   "$T::test_an_exclude_names_a_file_a_directory_or_a_glob" \
-  'if rel == prefix or rel.startswith(prefix + "/"):' 'if rel == prefix:'
+  'if prefix in paths:' 'if prefix == rel:'
 
 arm "an unreadable directory is counted" crypto_inventory.py \
   "$T::test_scan_counts_a_directory_it_could_not_open" \
@@ -187,6 +188,18 @@ arm "a scanner whose reader went away is exit 2" crypto_inventory.py \
 arm "an exclude comes before every other reason in a tree" crypto_inventory.py \
   "$T::test_an_exclude_comes_before_every_other_reason_a_path_is_skipped" \
   'elif inv.excluded(os.path.relpath(full, root).replace(os.sep, "/")):' 'elif False:'
+
+arm "a file that could not be read makes the scan incomplete" crypto_inventory.py \
+  "$T::test_cli_scan_exits_3_and_still_writes_when_something_could_not_be_read" \
+  'for reason in ("unreadable", "unreadable-directory"))' 'for reason in ())'
+
+arm "an exclude that points outside the tree is refused" crypto_inventory.py \
+  "$T::test_an_exclude_that_points_outside_the_tree_is_refused_and_not_repeated" \
+  'if any(_outside_the_tree(pattern) for pattern in args.exclude):' 'if False:'
+
+arm "a glob that matches a directory covers what is under it" crypto_inventory.py \
+  "$T::test_an_exclude_names_a_file_a_directory_or_a_glob" \
+  'any(fnmatch.fnmatch(path, prefix) for path in paths)' 'fnmatch.fnmatch(rel, pattern)'
 
 echo
 if [ "$fail" -eq 0 ]; then echo "ALL ARMS PASS: each named behaviour has a test that fails without it"

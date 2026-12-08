@@ -25,6 +25,16 @@ def test_a_scratch_directory_that_could_not_be_made_stops_the_run_before_anythin
     assert not log.exists()
 
 
+def test_a_copy_of_the_skill_that_could_not_be_made_stops_the_run(tmp_path):
+    # Every arm runs against a copy. If the copy failed, a red test says nothing about the skill.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    shim(bin_dir, "cp", "exit 1\n")
+    r = subprocess.run(["bash", os.path.join(HERE, "mutation_proof.sh")], capture_output=True, text=True,
+                       env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}, timeout=60)
+    assert r.returncode == 2 and "could not stage a copy" in r.stdout and "PASS" not in r.stdout
+
+
 def test_a_scratch_directory_that_is_not_an_absolute_path_stops_the_run(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

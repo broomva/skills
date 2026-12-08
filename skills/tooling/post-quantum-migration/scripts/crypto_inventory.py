@@ -19,9 +19,10 @@ is listed like any other. This script reports what one tree names; it does
 not compare two trees and it does not judge a change.
 
 Exit codes
-    scan   0 scanned at least one file
-           3 scanned no file (nothing was checked, which is not "nothing found")
-    any    2 bad usage, unreadable input, or any failure of the tool itself
+    scan   0 every file in scope was read, or skipped for a reason the inventory names
+           3 incomplete: no file was scanned, or a file or a directory could not
+             be read. The inventory is still written.
+    any    2 bad usage, a root that cannot be read, or any failure of the tool itself
 """
 from __future__ import annotations
 
@@ -105,7 +106,7 @@ RULES = [
      + _BL + r"(?i:sec[pt]\d{3}[rk][12]|prime256v1|nistp(?:224|256|384|521)|"
      r"brainpoolp(?:256|384|512)[rt]1))" + _X),
     # "EC" and "DH" alone are too short to match anywhere, so they are read
-    # only in the three places that name a key family with them.
+    # only in the four places that name a key family with them.
     ("key-family-name", "EC or DH key family", "public-key", "quantum-vulnerable",
      r"""(?:getInstance\(\s*["'](?i:EC|DH|XDH|XEC)["']|-algorithm\s+(?i:EC|DH)(?![A-Za-z0-9])|"""
      r"""KEYTYPE_(?:EC|DH)(?![A-Za-z0-9])|["']?kty["']?\s*[:=]\s*["']?(?:EC|OKP)(?![A-Za-z0-9]))"""),
@@ -183,14 +184,24 @@ def scan_text(text: str) -> list[dict]:
 def _matching_exclude(rel: str, excludes: tuple[str, ...]) -> str | None:
     """The first pattern that covers this path. A pattern names a file, or a
     directory and everything under it; one with a glob character is also
-    tried as a glob, so a literal "app/[id]" still works."""
+    tried as a glob, so a literal "app/[id]" still works. A glob covers a
+    path when it matches the path or any directory above it."""
+    parts = rel.split("/")
+    paths = ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
     for pattern in excludes:
         prefix = pattern.rstrip("/")
-        if rel == prefix or rel.startswith(prefix + "/"):
+        if prefix in paths:
             return pattern
-        if any(ch in pattern for ch in "*?[") and fnmatch.fnmatch(rel, pattern):
+        if any(ch in pattern for ch in "*?[") and any(fnmatch.fnmatch(path, prefix) for path in paths):
             return pattern
     return None
+
+
+def _outside_the_tree(pattern: str) -> bool:
+    """An exclude is relative to the scanned directory. An absolute path or one
+    with ".." names something else, and would put a local path in the inventory."""
+    return (pattern.startswith(("/", "\\", "~")) or re.match(r"[A-Za-z]:[\\/]", pattern) is not None
+            or ".." in pattern.replace("\\", "/").split("/"))
 
 
 def surface_of(rel: str) -> str:
@@ -275,7 +286,8 @@ class _Inventory:
 
 
 def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str, ...] = ()) -> dict:
-    """Inventory of every readable text file under a directory.
+    """Inventory of every readable text file under a directory. The directory
+    itself may be a symbolic link; a link inside it is not followed.
 
     `excludes` are recorded in the inventory. `files_skipped` counts what was not
     read, by reason. A skipped DIRECTORY (one in SKIP_DIRS, a symlink, a
@@ -364,6 +376,11 @@ def _main(argv: list[str] | None = None) -> int:
         if not os.access(args.root, os.R_OK | os.X_OK):
             print(f"error: cannot read the directory: {args.root}", file=sys.stderr)
             return 2
+        if any(_outside_the_tree(pattern) for pattern in args.exclude):
+            # The pattern is not echoed: it may be a path on this machine.
+            print("error: --exclude takes a path or a glob relative to the scanned directory, without '..'",
+                  file=sys.stderr)
+            return 2
         inv = scan_tree(args.root, args.max_bytes, tuple(args.exclude))
         text = json.dumps(inv, indent=2) + "\n"
         if args.out:
@@ -382,6 +399,11 @@ def _main(argv: list[str] | None = None) -> int:
             print(f"warning: --exclude {pattern!r} matched no file", file=sys.stderr)
         if inv["files_scanned"] == 0:
             print("error: no file was scanned, so this inventory says nothing", file=sys.stderr)
+            return 3
+        unread = sum(inv["files_skipped"].get(reason, 0) for reason in ("unreadable", "unreadable-directory"))
+        if unread:
+            print(f"error: {unread} file(s) or directories could not be read, so this inventory is incomplete",
+                  file=sys.stderr)
             return 3
         return 0
 

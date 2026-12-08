@@ -169,6 +169,13 @@ def test_a_line_that_refuses_a_name_is_listed_like_any_other(text, rule, match, 
     assert [(f["rule"], f["match"], f["status"]) for f in ci.scan_text(text)] == [(rule, match, status)]
 
 
+@pytest.mark.parametrize("text", ["x := getRsa()", 'sig = "RSAwithSHA256"', "alg: rs256", "g = MLKEM768X25519"])
+def test_spellings_the_table_is_known_to_miss(text):
+    # SKILL.md lists these under "What the scanner cannot see". If a rule starts
+    # to match one, this fails: take it off that list.
+    assert rules(text) == []
+
+
 # --- longer names win over the names they contain -------------------------
 
 def test_hybrid_group_is_not_also_a_curve_or_x25519():
@@ -403,6 +410,22 @@ def test_scan_counts_a_directory_it_could_not_open(tmp_path):
     assert inv["files_skipped"] == {"unreadable-directory": 1} and inv["files_scanned"] == 1
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a file with no permissions")
+@pytest.mark.parametrize("locked", ["locked", "locked/b.py"])
+def test_cli_scan_exits_3_and_still_writes_when_something_could_not_be_read(tmp_path, capsys, locked):
+    # An inventory with a hole in it is not a complete answer, so it is not exit 0.
+    make_tree(tmp_path / "proj", {"src/a.py": "RS256\n", "locked/b.py": "RS256\n"})
+    out = tmp_path / "inv.json"
+    os.chmod(tmp_path / "proj" / locked, 0)
+    try:
+        code = ci.main(["scan", str(tmp_path / "proj"), "--out", str(out)])
+    finally:
+        os.chmod(tmp_path / "proj" / locked, 0o755)
+    assert code == 3 and "could not be read" in capsys.readouterr().err
+    inv = json.loads(out.read_text())
+    assert inv["files_scanned"] == 1 and sum(inv["files_skipped"].values()) == 1
+
+
 def test_scan_excludes_by_pattern_and_records_the_patterns(tmp_path):
     make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/fixtures/keys.py": "RS256\n"})
     inv = ci.scan_tree(str(tmp_path), excludes=("tests/*",))
@@ -412,7 +435,7 @@ def test_scan_excludes_by_pattern_and_records_the_patterns(tmp_path):
 
 
 @pytest.mark.parametrize("pattern", ["tests", "tests/", "tests/fixtures", "tests/fixtures/keys.py",
-                                     "tests/*", "*/keys.py"])
+                                     "tests/*", "*/keys.py", "*/fixtures", "*/fixtures/", "t*s"])
 def test_an_exclude_names_a_file_a_directory_or_a_glob(tmp_path, pattern):
     make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/fixtures/keys.py": "RS256\n",
                          "tests_extra.py": "RS256\n"})
@@ -420,6 +443,18 @@ def test_an_exclude_names_a_file_a_directory_or_a_glob(tmp_path, pattern):
     assert inv["files"]["tests/fixtures/keys.py"] == "excluded-by-pattern"
     assert inv["files"]["tests_extra.py"] == "source"       # a directory name is not a prefix match
     assert inv["excludes_unmatched"] == []
+
+
+@pytest.mark.parametrize("pattern", ["/home/demo/checkout/src/fixtures", "~/checkout/fixtures", "../other",
+                                     "src/../../other", "C:\\Users\\demo\\fixtures", "\\\\host\\share"])
+def test_an_exclude_that_points_outside_the_tree_is_refused_and_not_repeated(tmp_path, capsys, pattern):
+    # The excludes are stored in the inventory, and the inventory goes into a
+    # pull request. A path on this machine must not get that far.
+    make_tree(tmp_path / "proj", {"main.py": "RS256\n"})
+    out = tmp_path / "inv.json"
+    assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(out), "--exclude", pattern]) == 2
+    printed = capsys.readouterr()
+    assert not out.exists() and "demo" not in printed.err + printed.out and "other" not in printed.err + printed.out
 
 
 def test_an_exclude_comes_before_every_other_reason_a_path_is_skipped(tmp_path):
