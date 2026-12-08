@@ -122,6 +122,11 @@ def statuses(text):
     ("KexAlgorithms mlkem768nistp256-sha256", "hybrid-ssh-kex", "mlkem768nistp256-sha256"),
     ("groups x25519_mlkem768", "hybrid-tls-group", "x25519_mlkem768"),
     ("groups p256_mlkem768", "hybrid-tls-group", "p256_mlkem768"),
+    # a name after a hyphen, and a version after a space and a quote
+    ("ssl_ciphers ALL:-DSA", "dsa", "DSA"),
+    ("openssl dgst -dsa", "dsa", "dsa"),
+    ('TLS_VERSION = "1.2"', "tls-1.2", 'TLS_VERSION = "1.2'),
+    ('{"tls_version": "1.0"}', "legacy-tls", 'tls_version": "1.0'),
     # a protocol version given as an option
     ("openssl s_client -tls1_2 -connect h:443", "tls-1.2", "tls1_2"),
     ("curl --tlsv1.2 https://example.test", "tls-1.2", "tlsv1.2"),
@@ -181,6 +186,13 @@ def test_spellings_the_table_is_known_to_miss(text):
 def test_hybrid_group_is_not_also_a_curve_or_x25519():
     assert rules("SecP256r1MLKEM768") == [("hybrid-tls-group", "SecP256r1MLKEM768")]
     assert rules("X25519MLKEM768") == [("hybrid-tls-group", "X25519MLKEM768")]
+
+
+@pytest.mark.parametrize("name", ["X25519MLKEM768", "MLKEM768", "MLDSA65", "SLHDSA", "Kyber768"])
+def test_a_post_quantum_name_inside_a_camel_case_word_is_read(name):
+    # "CurveX25519MLKEM768" is the hybrid group, and not a use of X25519.
+    for word in ("Curve" + name, "prefer" + name):
+        assert [f["match"] for f in ci.scan_text(word)] == [name] and statuses(word)[name] in ci.POST_QUANTUM
 
 
 @pytest.mark.parametrize("name", ["x25519_mlkem768", "X25519-MLKEM768", "x25519_kyber768",
@@ -350,11 +362,13 @@ def test_utf16_text_with_a_byte_order_mark_is_read(tmp_path):
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory with no permissions")
-def test_an_unreadable_directory_under_an_exclude_is_excluded_not_a_read_failure(tmp_path):
+@pytest.mark.parametrize("excludes", [("ignored",), ("ignored", "ignored/locked")])
+def test_an_unreadable_directory_under_an_exclude_is_excluded_not_a_read_failure(tmp_path, excludes):
+    # Every pattern that covers the directory counts as matched, not only the first.
     make_tree(tmp_path, {"src/a.py": "RS256\n", "ignored/locked/b.py": "RS256\n"})
     os.chmod(tmp_path / "ignored" / "locked", 0)
     try:
-        inv = ci.scan_tree(str(tmp_path), excludes=("ignored",))
+        inv = ci.scan_tree(str(tmp_path), excludes=excludes)
     finally:
         os.chmod(tmp_path / "ignored" / "locked", 0o755)
     assert inv["files_skipped"] == {"excluded-by-pattern": 1} and inv["excludes_unmatched"] == []

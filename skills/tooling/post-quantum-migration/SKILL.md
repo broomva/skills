@@ -180,6 +180,9 @@ The most common first step keeps the classical group as a fallback on the line
 that gains the hybrid one. Say in the pull request that the fallback is the
 owner's decision.
 
+When both inventories are in the pull request, remove the two checkouts:
+`git worktree remove /tmp/base` and `git worktree remove /tmp/migrated`.
+
 **c. The handshake.** For anything that listens on TLS, deploy the commit
 first, then ask the endpoint for the hybrid group the plan chose. This needs
 OpenSSL 3.5 or newer:

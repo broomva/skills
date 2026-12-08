@@ -26,11 +26,14 @@ case "$TMP" in
   /?*) [ -d "$TMP" ] || { echo "FAIL  the scratch directory does not exist: $TMP"; exit 2; } ;;
   *) echo "FAIL  not an absolute scratch directory: '$TMP'"; exit 2 ;;
 esac
-trap 'rm -rf "${TMP:?}"' EXIT
+# The copy keeps the skill's permissions, and a read-only checkout must not
+# stop the arms from editing it or the scratch directory from being removed.
+trap 'chmod -R u+w "${TMP:?}" 2>/dev/null; rm -rf "${TMP:?}"' EXIT
 fail=0
 
 stage() { # a fresh copy of the skill. If any step fails, what follows would not be about the skill.
-  rm -rf "${TMP:?}/s" && cp -R "$SKILL" "${TMP:?}/s" \
+  { [ ! -e "${TMP:?}/s" ] || chmod -R u+w "${TMP:?}/s"; } && rm -rf "${TMP:?}/s" \
+    && cp -R "$SKILL" "${TMP:?}/s" && chmod -R u+w "${TMP:?}/s" \
     && rm -rf "${TMP:?}/s/tests/__pycache__" "${TMP:?}/s/scripts/__pycache__" \
     || { echo "FAIL  could not stage a copy of the skill"; exit 2; }
 }
@@ -134,7 +137,7 @@ arm "a nested repository is not read" crypto_inventory.py \
 
 arm "an unreadable directory under an exclude is excluded" crypto_inventory.py \
   "$T::test_an_unreadable_directory_under_an_exclude_is_excluded_not_a_read_failure" \
-  'if pattern is None:' 'if True:'
+  'inv.skip(None, "excluded-by-pattern" if rel and inv.excluded(rel) else "unreadable-directory")' 'inv.skip(None, "unreadable-directory")'
 
 arm "the name of a Node group setting is not a use" crypto_inventory.py \
   "$T::test_rule_stays_silent" \
@@ -200,6 +203,22 @@ arm "an exclude that points outside the tree is refused" crypto_inventory.py \
 arm "a glob that matches a directory covers what is under it" crypto_inventory.py \
   "$T::test_an_exclude_names_a_file_a_directory_or_a_glob" \
   'any(fnmatch.fnmatch(path, prefix) for path in paths)' 'fnmatch.fnmatch(rel, pattern)'
+
+arm "a post-quantum name inside a camelCase word is read" crypto_inventory.py \
+  "$T::test_a_post_quantum_name_inside_a_camel_case_word_is_read" \
+  '_BC = r"(?:(?-i:(?<![A-Z0-9])(?=[A-Z]))|(?<![A-Za-z0-9]))"' '_BC = _BL'
+
+arm "DSA after a hyphen is read" crypto_inventory.py \
+  "$T::test_rule_finds" \
+  'r"(?:" + _BU + r"DSA|" + _BL + r"(?:dsa|gendsa|ssh-dss))"' 'r"(?:(?<![A-Z0-9-])DSA|(?<![A-Za-z0-9-])(?:dsa|gendsa)|" + _BL + r"ssh-dss)"'
+
+arm "a TLS version after a space and a quote is read" crypto_inventory.py \
+  "$T::test_rule_finds" \
+  '{1,5}1[._]2)' '{1,3}1[._]2)'
+
+arm "every exclude that covers an unreadable directory counts as matched" crypto_inventory.py \
+  "$T::test_an_unreadable_directory_under_an_exclude_is_excluded_not_a_read_failure" \
+  'if rel and inv.excluded(rel) else' 'if rel and _matching_exclude(rel, inv.excludes[:1]) and not inv.used_excludes.update(inv.excludes[:1]) else'
 
 echo
 if [ "$fail" -eq 0 ]; then echo "ALL ARMS PASS: each named behaviour has a test that fails without it"

@@ -54,11 +54,15 @@ POST_QUANTUM = ("hybrid", "post-quantum")
 #   (rule id, family, category, status, pattern)
 _BU = r"(?<![A-Z0-9])"      # before a token that starts in upper case
 _BL = r"(?<![A-Za-z0-9])"   # before a token that starts in lower case, or in either case
+# The same camelCase break for a rule that ignores case ("useMLKEM768",
+# "CurveX25519MLKEM768"): the token starts in upper case and does not follow
+# an upper-case letter or a digit, or it follows no letter or digit at all.
+_BC = r"(?:(?-i:(?<![A-Z0-9])(?=[A-Z]))|(?<![A-Za-z0-9]))"
 _L = r"(?![a-z])"           # not followed by a lower-case letter
 _X = r"(?![A-Za-z0-9])"     # not followed by a letter or digit
 RULES = [
     ("hybrid-tls-group", "ML-KEM hybrid", "key-exchange", "hybrid",
-     r"(?i)" + _BL + r"(?:X25519[_-]?MLKEM768|SecP256r1[_-]?MLKEM768|SecP384r1[_-]?MLKEM1024|"
+     r"(?i)" + _BC + r"(?:X25519[_-]?MLKEM768|SecP256r1[_-]?MLKEM768|SecP384r1[_-]?MLKEM1024|"
      r"P256[_-]?MLKEM768|P384[_-]?MLKEM1024|X448[_-]?MLKEM1024|"
      r"X25519[_-]?Kyber768(?:Draft00)?)" + _X),
     ("hybrid-ssh-kex", "ML-KEM or NTRU Prime hybrid", "key-exchange", "hybrid",
@@ -67,13 +71,13 @@ RULES = [
     ("hybrid-ssh-signature", "ML-DSA hybrid", "signature", "hybrid",
      r"(?i)" + _BL + r"(?:ssh-)?mldsa44-ed25519" + _X),
     ("ml-kem", "ML-KEM", "key-exchange", "post-quantum",
-     r"(?i)" + _BL + r"(?:ML[-_]?KEM(?:[-_]?(?:512|768|1024))?|Kyber(?:512|768|1024)?)" + _X),
+     r"(?i)" + _BC + r"(?:ML[-_]?KEM(?:[-_]?(?:512|768|1024))?|Kyber(?:512|768|1024)?)" + _X),
     ("ml-dsa", "ML-DSA", "signature", "post-quantum",
-     r"(?i)" + _BL + r"(?:ML[-_]?DSA(?:[-_]?(?:44|65|87))?|Dilithium[235]?)" + _X),
+     r"(?i)" + _BC + r"(?:ML[-_]?DSA(?:[-_]?(?:44|65|87))?|Dilithium[235]?)" + _X),
     ("slh-dsa", "SLH-DSA", "signature", "post-quantum",
-     r"(?i)" + _BL + r"(?:SLH[-_]?DSA|SPHINCS\+?)" + _X),
+     r"(?i)" + _BC + r"(?:SLH[-_]?DSA|SPHINCS\+?)" + _X),
     ("fn-dsa", "FN-DSA", "signature", "post-quantum",
-     r"(?i)" + _BL + r"FN[-_]?DSA" + _X),
+     r"(?i)" + _BC + r"FN[-_]?DSA" + _X),
     # Three-letter names get a strict break on both sides: in a base64 blob
     # "HQC" turns up by chance, and it must not count as a protection.
     ("xmss", "XMSS", "signature", "post-quantum",
@@ -82,9 +86,9 @@ RULES = [
      r"(?i)" + _BL + r"HQC(?:[-_]?(?:128|192|256))?" + _X),
     ("legacy-tls", "TLS 1.1 or older, or SSL", "protocol", "legacy-protocol",
      r"(?i)" + _BL + r"(?:TLS[ _-]?v?1(?:[._-][01](?!\d)|(?![._-]?\d))|TLSv?1[01](?!\d)|Version(?:TLS1[01]|SSL30)|"
-     r"TLS[ _-]?VERSION[ _=:\"']{1,3}1(?:[._][01](?!\d)|(?![._]?\d))|SSL[ _-]?v?[23](?:[._]?0)?)" + _X),
+     r"TLS[ _-]?VERSION[ _=:\"']{1,5}1(?:[._][01](?!\d)|(?![._]?\d))|SSL[ _-]?v?[23](?:[._]?0)?)" + _X),
     ("tls-1.2", "TLS 1.2", "protocol", "pre-pq-protocol",
-     r"(?i)" + _BL + r"(?:TLS[ _-]?v?1[._-]2|TLSv?12|VersionTLS12|TLS[ _-]?VERSION[ _=:\"']{1,3}1[._]2)" + _X),
+     r"(?i)" + _BL + r"(?:TLS[ _-]?v?1[._-]2|TLSv?12|VersionTLS12|TLS[ _-]?VERSION[ _=:\"']{1,5}1[._]2)" + _X),
     ("private-key-block", "private key in the tree", "key-material", "quantum-vulnerable",
      r"-----BEGIN (?:RSA|EC|DSA) PRIVATE KEY-----"),
     ("jwt-alg", "RSA or ECDSA token signature", "token-alg", "quantum-vulnerable",
@@ -114,8 +118,10 @@ RULES = [
      r"(?:" + _BU + r"(?:Diffie[-_ ]?[Hh]ellman(?:-group\d+)?|DHE)|"
      + _BL + r"(?:diffie[-_ ]?[Hh]ellman(?:-group\d+)?|ffdhe\d{4}|dhparams?))" + _X),
     ("dsa", "DSA", "signature", "quantum-vulnerable",
-     r"(?:(?<![A-Z0-9-])(?:DSA|DSS)(?=[A-Z][a-z])|(?<=_)DSS(?=_)|"
-     r"(?:(?<![A-Z0-9-])DSA|(?<![A-Za-z0-9-])(?:dsa|gendsa)|" + _BL + r"ssh-dss)" + _X + r")"),
+     # ML-DSA, SLH-DSA, FN-DSA, ECDSA and EdDSA are matched and masked above,
+     # so a "DSA" that is left after a hyphen ("ALL:-DSA", "-dsa") is DSA.
+     r"(?:" + _BU + r"(?:DSA|DSS)(?=[A-Z][a-z])|(?<=_)DSS(?=_)|"
+     r"(?:" + _BU + r"DSA|" + _BL + r"(?:dsa|gendsa|ssh-dss))" + _X + r")"),
     ("rsa", "RSA", "public-key", "quantum-vulnerable",
      r"(?:" + _BU + r"(?:RSA|Rsa(?=[A-Z]))|" + _BL + r"(?:rsa|genrsa))" + _L),
 ]
@@ -300,12 +306,7 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str
     def unreadable_directory(err: OSError) -> None:
         # A directory the caller excluded is not a read failure, whatever is in it.
         rel = os.path.relpath(err.filename, root).replace(os.sep, "/") if err.filename else ""
-        pattern = _matching_exclude(rel, inv.excludes)
-        if pattern is None:
-            inv.skip(None, "unreadable-directory")
-        else:
-            inv.used_excludes.add(pattern)
-            inv.skip(None, "excluded-by-pattern")
+        inv.skip(None, "excluded-by-pattern" if rel and inv.excluded(rel) else "unreadable-directory")
 
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=unreadable_directory):
         kept = []
