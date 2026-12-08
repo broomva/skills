@@ -253,11 +253,12 @@ def test_git_mode_a_file_moved_where_the_scan_does_not_count_it_never_passes(rep
         assert f"moved, not removed: legacy.py -> {new_path} ({state})" in receipt["reasons"]
 
 
-@pytest.mark.parametrize("content,state", [
-    ("alg = 'RS256'\n" + "#" * 1_000_001, "too-large"),
-    (b"\x00alg = 'RS256'\n", "binary"),
-])
-def test_git_mode_a_file_the_scan_stopped_reading_never_passes(repo, capsys, content, state):
+@pytest.mark.parametrize("state", ["too-large", "binary"])
+def test_git_mode_a_file_the_scan_stopped_reading_never_passes(repo, capsys, state):
+    # The content is built here, not in the parameter list: pytest puts the
+    # parameters in an environment variable, and a megabyte does not fit.
+    content = {"too-large": "alg = 'RS256'\n" + "#" * (ci.DEFAULT_MAX_BYTES + 1),
+               "binary": b"\x00alg = 'RS256'\n"}[state]
     root, base = repo
     commit(root, {**HYBRID, "legacy.py": content}, "hidden")
     code, receipt = verify(base, capsys, "--allow-removal")
