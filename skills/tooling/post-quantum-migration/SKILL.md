@@ -49,7 +49,7 @@ the local one cannot. If the first `openssl` on the path is older, pass
 | Script | What it does | Exit codes |
 |---|---|---|
 | `scripts/crypto_inventory.py scan <root>` | Lists every place the tree names an algorithm, curve, protocol version or typed private key, as JSON | 0 scanned · 3 scanned no file |
-| `scripts/crypto_inventory.py diff <before> <after>` | Compares two inventories: introduced, resolved, protections added and removed | 0 nothing introduced · 1 introduced |
+| `scripts/crypto_inventory.py diff <before> <after>` | Compares two inventories: introduced, resolved, protections added and removed | 0 nothing got worse · 1 a finding introduced, or a protection or a switch-off removed |
 | `scripts/crypto_inventory.py rules` | Prints the rule table: each rule's family, category and status | 0 |
 | `scripts/tls_probe.py probe <target>` | Handshakes with a live endpoint and reports protocol, key-exchange group and certificate key types. The target is `HOST`, `HOST:PORT`, `[IPV6]:PORT` or an `https://` URL | 0 post-quantum or hybrid on TLS 1.3 · 1 not · 2 could not determine |
 | `scripts/migration_verify.py --base-ref <ref> --test-cmd "<cmd>" --probe <target>` | Takes both inventories from git commits, runs the tests and probes itself, writes the receipt | 0 PASS · 1 FAIL · 3 UNVERIFIED |
@@ -171,9 +171,10 @@ instead; the receipt then marks them as supplied by the caller.
 - no switch-off of a classical name or an old protocol removed
   (`switch_offs_removed`);
 - both inventories read at least one file; every file that was read at the
-  base is still read at the head (`files_no_longer_read`); no file was
-  unreadable; and no text file added or changed in the range was too large to
-  read (`--max-bytes`, default 1 MB);
+  base is still read at the head (`files_no_longer_read`); no file or
+  directory was unreadable (`files_unreadable`); and no text file added or
+  changed in the range was too large to read (`files_too_large`; the limit is
+  `--max-bytes`, default 1 MB);
 - at least one test command, and every one exits 0. One that times out showed
   nothing, so it gives UNVERIFIED, not FAIL;
 - at least one probe, and every one passes;
@@ -274,7 +275,13 @@ Stop and ask before any of these. Prepare the change; do not make it.
   of refusing a name, and a deny list continued on a later line, is reported
   as a use.
 - What a probe did not ask. `tls_probe.py` reports the key exchange. It notes a
-  classical certificate chain but does not fail on one.
+  classical certificate chain but does not fail on one, and it does not
+  authenticate the peer: when openssl did not verify the certificate the
+  result carries the note `certificate-not-verified`.
+- An endpoint that refuses the probe. If the server ends the connection with
+  an error after the key exchange, which is what one that requires a client
+  certificate does, the probe gives no verdict (exit 2), whatever group was
+  negotiated first.
 
 Prose is reported as `docs` and does not count in a diff, in either direction:
 files ending `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc`, `.asciidoc`, `.tex` or

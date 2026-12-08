@@ -5,10 +5,14 @@
 # that must then fail. A suite that stays green with the behaviour removed does
 # not test it.
 #
-# Red has two causes: the behaviour changed, or the mutant is simply broken. So
-# every mutant must still pass a sanity probe (the three scripts import and the
-# scanner still inventories a small tree), and arm 0 is a deliberately broken
-# script that must be REJECTED by that probe, not counted as a kill.
+# Red has three causes: the behaviour changed, the mutant is simply broken, or
+# the named test never ran. Only the first is a kill. So every mutant must
+# still pass a sanity probe (the three scripts import and the scanner still
+# inventories a small tree), and only pytest's exit 1 ("tests ran and some
+# failed") counts: a node id that does not exist, a collection error or a
+# usage error exits with another code and is reported as a FAIL of the proof.
+# Two sentinels check that: a deliberately broken script must be REJECTED by
+# the sanity probe, and a test that does not exist must be REJECTED as a kill.
 #
 # What this shows: each named behaviour has a test that fails without it.
 # What it does not show: that every behaviour is covered.
@@ -41,11 +45,17 @@ p.write_text(s.replace(find, repl))
 PY
   if [ $? -ne 0 ]; then echo "FAIL  $name: mutation did not apply (stale anchor)"; fail=1; return; fi
   if ! sane; then echo "FAIL  $name: the mutant does not run, so a red test proves nothing"; fail=1; return; fi
-  if [ "$(runtest "$test")" -ne 0 ]; then
-    echo "PASS  $name: $test fails without it"
-  else
-    echo "FAIL  $name: $test stayed green"; fail=1
-  fi
+  judge "$name" "$test"
+}
+
+judge() { # name, test node id: PASS only when the test RAN and FAILED on the staged copy
+  local name="$1" test="$2" code
+  code="$(runtest "$test")"
+  case "$code" in
+    1) echo "PASS  $name: $test fails without it" ;;
+    0) echo "FAIL  $name: $test stayed green"; fail=1 ;;
+    *) echo "FAIL  $name: $test did not run (pytest exit $code), so nothing was shown"; fail=1 ;;
+  esac
 }
 
 # --- control: the unmutated copy must be green, and the probe must accept it
@@ -60,6 +70,12 @@ else echo "PASS  mutant0 sentinel: a broken script is rejected, not scored as a 
 
 # --- the scanner -----------------------------------------------------------
 T=test_crypto_inventory.py
+
+# --- sentinel: a test that does not exist must not count as a kill
+stage; sed -i.bak 's/if inv\["files_scanned"\] == 0:/if False:/' "$TMP/s/scripts/crypto_inventory.py"
+if (judge "sentinel" "does_not_exist.py::test_never_ran") | grep -q "^FAIL  sentinel: .* did not run"; then
+  echo "PASS  missing-test sentinel: a test that never ran is rejected, not scored as a kill"
+else echo "FAIL  missing-test sentinel: a test that never ran was scored as a kill"; fail=1; fi
 
 arm "longer names mask shorter ones" crypto_inventory.py \
   "$T::test_hybrid_group_is_not_also_a_curve_or_x25519" \
@@ -149,7 +165,7 @@ arm "only a switched-off classical name is hardening" crypto_inventory.py \
 
 arm "a file the scan stopped reading is listed" crypto_inventory.py \
   "$T::test_diff_lists_a_file_the_scan_stopped_reading_even_with_no_finding_in_it" \
-  'if state not in ("source", "docs") and before["files"].get(path) in ("source", "docs")]' 'if False]'
+  'and before["files"].get(path) in ("source", "docs")]' 'and False]'
 
 arm "a symlinked directory is counted and not followed" crypto_inventory.py \
   "$T::test_scan_does_not_follow_a_symlinked_directory" \
@@ -195,6 +211,18 @@ arm "the diff says what became of a resolved finding's file" crypto_inventory.py
   "$T::test_diff_says_what_became_of_the_file_a_finding_left" \
   'row["now"] = after["files"].get(row["path"], "absent")' 'row["now"] = "source"'
 
+arm "a directory that could not be opened is reported" crypto_inventory.py \
+  "$T::test_diff_reports_a_directory_that_could_not_be_opened" \
+  'if closed:' 'if False:'
+
+arm "a file newly too large to read is reported" crypto_inventory.py \
+  "$T::test_diff_reports_a_file_that_is_newly_too_large_to_read" \
+  'if state == "too-large" and before["files"].get(path) != "too-large")' 'if False)'
+
+arm "the diff exits 1 when a protection is removed" crypto_inventory.py \
+  "$T::test_cli_diff_exit_codes" \
+  'return 1 if c["introduced"] or c["protections_removed"] or c["switch_offs_removed"] else 0' 'return 1 if c["introduced"] else 0'
+
 arm "inventories with different excludes are not compared" crypto_inventory.py \
   "$T::test_diff_refuses_inventories_taken_with_different_excludes" \
   'if before.get("excludes", []) != after.get("excludes", []):' 'if False:'
@@ -234,6 +262,18 @@ arm "one post-quantum certificate ends the classical-chain note" tls_probe.py \
   "$T::test_classify_notes_where_a_p256_key_sits_in_the_chain" \
   'if chain and all(c.get("key_algorithm")' 'if chain and any(c.get("key_algorithm")'
 
+arm "a connection the server refused is not a verdict" tls_probe.py \
+  "$T::test_probe_gives_no_verdict_when_the_server_ended_the_connection_with_an_error" \
+  'if rejected:' 'if False:'
+
+arm "an alert counts even when s_client exits 0" tls_probe.py \
+  "$T::test_probe_gives_no_verdict_when_the_server_ended_the_connection_with_an_error" \
+  'if r.returncode != 0 or alert:' 'if r.returncode != 0:'
+
+arm "an unverified certificate is noted" tls_probe.py \
+  "$T::test_probe_passes_on_a_hybrid_handshake_and_reads_the_chain" \
+  'if "Verify return code: 0 (ok)" not in r.stdout:' 'if False:'
+
 arm "no verdict from a client that cannot ask" tls_probe.py \
   "$T::test_probe_refuses_a_verdict_when_the_client_cannot_offer_a_pq_group" \
   'if not groups:' 'if False:'
@@ -254,7 +294,11 @@ arm "an IPv6 target keeps its brackets" tls_probe.py \
   "$T::test_probe_connects_to_an_ipv6_address_without_a_server_name" \
   'connect = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"' 'connect = f"{host}:{port}"'
 
-arm "output that is not UTF-8 is survived" tls_probe.py \
+arm "handshake output that is not UTF-8 is survived" tls_probe.py \
+  "$T::test_probe_survives_output_that_is_not_utf8" \
+  'stderr=subprocess.PIPE, text=True, errors="replace")' 'stderr=subprocess.PIPE, text=True)'
+
+arm "certificate text that is not UTF-8 is survived" tls_probe.py \
   "$T::test_probe_survives_output_that_is_not_utf8" \
   'capture_output=True, text=True, errors="replace", timeout=timeout)' 'capture_output=True, text=True, timeout=timeout)'
 
@@ -367,7 +411,23 @@ arm "a moved and edited file is still a move" migration_verify.py \
 
 arm "a new file too large to read means unverified" migration_verify.py \
   "$T::test_git_mode_a_new_file_too_large_to_read_means_unverified" \
-  'if too_large:' 'if False:'
+  'if c["files_too_large"]:' 'if False:'
+
+arm "a file that was too large and changed is listed" migration_verify.py \
+  "$T::test_git_mode_a_file_that_was_too_large_and_then_changed_means_unverified" \
+  '| set(changed_while_too_large(after, base_oids, head_oids)))' ')'
+
+arm "supplied inventories cannot vouch for a file that stayed too large" migration_verify.py \
+  "$T::test_file_mode_a_file_too_large_in_both_inventories_is_never_a_pass" \
+  'if state == "too-large")' 'if False)'
+
+arm "a submodule is compared even when told to be ignored" migration_verify.py \
+  "$T::test_git_mode_a_submodule_at_another_revision_than_the_head_pins_is_caught" \
+  '"--quiet", "--ignore-submodules=untracked", commit' '"--quiet", commit'
+
+arm "a command is not held up by a background process" migration_verify.py \
+  "$T::test_run_command_does_not_wait_for_a_background_process_the_command_left_behind" \
+  'stdout=sink, stderr=sink, timeout=timeout,' 'stdout=subprocess.PIPE, stderr=sink, timeout=timeout,'
 
 arm "nothing is printed when the receipt cannot be written" migration_verify.py \
   "$T::test_the_receipt_cannot_be_written_is_an_error" \

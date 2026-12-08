@@ -17,8 +17,10 @@ Exit codes
     0  TLS 1.3 with a post-quantum or hybrid key exchange
     1  the handshake completed without one
     2  could not determine: no usable openssl, a client with no post-quantum
-       group (OpenSSL before 3.5), no completed handshake, a target or output
-       that was not understood, or any failure of the tool itself
+       group (OpenSSL before 3.5), no completed handshake, a connection the
+       server ended with an error (for example one that requires a client
+       certificate), a target or output that was not understood, or any
+       failure of the tool itself
 """
 from __future__ import annotations
 
@@ -153,6 +155,38 @@ def _run(argv: list[str], timeout: float, stdin: str | None = None) -> subproces
                           capture_output=True, text=True, errors="replace", timeout=timeout)
 
 
+def _handshake(argv: list[str], timeout: float, linger: float = 1.0) -> subprocess.CompletedProcess:
+    """Run s_client and give the server a moment to answer before hanging up.
+
+    With its input already closed, s_client leaves as soon as the handshake is
+    done. A server that then REJECTS the connection (it wanted a client
+    certificate, say) sends its alert a moment later, and whether s_client saw
+    it was a race. Holding the input open for `linger` seconds lets the alert
+    arrive, and s_client then exits non-zero.
+    """
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, errors="replace")
+    try:
+        try:
+            proc.wait(timeout=min(linger, timeout))
+        except subprocess.TimeoutExpired:
+            pass                                   # still connected: now close the input
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+def _rejection(r: subprocess.CompletedProcess) -> str | None:
+    """Why this s_client run does not count as a completed connection."""
+    alert = re.search(r"(?i)\b(?:tlsv1\d?|sslv3) alert [a-z ]+", r.stderr or "")
+    if r.returncode != 0 or alert:
+        return f"s_client exit {r.returncode} ({alert.group(0).strip() if alert else 'no alert text'})"
+    return None
+
+
 def client_groups(openssl: str, timeout: float) -> tuple[list[str], str]:
     """The TLS groups this openssl can offer, post-quantum first, and how we know.
 
@@ -197,8 +231,8 @@ def probe(target: str, servername: str | None, timeout: float, openssl: str) -> 
     sni = ["-servername", servername] if servername else \
         ["-noservername"] if _is_ip(host) else ["-servername", host]
     try:
-        r = _run([openssl, "s_client", "-connect", connect, *sni, "-groups", result["offered"],
-                  "-showcerts"], timeout)
+        r = _handshake([openssl, "s_client", "-connect", connect, *sni, "-groups", result["offered"],
+                        "-showcerts"], timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         result.update(verdict="indeterminate", reason=f"s_client did not finish: {exc}", notes=[])
         return result
@@ -208,6 +242,15 @@ def probe(target: str, servername: str | None, timeout: float, openssl: str) -> 
         result.update(verdict="indeterminate", notes=[],
                       reason=f"no handshake completed (s_client exit {r.returncode})")
         return result
+    rejected = _rejection(r)
+    if rejected:
+        # s_client prints the group it negotiated even when the server then
+        # refuses the connection. A refused connection is not a pass, and it
+        # is not evidence of a classical endpoint either.
+        result.update(verdict="indeterminate", notes=[],
+                      reason=f"the server ended the connection with an error: {rejected}. An endpoint "
+                             "that requires a client certificate cannot be probed without one")
+        return result
     for pem in _CERT.findall(r.stdout):
         try:
             x = _run([openssl, "x509", "-noout", "-text"], timeout, stdin=pem)
@@ -216,6 +259,10 @@ def probe(target: str, servername: str | None, timeout: float, openssl: str) -> 
         if x.returncode == 0:
             result["chain"].append(parse_certificate_text(x.stdout))
     result.update(classify(result["handshake"], result["chain"]))
+    # The probe judges the key exchange, not who the peer is. Say so when
+    # openssl did not verify the certificate, so a pass is not read as more.
+    if "Verify return code: 0 (ok)" not in r.stdout:
+        result["notes"].append("certificate-not-verified")
     return result
 
 

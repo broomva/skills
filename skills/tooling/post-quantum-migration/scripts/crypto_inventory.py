@@ -17,7 +17,8 @@ happens to share a line with an algorithm name does not reach the output.
 Exit codes
     scan   0 scanned at least one file
            3 scanned no file (nothing was checked, which is not "nothing found")
-    diff   0 nothing introduced          1 something introduced
+    diff   0 nothing got worse           1 a finding introduced, or a protection
+                                           or a switch-off removed
     any    2 bad usage, unreadable input, or any failure of the tool itself
 """
 from __future__ import annotations
@@ -464,9 +465,20 @@ def diff_inventories(before: dict, after: dict) -> dict:
     # read: turned binary, grown too large, replaced by a link. Whatever they
     # hold now was not checked.
     no_longer_read = [{"path": path, "now": state} for path, state in sorted(after["files"].items())
-                      if state not in ("source", "docs") and before["files"].get(path) in ("source", "docs")]
+                      if state not in ("source", "docs", "too-large")
+                      and before["files"].get(path) in ("source", "docs")]
     unreadable = sorted(f"{side}: {path}" for side, inv in (("before", before), ("after", after))
                         for path, state in inv["files"].items() if state == "unreadable")
+    # A directory that could not be opened has no entry in `files`: nothing
+    # under it was listed. It is counted in `files_skipped` only.
+    for side, inv in (("before", before), ("after", after)):
+        closed = (inv.get("files_skipped") or {}).get("unreadable-directory", 0)
+        if closed:
+            unreadable.append(f"{side}: {closed} directory(ies) that could not be opened")
+    # A text file over the size limit that the earlier inventory did not also
+    # skip for size: new, or grown. What it holds was not checked.
+    too_large = sorted(path for path, state in after["files"].items()
+                       if state == "too-large" and before["files"].get(path) != "too-large")
 
     absent = sum(r["count"] for r in resolved if r["now"] == "absent")
     unread = sum(r["count"] for r in resolved if r["now"] not in ("source", "absent"))
@@ -483,6 +495,7 @@ def diff_inventories(before: dict, after: dict) -> dict:
             "switch_offs_removed": sum((b_off - a_off).values()),
             "files_no_longer_read": len(no_longer_read),
             "files_unreadable": len(unreadable),
+            "files_too_large": len(too_large),
         },
         "coverage": {side: {"files_scanned": inv["files_scanned"],
                             "files_skipped": inv.get("files_skipped", {})}
@@ -494,6 +507,7 @@ def diff_inventories(before: dict, after: dict) -> dict:
         "switch_offs_removed": rows(b_off - a_off),
         "files_no_longer_read": no_longer_read,
         "files_unreadable": unreadable,
+        "files_too_large": too_large,
     }
 
 
@@ -551,7 +565,8 @@ def _main(argv: list[str] | None = None) -> int:
     result = diff_inventories(_load(args.before), _load(args.after))
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
-    return 1 if result["counts"]["introduced"] else 0
+    c = result["counts"]
+    return 1 if c["introduced"] or c["protections_removed"] or c["switch_offs_removed"] else 0
 
 
 def main(argv: list[str] | None = None) -> int:

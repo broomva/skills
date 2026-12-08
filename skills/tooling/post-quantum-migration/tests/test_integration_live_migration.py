@@ -122,6 +122,17 @@ def test_a_server_held_to_tls_1_2_fails_whatever_groups_it_names(project):
     assert r["verdict"] == "fail" and r["reason"] == "negotiated TLSv1.2, not TLSv1.3"
 
 
+def test_a_server_that_demands_a_client_certificate_gets_no_verdict(project):
+    # The key exchange is hybrid, and then the server refuses the client. The
+    # probe must say it could not tell, every time, not only when it loses a race.
+    root, _base, deployment = project
+    head = commit(root, {"tls.conf": "groups X25519MLKEM768\n"}, "hybrid, behind mutual TLS")
+    deployment.deploy(head, "-tls1_3", "-Verify", "1")
+    for _ in range(3):
+        r = tp.probe(deployment.target, "localhost", 10, OPENSSL)
+        assert r["verdict"] == "indeterminate" and "ended the connection with an error" in r["reason"]
+
+
 def test_a_finite_field_only_server_is_classical_not_indeterminate(project):
     # The probe offers the client's classical groups after the post-quantum
     # ones, so a server with nothing post-quantum still completes a handshake

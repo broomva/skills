@@ -132,6 +132,10 @@ def test_probe_passes_on_a_hybrid_handshake_and_reads_the_chain(fake_openssl, mo
     assert r["verdict"] == "pass" and r["target"] == "example.test:443"
     assert [c["key_algorithm"] for c in r["chain"]] == ["rsaEncryption", "id-ecPublicKey"]
     assert "ca-key-p256" in r["notes"]
+    # the probe does not authenticate the peer, and says so unless openssl did
+    assert "certificate-not-verified" in r["notes"]
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE + "Verify return code: 0 (ok)\n")
+    assert "certificate-not-verified" not in tp.probe("example.test", None, 5, fake_openssl)["notes"]
 
 
 def test_probe_fails_on_a_classical_handshake(fake_openssl, monkeypatch):
@@ -189,7 +193,9 @@ def test_probe_connects_to_an_ipv6_address_without_a_server_name(fake_openssl, m
 def test_probe_survives_output_that_is_not_utf8(fake_openssl, monkeypatch):
     # A certificate subject can hold any bytes. \udcff is how Python carries byte 0xff.
     monkeypatch.setenv("FAKE_SCLIENT", "subject=O=caf\udcff\udcfe\n" + HYBRID_HANDSHAKE)
-    assert tp.probe("example.test", None, 5, fake_openssl)["verdict"] == "pass"
+    monkeypatch.setenv("FAKE_RSA_CERT", "Subject: O=caf\udcff\n" + RSA_CERT_TEXT)
+    r = tp.probe("example.test", None, 5, fake_openssl)
+    assert r["verdict"] == "pass" and r["chain"][0]["key_algorithm"] == "rsaEncryption"
 
 
 def test_probe_is_indeterminate_for_a_target_it_does_not_understand(fake_openssl):
@@ -202,6 +208,28 @@ def test_probe_is_indeterminate_when_the_handshake_was_refused(fake_openssl, mon
     monkeypatch.setenv("FAKE_SCLIENT_RC", "1")
     r = tp.probe("example.test", None, 5, fake_openssl)
     assert r["verdict"] == "indeterminate" and "no handshake completed" in r["reason"]
+
+
+ALERT = ("40A7C8F001000000:error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate "
+         "required:ssl/record/rec_layer_s3.c:916:SSL alert number 116\n")
+
+
+@pytest.mark.parametrize("code,stderr", [("1", ALERT), ("1", ""), ("0", ALERT)])
+def test_probe_gives_no_verdict_when_the_server_ended_the_connection_with_an_error(
+        fake_openssl, monkeypatch, code, stderr):
+    # s_client prints the hybrid group it negotiated and THEN the server
+    # refuses the connection. That output must not be read as a pass.
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    monkeypatch.setenv("FAKE_SCLIENT_RC", code)
+    monkeypatch.setenv("FAKE_SCLIENT_ERR", stderr)
+    r = tp.probe("example.test", None, 5, fake_openssl)
+    assert r["verdict"] == "indeterminate" and "ended the connection with an error" in r["reason"]
+    assert r["handshake"]["group"] == "X25519MLKEM768"          # what was seen is still recorded
+    if stderr:
+        assert "tlsv13 alert certificate required" in r["reason"]
+    # the same holds for a classical handshake: not a pass, and not a "fail" either
+    monkeypatch.setenv("FAKE_SCLIENT", CLASSICAL_HANDSHAKE)
+    assert tp.probe("example.test", None, 5, fake_openssl)["verdict"] == "indeterminate"
 
 
 def test_probe_is_indeterminate_when_no_handshake_completes(fake_openssl, monkeypatch):

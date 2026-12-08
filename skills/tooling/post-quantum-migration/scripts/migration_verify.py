@@ -51,6 +51,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -154,7 +155,11 @@ def working_tree_gaps(top: str, commit: str) -> list[str]:
     `commit` when the two are the same.
     """
     gaps = []
-    code = _git(top, "diff", "--quiet", commit, "--").returncode
+    # --ignore-submodules is given explicitly: a submodule marked "ignore = all"
+    # in .gitmodules would otherwise hide that a different revision of it is
+    # checked out than the one the head commit pins. Untracked files inside a
+    # submodule are left out, as they are in the repository itself.
+    code = _git(top, "diff", "--quiet", "--ignore-submodules=untracked", commit, "--").returncode
     if code not in (0, 1):
         raise ValueError(f"git diff failed for {commit}")
     if code == 1:
@@ -243,8 +248,12 @@ def classical_on_changed_lines(top: str, after: dict, base_oids: dict, head_oids
     return rows
 
 
-def unread_additions(after: dict, base_oids: dict, head_oids: dict) -> list[str]:
-    """Text files added or changed here that were too large to read."""
+def changed_while_too_large(after: dict, base_oids: dict, head_oids: dict) -> list[str]:
+    """Files too large to read at the head whose content is not the base's.
+
+    The inventories alone show a file that is newly too large. Only the object
+    ids show one that was too large before and has changed since.
+    """
     return sorted(path for path, state in after["files"].items()
                   if state == "too-large" and base_oids.get(path) != head_oids.get(path))
 
@@ -253,16 +262,20 @@ def run_command(cmd: str, timeout: float) -> dict:
     """Run one test command through the shell and record only its outcome.
 
     The command gets no input: one that waits on the caller's stdin would
-    otherwise sit there until the timeout.
+    otherwise sit there until the timeout. Its output goes to a file, not a
+    pipe: a pipe stays open while any background process the command left
+    behind still holds it, and the run would wait on that instead of on the
+    command.
     """
-    try:
-        r = subprocess.run(cmd, shell=True, capture_output=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired:
-        return {"command": cmd, "exit_code": None, "outcome": "timed out"}
-    return {"command": cmd, "exit_code": r.returncode,
-            "outcome": "passed" if r.returncode == 0 else "failed",
-            "output_bytes": len(r.stdout) + len(r.stderr)}
+    with tempfile.TemporaryFile() as sink:
+        try:
+            r = subprocess.run(cmd, shell=True, stdout=sink, stderr=sink, timeout=timeout,
+                               stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return {"command": cmd, "exit_code": None, "outcome": "timed out"}
+        return {"command": cmd, "exit_code": r.returncode,
+                "outcome": "passed" if r.returncode == 0 else "failed",
+                "output_bytes": sink.seek(0, os.SEEK_END)}
 
 
 def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progress: bool = False,
@@ -314,8 +327,11 @@ def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progre
         gaps.append(f"{c['files_no_longer_read']} file(s) that were read at the base are not read at "
                     "the head (see `files_no_longer_read`), so what they hold now was not checked")
     if c["files_unreadable"]:
-        gaps.append(f"{c['files_unreadable']} file(s) could not be read from the repository "
+        gaps.append(f"{c['files_unreadable']} file(s) or directory(ies) could not be read "
                     "(see `files_unreadable`)")
+    if c["files_too_large"]:
+        gaps.append(f"{c['files_too_large']} file(s) added or changed here are too large to read "
+                    "(see `files_too_large`); exclude them or raise --max-bytes")
     kept = c["classical_on_changed_lines"]
     if kept is None and not allow_kept_classical:
         gaps.append("supplied inventories do not say which lines changed, so a classical use that "
@@ -413,11 +429,16 @@ def _main(argv: list[str] | None = None) -> int:
                                       renames(top, base, head))
         if moved:
             gaps.append("moved, not removed: " + "; ".join(moved))
-        too_large = unread_additions(after, base_oids, head_oids)
-        if too_large:
-            gaps.append(f"{len(too_large)} file(s) added or changed here are too large to read "
-                        f"({', '.join(too_large[:5])}); --exclude them or raise --max-bytes")
+        diff["files_too_large"] = sorted(set(diff["files_too_large"])
+                                         | set(changed_while_too_large(after, base_oids, head_oids)))
+        diff["counts"]["files_too_large"] = len(diff["files_too_large"])
         kept = classical_on_changed_lines(top, after, base_oids, head_oids)
+    else:
+        # Supplied inventories cannot say whether a file that was too large
+        # before has changed since, so every one of them is unchecked.
+        diff["files_too_large"] = sorted(path for path, state in after["files"].items()
+                                         if state == "too-large")
+        diff["counts"]["files_too_large"] = len(diff["files_too_large"])
     diff["counts"]["classical_on_changed_lines"] = None if kept is None else len(kept)
 
     commands = [run_command(c, args.timeout) for c in args.test_cmd]
@@ -450,6 +471,7 @@ def _main(argv: list[str] | None = None) -> int:
         "switch_offs_removed": diff["switch_offs_removed"],
         "files_no_longer_read": diff["files_no_longer_read"],
         "files_unreadable": diff["files_unreadable"],
+        "files_too_large": diff["files_too_large"],
         "classical_on_changed_lines": kept,
         "commands": commands,
         "probes": [{k: p.get(k) for k in ("target", "verdict", "reason", "handshake", "offered", "notes")}

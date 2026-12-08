@@ -545,7 +545,8 @@ def test_diff_counts_resolved_introduced_remaining_and_protections(tmp_path):
     assert d["counts"] == {"introduced": 1, "resolved": 1, "resolved_file_absent": 0,
                            "resolved_file_unread": 0, "remaining": 2,
                            "protections_added": 1, "protections_removed": 0,
-                           "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0}
+                           "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0,
+                           "files_too_large": 0}
     assert d["introduced"] == [{"path": "new.py", "rule": "jwt-alg", "match": "ES256", "count": 1}]
     assert d["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256",
                               "count": 1, "now": "source"}]
@@ -597,6 +598,30 @@ def test_diff_lists_a_file_the_scan_stopped_reading_even_with_no_finding_in_it(t
     assert d["counts"]["files_no_longer_read"] == 1
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory with no permissions")
+def test_diff_reports_a_directory_that_could_not_be_opened(tmp_path):
+    before = inventory(tmp_path, "b", {"tls.conf": "groups X25519\n"})
+    make_tree(tmp_path / "a", {"tls.conf": "groups X25519MLKEM768\n", "config/app.conf": "signature=RS256\n"})
+    os.chmod(tmp_path / "a" / "config", 0)
+    try:
+        after = ci.scan_tree(str(tmp_path / "a"))
+    finally:
+        os.chmod(tmp_path / "a" / "config", 0o755)
+    d = ci.diff_inventories(before, after)
+    assert d["counts"]["files_unreadable"] == 1
+    assert d["files_unreadable"] == ["after: 1 directory(ies) that could not be opened"]
+
+
+def test_diff_reports_a_file_that_is_newly_too_large_to_read(tmp_path):
+    make_tree(tmp_path / "b", {"tls.conf": "groups X25519\n", "grown.py": "pass\n", "always_big.py": "#" * 2000})
+    make_tree(tmp_path / "a", {"tls.conf": "groups X25519MLKEM768\n", "grown.py": "RS256\n" + "#" * 2000,
+                               "always_big.py": "#" * 2000, "generated.conf": "signature=RS256\n" + "#" * 2000})
+    before, after = (ci.scan_tree(str(tmp_path / side), max_bytes=1000) for side in "ba")
+    d = ci.diff_inventories(before, after)
+    assert d["files_too_large"] == ["generated.conf", "grown.py"] and d["counts"]["files_too_large"] == 2
+    assert d["files_no_longer_read"] == []          # reported once, not twice
+
+
 def test_diff_is_a_multiset_so_a_second_use_in_the_same_file_counts(tmp_path):
     before = inventory(tmp_path, "b", {"x.py": "RS256\n"})
     after = inventory(tmp_path, "a", {"x.py": "RS256\nRS256\n"})
@@ -637,6 +662,11 @@ def test_cli_diff_exit_codes(tmp_path, capsys):
     dirty.write_text(json.dumps(inventory(tmp_path, "d", {"x.py": "RS256\n"})))
     assert ci.main(["diff", str(dirty), str(clean)]) == 0     # resolved
     assert ci.main(["diff", str(clean), str(dirty)]) == 1     # introduced
+    hybrid, hardened = tmp_path / "hybrid.json", tmp_path / "hardened.json"
+    hybrid.write_text(json.dumps(inventory(tmp_path, "h", {"x.py": "X25519MLKEM768\n"})))
+    hardened.write_text(json.dumps(inventory(tmp_path, "o", {"x.py": "OP_NO_TLSv1\n"})))
+    assert ci.main(["diff", str(hybrid), str(clean)]) == 1    # a protection removed
+    assert ci.main(["diff", str(hardened), str(clean)]) == 1  # a switch-off removed
     assert ci.main(["diff", str(clean), str(tmp_path / "missing.json")]) == 2
     capsys.readouterr()
 

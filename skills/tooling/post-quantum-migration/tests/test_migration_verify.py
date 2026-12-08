@@ -10,7 +10,7 @@ from conftest import CLASSICAL_HANDSHAKE, HYBRID_HANDSHAKE
 
 CLEAN = {"introduced": 0, "resolved": 1, "resolved_file_absent": 0, "resolved_file_unread": 0,
          "remaining": 0, "protections_added": 1, "protections_removed": 0,
-         "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0,
+         "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0, "files_too_large": 0,
          "classical_on_changed_lines": 0}
 OK_CMD = {"command": "true", "exit_code": 0, "outcome": "passed"}
 PASS_PROBE = {"target": "h:443", "verdict": "pass", "reason": "TLSv1.3 with X25519MLKEM768"}
@@ -53,7 +53,8 @@ def test_decide_fails(diff, commands, probes, needle):
      "test command timed out"),
     (counts(switch_offs_removed=2), [OK_CMD], [PASS_PROBE], "2 switch-off(s)"),
     (counts(files_no_longer_read=1), [OK_CMD], [PASS_PROBE], "not read at the head"),
-    (counts(files_unreadable=1), [OK_CMD], [PASS_PROBE], "could not be read from the repository"),
+    (counts(files_unreadable=1), [OK_CMD], [PASS_PROBE], "could not be read"),
+    (counts(files_too_large=1), [OK_CMD], [PASS_PROBE], "too large to read"),
     (counts(), [OK_CMD], [], "no endpoint was probed"),
     (counts(), [OK_CMD], [{"target": "h:443", "verdict": "indeterminate", "reason": "no handshake"}],
      "could not determine"),
@@ -101,6 +102,7 @@ def test_decide_allow_removal_waives_a_deleted_file_and_a_bare_removal_and_nothi
     assert verdict(resolved_file_unread=1) == "UNVERIFIED"      # a file the scan stopped reading
     assert verdict(files_no_longer_read=1) == "UNVERIFIED"
     assert verdict(files_unreadable=1) == "UNVERIFIED"
+    assert verdict(files_too_large=1) == "UNVERIFIED"
     assert verdict(protections_removed=1) == "FAIL"
 
 
@@ -131,6 +133,14 @@ def test_run_command_records_the_exit_code_and_not_the_output():
 def test_run_command_gives_the_command_no_input():
     # `cat` returns at once on an empty stdin; on an inherited one it would wait for the caller.
     assert mv.run_command("cat; true", 20)["outcome"] == "passed"
+
+
+def test_run_command_does_not_wait_for_a_background_process_the_command_left_behind():
+    import time
+    started = time.monotonic()
+    r = mv.run_command("sleep 30 & echo ok", 20)
+    assert (r["outcome"], r["exit_code"], r["output_bytes"]) == ("passed", 0, 3)
+    assert time.monotonic() - started < 10
 
 
 # --- end to end in a git repository ----------------------------------------
@@ -282,6 +292,32 @@ def test_git_mode_a_test_command_that_changes_the_tree_is_caught(repo, capsys):
     commit(root, HYBRID, "hybrid")
     code, receipt = run(["--base-ref", base, "--test-cmd", "echo 'groups X25519' > tls.conf", *NO_PROBE, *KEPT],
                         capsys)
+    assert code == 3 and "tracked files differ" in receipt["reasons"][0]
+
+
+def test_git_mode_a_file_that_was_too_large_and_then_changed_means_unverified(repo, capsys):
+    root, base = repo
+    base = commit(root, {"big.py": "alg = 'pass'\n" + "#" * 2000}, "a file over the limit used below")
+    commit(root, {**HYBRID, "big.py": "alg = 'RS256'\n" + "#" * 2000}, "hybrid, and the big file changed")
+    code, receipt = verify(base, capsys, "--max-bytes", "1000")
+    assert code == 3 and receipt["files_too_large"] == ["big.py"]
+
+
+def test_git_mode_a_submodule_at_another_revision_than_the_head_pins_is_caught(repo, capsys, tmp_path):
+    # .gitmodules says "ignore = all", which makes a plain `git diff` silent
+    # about the submodule. The tests would then run against a dependency the
+    # head commit does not pin.
+    root, base = repo
+    dep = tmp_path / "dep"
+    dep.mkdir()
+    git(dep, "init", "-q")
+    commit(dep, {"lib.txt": "one\n"}, "first")
+    git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(dep), "dep")
+    git(root, "config", "-f", ".gitmodules", "submodule.dep.ignore", "all")
+    commit(root, HYBRID, "hybrid, with a pinned dependency")
+    assert verify(base, capsys)[0] == 0
+    commit(root / "dep", {"lib.txt": "two\n"}, "the dependency moves on in the working tree")
+    code, receipt = verify(base, capsys)
     assert code == 3 and "tracked files differ" in receipt["reasons"][0]
 
 
@@ -445,7 +481,8 @@ def test_git_mode_a_new_file_too_large_to_read_means_unverified(repo, capsys):
     root, base = repo
     commit(root, {**HYBRID, "generated.py": "alg = 'ES384'\n" + "#" * 2000}, "hybrid, plus a big file")
     code, receipt = verify(base, capsys, "--max-bytes", "1000")
-    assert code == 3 and "1 file(s) added or changed here are too large to read (generated.py)" in receipt["reasons"][0]
+    assert code == 3 and "1 file(s) added or changed here are too large to read" in receipt["reasons"][0]
+    assert receipt["files_too_large"] == ["generated.py"]
     assert verify(base, capsys, "--max-bytes", "5000")[0] == 1          # read, and it holds ES384
     assert verify(base, capsys, "--max-bytes", "1000", "--exclude", "generated.py")[0] == 0
 
@@ -613,6 +650,47 @@ def test_file_mode_an_empty_after_inventory_is_never_a_pass(tmp_path, capsys):
     code, receipt = run(["--before", str(tmp_path / "b.json"), "--after", str(tmp_path / "a.json"),
                          "--test-cmd", "true", *NO_PROBE, *KEPT, "--allow-removal"], capsys)
     assert code == 3 and "the after inventory read no file" in receipt["reasons"][0]
+
+
+def test_file_mode_a_new_file_too_large_to_read_is_never_a_pass(tmp_path, capsys):
+    write_inventory(tmp_path / "b.json", tmp_path / "b", {"tls.conf": "groups X25519\n"}, max_bytes=1000)
+    write_inventory(tmp_path / "a.json", tmp_path / "a",
+                    {"tls.conf": "groups X25519MLKEM768\n", "generated.conf": "signature=RS256\n" + "#" * 2000},
+                    max_bytes=1000)
+    code, receipt = run(["--before", str(tmp_path / "b.json"), "--after", str(tmp_path / "a.json"),
+                         "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
+    assert code == 3 and "too large to read" in receipt["reasons"][0]
+    assert receipt["files_too_large"] == ["generated.conf"]
+
+
+def test_file_mode_a_file_too_large_in_both_inventories_is_never_a_pass(tmp_path, capsys):
+    # It may have changed between the two scans; supplied inventories cannot say.
+    big = "signature=RS256\n" + "#" * 2000
+    write_inventory(tmp_path / "b.json", tmp_path / "b", {"tls.conf": "groups X25519\n", "big.conf": big},
+                    max_bytes=1000)
+    write_inventory(tmp_path / "a.json", tmp_path / "a", {"tls.conf": "groups X25519MLKEM768\n", "big.conf": big},
+                    max_bytes=1000)
+    code, receipt = run(["--before", str(tmp_path / "b.json"), "--after", str(tmp_path / "a.json"),
+                         "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
+    assert code == 3 and receipt["files_too_large"] == ["big.conf"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory with no permissions")
+def test_file_mode_a_directory_that_could_not_be_opened_is_never_a_pass(tmp_path, capsys):
+    write_inventory(tmp_path / "b.json", tmp_path / "b", {"tls.conf": "groups X25519\n"})
+    after = tmp_path / "a"
+    (after / "config").mkdir(parents=True)
+    (after / "tls.conf").write_text("groups X25519MLKEM768\n")
+    (after / "config" / "app.conf").write_text("signature=RS256\n")
+    os.chmod(after / "config", 0)
+    try:
+        (tmp_path / "a.json").write_text(json.dumps(ci.scan_tree(str(after))))
+    finally:
+        os.chmod(after / "config", 0o755)
+    code, receipt = run(["--before", str(tmp_path / "b.json"), "--after", str(tmp_path / "a.json"),
+                         "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
+    assert code == 3 and "could not be read" in receipt["reasons"][0]
+    assert receipt["files_unreadable"] == ["after: 1 directory(ies) that could not be opened"]
 
 
 def test_file_mode_refuses_excludes_it_would_ignore(inventories, capsys):

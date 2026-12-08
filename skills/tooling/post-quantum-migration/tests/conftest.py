@@ -82,6 +82,7 @@ FAKE_OPENSSL = textwrap.dedent("""\
         sys.exit(int(os.environ.get("FAKE_LIST_RC", "0")))
     if args[:1] == ["s_client"]:
         say("FAKE_SCLIENT")
+        sys.stderr.write(os.environ.get("FAKE_SCLIENT_ERR", ""))
         sys.exit(int(os.environ.get("FAKE_SCLIENT_RC", "0")))
     if args[:1] == ["x509"]:
         pem = sys.stdin.read()
