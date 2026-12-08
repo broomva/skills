@@ -46,6 +46,10 @@ def statuses(text):
     ("import \"crypto/dsa\"", "dsa", "dsa"),
     ("HostKeyAlgorithms ssh-dss", "dsa", "ssh-dss"),
     (EC_KEY_HEADER, "private-key-block", EC_KEY_HEADER),
+    # a header that does not name the key's type is a lead too
+    ("-----BEGIN " + "PRIVATE KEY-----", "private-key-block", "-----BEGIN " + "PRIVATE KEY-----"),
+    ("-----BEGIN ENCRYPTED " + "PRIVATE KEY-----", "private-key-block", "-----BEGIN ENCRYPTED " + "PRIVATE KEY-----"),
+    ("-----BEGIN OPENSSH " + "PRIVATE KEY-----", "private-key-block", "-----BEGIN OPENSSH " + "PRIVATE KEY-----"),
     ("ssl_protocols TLSv1.1;", "legacy-tls", "TLSv1.1"),
     ("ssl_protocols TLSv1;", "legacy-tls", "TLSv1"),
     ("MinVersion: tls.VersionTLS10", "legacy-tls", "VersionTLS10"),
@@ -487,7 +491,7 @@ def test_a_reader_that_went_away_is_exit_2(tmp_path, command):
     reader, writer = os.pipe()
     os.close(reader)
     try:
-        r = subprocess.run(["python3", script, *command], stdout=writer, stderr=subprocess.PIPE,
+        r = subprocess.run([sys.executable, script, *command], stdout=writer, stderr=subprocess.PIPE,
                            text=True, cwd=tmp_path)
     finally:
         os.close(writer)

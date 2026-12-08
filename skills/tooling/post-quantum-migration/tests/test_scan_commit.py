@@ -354,6 +354,24 @@ def test_a_tag_of_a_tag_is_followed_by_reading_the_tags(repo):
     assert ci.scan_commit(str(root), "outer")["commit"] == head
 
 
+def test_eight_tags_deep_is_followed_and_nine_is_not(repo):
+    root, head = repo
+    target = head
+    for depth in range(1, 10):
+        git(root, "tag", "-a", f"t{depth}", "-m", f"depth {depth}", target)
+        target = f"t{depth}"
+    assert ci._TAG_DEPTH == 8 and ci.scan_commit(str(root), "t8")["commit"] == head
+    with pytest.raises(ci.GitError):
+        ci.scan_commit(str(root), "t9")
+
+
+def test_a_file_over_the_size_limit_is_not_decoded(repo, monkeypatch):
+    root, _ = repo
+    head = commit(root, {"big.txt": "RSA " * 400})
+    monkeypatch.setattr(ci, "scan_text", lambda text: (_ for _ in ()).throw(AssertionError("searched")) if len(text) > 1000 else [])
+    assert ci.scan_commit(str(root), head, max_bytes=1000)["files"]["big.txt"] == "too-large"
+
+
 def test_a_full_id_that_is_not_a_commit_is_refused(repo):
     root, head = repo
     git(root, "tag", "-a", "v1", "-m", "release", head)

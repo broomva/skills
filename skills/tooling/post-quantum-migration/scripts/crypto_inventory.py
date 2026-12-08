@@ -102,8 +102,11 @@ RULES = [
      r"TLS[ _-]?VERSION[ _=:\"']{1,5}1(?:[._-][01](?!\d)|(?![._-]?\d))|SSL[ _-]?v?[23](?:[._]?0)?)" + _X),
     ("tls-1.2", "TLS 1.2", "protocol", "pre-pq-protocol",
      r"(?i)" + _BL + r"(?:TLS[ _-]?v?1[._-]2|TLSv?12|VersionTLS12|TLS[ _-]?VERSION[ _=:\"']{1,5}1[._-]2)" + _X),
+    # A header that does not name the key's type (PKCS#8, encrypted, OpenSSH)
+    # is listed too, as a classical lead: most such keys are, and a private
+    # key in a repository is worth a look whatever it holds.
     ("private-key-block", "private key in the tree", "key-material", "quantum-vulnerable",
-     r"-----BEGIN (?:RSA|EC|DSA) PRIVATE KEY-----"),
+     r"-----BEGIN (?:(?:RSA|EC|DSA|ENCRYPTED|OPENSSH) )?PRIVATE KEY-----"),
     ("jwt-alg", "RSA or ECDSA token signature", "token-alg", "quantum-vulnerable",
      _BU + r"(?:RS|PS|ES)(?:256K?|384|512)" + _X),
     ("eddsa", "EdDSA", "signature", "quantum-vulnerable",
@@ -238,18 +241,15 @@ class _Inventory:
         # Text in UTF-32 or UTF-16 is full of NUL bytes, so a byte-order mark
         # is checked before the binary test. UTF-32 first: its little-endian
         # mark begins with the UTF-16 one.
-        if raw[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"):
-            text = raw.decode("utf-32", errors="replace")
-        elif raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
-            text = raw.decode("utf-16", errors="replace")
-        elif b"\x00" in raw[:8192]:
+        encoding = ("utf-32" if raw[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")
+                    else "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+        if encoding == "utf-8-sig" and b"\x00" in raw[:8192]:
             self.skip(rel, "binary")
             return
-        else:
-            text = raw.decode("utf-8-sig", errors="replace")
-        if not sized and len(raw) > self.max_bytes:
+        if not sized and len(raw) > self.max_bytes:   # before it is decoded: nothing is made of what is left out
             self.skip(rel, "too-large")
             return
+        text = raw.decode(encoding, errors="replace")
         surface = surface_of(rel)
         self.files[rel] = surface
         for f in scan_text(text):
@@ -450,6 +450,9 @@ def _blob_sizes(repo: str, oids: list[str]) -> dict:
     return sizes
 
 
+_TAG_DEPTH = 8                                     # a tag of a tag of a tag: more than this is not a release
+
+
 def _resolve_commit(repo: str, name: str) -> tuple:
     """(full id, raw content) of the commit a name stands for.
 
@@ -468,7 +471,7 @@ def _resolve_commit(repo: str, name: str) -> tuple:
     oid = name if given_as_id else _git(repo, "rev-parse", "--verify", "--quiet", name).decode().strip()
     if not _OBJECT_ID.fullmatch(oid):
         raise GitError("rev-parse")
-    for _ in range(8):                             # a tag of a tag of a tag: more than this is not a release
+    for _ in range(_TAG_DEPTH + 1):                # up to _TAG_DEPTH tags, then the commit they lead to
         kind, content = _read_any(repo, [oid]).get(oid, (None, b""))
         if kind == b"commit":
             return oid, content

@@ -217,11 +217,14 @@ Check that it ended with exit status 0 before going on: 3 means the inventory
 has a hole, 2 that there is none. Then, as a separate step:
 
 ```bash
-git --no-replace-objects diff "<base commit>" "<migrated commit>"
+git --no-replace-objects diff --ignore-submodules=none "<base commit>" "<migrated commit>"
 ```
 
 `--no-replace-objects` keeps the diff on the same commits the inventories
 were taken of, whatever replacements the repository holds locally.
+`--ignore-submodules=none` shows a submodule that moved to another commit,
+which a setting in `.gitmodules` can hide; the scanner lists a submodule and
+does not read it, so the diff is where such a change shows.
 
 No tool compares the two
 inventories for you, because a comparison of names cannot tell a fallback from
@@ -233,8 +236,8 @@ inventories beside it and answer each of these in the pull request:
 | Does every classical name the plan said would go still appear? Where? | The findings for each file the plan named, in both inventories |
 | Is a classical name on a line the change added or edited? A fallback kept on purpose, or a new use? | `git diff`. The counts in `summary` cannot tell: one use replacing another leaves them unchanged |
 | Is each hybrid or post-quantum name in the second inventory code or configuration in use, and not a note or a comment? | The line each new finding points to |
-| Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git --no-replace-objects diff --stat -M "<base commit>" "<migrated commit>"`, and `files` in both inventories |
-| Did the change touch a file the scanner did not read? What is in it? | `git --no-replace-objects diff --name-only "<base commit>" "<migrated commit>"`, against `files` in the second inventory, which lists every path of the commit and gives the reason for each one not read |
+| Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git --no-replace-objects diff --ignore-submodules=none --stat -M "<base commit>" "<migrated commit>"`, and `files` in both inventories |
+| Did the change touch a file the scanner did not read? What is in it? | `git --no-replace-objects diff --ignore-submodules=none --name-only "<base commit>" "<migrated commit>"`, against `files` in the second inventory, which lists every path of the commit and gives the reason for each one not read |
 | Did anything stop being read between the two inventories, or start? | `files_skipped` and `files` in both |
 
 The most common first step keeps the classical group as a fallback on the line
@@ -402,9 +405,10 @@ Stop and ask before any of these. Prepare the change; do not make it.
 - A family named only by two letters. `EC` and `DH` are read in
   `getInstance("EC")`, `-algorithm EC`, `KEYTYPE_EC` and a JWK `kty`, and
   nowhere else.
-- A private key whose header does not name its type (`BEGIN PRIVATE KEY`,
-  `BEGIN ENCRYPTED PRIVATE KEY`, `BEGIN OPENSSH PRIVATE KEY`), or a
-  certificate's algorithm.
+- The type of a private key whose header does not name it (`BEGIN PRIVATE
+  KEY`, `BEGIN ENCRYPTED PRIVATE KEY`, `BEGIN OPENSSH PRIVATE KEY`). It is
+  listed as a classical lead whatever it holds: look at it. A certificate's
+  algorithm is not read at all.
 
 Prose is reported as `docs` and counted apart from source in `summary`: files
 ending `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc`, `.asciidoc`, `.tex` or
