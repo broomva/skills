@@ -379,38 +379,51 @@ def _object_id(kind: bytes, content: bytes, hex_length: int) -> str:
     return digest(kind + b" " + str(len(content)).encode() + b"\x00" + content).hexdigest()
 
 
-def _read_objects(repo: str, oids: list[str], kind: bytes) -> dict:
-    """The raw content of the given objects, from one `git cat-file --batch`.
-    One that is not in the object store is simply absent from the answer.
+_KINDS = (b"commit", b"tree", b"blob", b"tag")
 
-    Nothing git says here is taken on trust. There must be one reply per id,
-    in order, each as long as its header says, and the content of each must
-    HASH TO THE ID IT WAS ASKED FOR BY. An object's id is the hash of its
-    content, so a reply that is cut short, padded, swapped with another or
-    simply wrong does not pass, whatever shape it has.
+
+def _read_any(repo: str, oids: list[str]) -> dict:
+    """{id: (kind, raw content)} for the given objects, from one
+    `git cat-file --batch`. One that is not in the object store is absent.
+
+    Each reply must be, byte for byte, the header git writes ("<id> <kind>
+    <length>", or "<id> missing"), then that many bytes, then a newline; one
+    reply per id, in order, and nothing after the last. And the content of
+    each must HASH TO THE ID IT WAS ASKED FOR BY: an object's id is the hash
+    of its kind, length and content, so an answer that is not that object
+    does not pass, whatever shape it has.
     """
     out, pos, found = _git(repo, "cat-file", "--batch", stdin=("\n".join(oids) + "\n").encode()), 0, {}
     for oid in oids:
         end = out.find(b"\n", pos)
-        header = out[pos:end].split() if end >= 0 else []
-        pos = end + 1
-        if len(header) < 2 or header[0] != oid.encode():
+        if end < 0:
             raise GitError("cat-file")
-        if header[1:] == [b"missing"]:
+        header, pos = out[pos:end], end + 1
+        if header == oid.encode() + b" missing":
             continue
-        if len(header) != 3 or not header[2].isdigit():
+        fields = header.split(b" ")
+        if (len(fields) != 3 or fields[0] != oid.encode() or fields[1] not in _KINDS
+                or not fields[2].isdigit() or header != b" ".join(fields)):
             raise GitError("cat-file")
-        size = int(header[2])
+        size = int(fields[2])
         content = out[pos:pos + size]
         if len(content) != size or out[pos + size:pos + size + 1] != b"\n":
             raise GitError("cat-file")
-        if header[1] != kind or _object_id(kind, content, len(oid)) != oid:
+        if _object_id(fields[1], content, len(oid)) != oid:
             raise GitError("mismatch")
-        found[oid] = content
+        found[oid] = (fields[1], content)
         pos += size + 1
     if pos != len(out):
         raise GitError("cat-file")
     return found
+
+
+def _read_objects(repo: str, oids: list[str], kind: bytes) -> dict:
+    """{id: raw content} for objects that must all be of one kind."""
+    found = _read_any(repo, oids)
+    if any(got != kind for got, _ in found.values()):
+        raise GitError("mismatch")
+    return {oid: content for oid, (_, content) in found.items()}
 
 
 def _read_blobs(repo: str, oids: list[str]) -> dict:
@@ -426,32 +439,42 @@ def _blob_sizes(repo: str, oids: list[str]) -> dict:
         raise GitError("cat-file")
     sizes = {}
     for oid, line in zip(oids, lines):
-        fields = line.split()
-        if fields == [oid.encode(), b"missing"]:
+        if line == oid.encode() + b" missing":
             continue
+        fields = line.split(b" ")
         if len(fields) != 3 or fields[0] != oid.encode() or fields[1] != b"blob" or not fields[2].isdigit():
             raise GitError("cat-file")
         sizes[oid] = int(fields[2])
     return sizes
 
 
-def _resolve_commit(repo: str, name: str) -> str:
-    """The full id of the commit a name stands for. A name that stands for a
-    tree or a file ("HEAD:dir", "HEAD^{tree}") is refused. It is resolved
-    first and peeled second, by id: with "^{commit}" appended to the name
-    itself, "HEAD:dir" would look up a path called "dir^{commit}"."""
+def _resolve_commit(repo: str, name: str) -> tuple:
+    """(full id, raw content) of the commit a name stands for.
+
+    git is asked one thing: which object the name stands for. From there the
+    scanner reads that object itself, checked by its hash. A commit is the
+    answer. An annotated tag is followed to what it tags, by reading the tag.
+    A tree or a file is refused. A name that is already a full id must be the
+    id of a commit: it stands for itself, so nothing git says can change it.
+    """
     # "-..." git would take for an option. ":" selects by path, in a commit
     # ("HEAD:dir") or in the index (":file"), or searches messages (":/text"):
     # none of them names a commit by what the repository's history holds.
     if name.startswith("-") or ":" in name:
         raise GitError("rev-parse")
-    first = _git(repo, "rev-parse", "--verify", "--quiet", name).decode().strip()
-    if not _OBJECT_ID.fullmatch(first) or (_OBJECT_ID.fullmatch(name) and first != name):
-        raise GitError("rev-parse")               # a full id stands for itself or for nothing
-    sha = _git(repo, "rev-parse", "--verify", "--quiet", first + "^{commit}").decode().strip()
-    if not _OBJECT_ID.fullmatch(sha):
+    given_as_id = _OBJECT_ID.fullmatch(name) is not None
+    oid = name if given_as_id else _git(repo, "rev-parse", "--verify", "--quiet", name).decode().strip()
+    if not _OBJECT_ID.fullmatch(oid):
         raise GitError("rev-parse")
-    return sha
+    for _ in range(8):                             # a tag of a tag of a tag: more than this is not a release
+        kind, content = _read_any(repo, [oid]).get(oid, (None, b""))
+        if kind == b"commit":
+            return oid, content
+        tagged = re.match(rb"object ([0-9a-f]+)\n", content)
+        if kind != b"tag" or given_as_id or tagged is None or len(tagged.group(1)) != len(oid):
+            break
+        oid = tagged.group(1).decode()
+    raise GitError("rev-parse")
 
 
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -501,8 +524,9 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
     skipped directory, a link, a submodule), or its own checked content (a
     binary, a file longer than the size limit). So an exit of 0 says that
     every path of the commit was either searched or left out for such a
-    reason. The one thing taken from git on trust is which commit a name
-    stands for; a full id stands for itself.
+    reason. The one thing taken from git on trust is which object a NAME
+    stands for (a branch, HEAD, a tag); a full id is not a name and is read
+    as given.
 
     Every file not left out by name is read whole, whatever its size.
 
@@ -510,11 +534,10 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
     A DIRECTORY of the commit that is not here (a partial clone made without
     trees) cannot be listed at all, and that is an error: GitError.
     """
-    sha = _resolve_commit(repo, commit)
-    head = _read_objects(repo, [sha], b"commit").get(sha)
-    first_line = re.match(rb"tree ([0-9a-f]+)\n", head or b"")
+    sha, head = _resolve_commit(repo, commit)
+    first_line = re.match(rb"tree ([0-9a-f]+)\n", head)
     if first_line is None or len(first_line.group(1)) != len(sha):
-        raise GitError("tree-missing" if head is None else "mismatch")
+        raise GitError("mismatch")
     inv = _Inventory(max_bytes)
     candidates, level = [], [(b"", first_line.group(1).decode())]
     while level:                                   # one `git cat-file` per depth of the tree

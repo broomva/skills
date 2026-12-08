@@ -110,8 +110,9 @@ read, so the inventory is of that commit and of nothing else:
   of the search only on something that was checked this way: its name or
   kind, or its own content. So exit 0 says every path of the commit was
   searched or was left out for a reason the inventory gives. What is taken
-  from git on trust is which commit a name stands for, and a full commit id
-  stands only for itself;
+  from git on trust is which object a name stands for: a branch, `HEAD`, a
+  tag. A full commit id is not a name: it is read as given, and must be a
+  commit;
 - a symbolic link and a submodule are entries of the tree: they are listed
   and not followed. Inventory a submodule in its own repository.
 
@@ -216,8 +217,11 @@ Check that it ended with exit status 0 before going on: 3 means the inventory
 has a hole, 2 that there is none. Then, as a separate step:
 
 ```bash
-git diff "<base commit>" "<migrated commit>"
+git --no-replace-objects diff "<base commit>" "<migrated commit>"
 ```
+
+`--no-replace-objects` keeps the diff on the same commits the inventories
+were taken of, whatever replacements the repository holds locally.
 
 No tool compares the two
 inventories for you, because a comparison of names cannot tell a fallback from
@@ -229,8 +233,8 @@ inventories beside it and answer each of these in the pull request:
 | Does every classical name the plan said would go still appear? Where? | The findings for each file the plan named, in both inventories |
 | Is a classical name on a line the change added or edited? A fallback kept on purpose, or a new use? | `git diff`. The counts in `summary` cannot tell: one use replacing another leaves them unchanged |
 | Is each hybrid or post-quantum name in the second inventory code or configuration in use, and not a note or a comment? | The line each new finding points to |
-| Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git diff --stat -M "<base commit>" "<migrated commit>"`, and `files` in both inventories |
-| Did the change touch a file the scanner did not read? What is in it? | `git diff --name-only "<base commit>" "<migrated commit>"`, against `files` in the second inventory, which lists every path of the commit and gives the reason for each one not read |
+| Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git --no-replace-objects diff --stat -M "<base commit>" "<migrated commit>"`, and `files` in both inventories |
+| Did the change touch a file the scanner did not read? What is in it? | `git --no-replace-objects diff --name-only "<base commit>" "<migrated commit>"`, against `files` in the second inventory, which lists every path of the commit and gives the reason for each one not read |
 | Did anything stop being read between the two inventories, or start? | `files_skipped` and `files` in both |
 
 The most common first step keeps the classical group as a fallback on the line
@@ -329,7 +333,10 @@ a real peer will. Do each of these that applies and record what happened:
     classical name that was removed instead (`-groups X25519`, or
     `-o KexAlgorithms=curve25519-sha256`). The base deployment accepts it and
     the migrated one refuses it, while the command of step 5c still completes
-    against the migrated one.
+    against the migrated one. For a classical group `openssl` prints no
+    `Negotiated TLS1.3 group` line: acceptance is exit status 0 with
+    `New, TLSv1.3, Cipher is` and a cipher, and the group is named in a
+    `Peer Temp Key` line.
 - **Interoperability.** Connect with a real client the project's users run, and
   with one that lacks post-quantum support. Whether the second connects or is
   refused must match the fallback decision the owner made.

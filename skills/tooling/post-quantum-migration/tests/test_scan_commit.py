@@ -313,14 +313,72 @@ def test_a_binary_file_over_the_size_limit_is_listed_as_binary(repo):
     assert ci.scan_commit(str(root), head, max_bytes=1000)["files"]["blob.bin"] == "binary"
 
 
-def test_a_full_id_stands_for_itself_or_for_nothing(repo, monkeypatch):
+def test_a_full_id_is_read_as_given_and_git_is_not_asked_what_it_stands_for(repo, monkeypatch):
+    # Whatever `git rev-parse` would say, a full id is the commit that is read.
     root, head = repo
     other = commit(root, {"more.py": "ES384\n"})
+    real, asked = ci._git, []
+
+    def fake(repo_, *args, stdin=None):
+        if args[0] == "rev-parse":
+            asked.append(args)
+            return (other + "\n").encode()
+        return real(repo_, *args, stdin=stdin)
+    monkeypatch.setattr(ci, "_git", fake)
+    inv = ci.scan_commit(str(root), head)
+    assert inv["commit"] == head and not asked and "more.py" not in inv["files"]
+
+
+def test_a_name_is_resolved_once_and_then_only_objects_are_read(repo, monkeypatch):
+    # For a name, git is asked once which object it stands for. A second
+    # answer, were one asked for, could name a different commit.
+    root, head = repo
+    other = commit(root, {"more.py": "ES384\n"})
+    git(root, "tag", "-a", "v1", "-m", "release", head)
+    real, asked = ci._git, []
+
+    def fake(repo_, *args, stdin=None):
+        if args[0] == "rev-parse":
+            asked.append(args)
+            if len(asked) > 1:
+                return (other + "\n").encode()
+        return real(repo_, *args, stdin=stdin)
+    monkeypatch.setattr(ci, "_git", fake)
+    assert ci.scan_commit(str(root), "v1")["commit"] == head and len(asked) == 1
+
+
+def test_a_tag_of_a_tag_is_followed_by_reading_the_tags(repo):
+    root, head = repo
+    git(root, "tag", "-a", "inner", "-m", "inner", head)
+    git(root, "tag", "-a", "outer", "-m", "outer", "inner")
+    assert ci.scan_commit(str(root), "outer")["commit"] == head
+
+
+def test_a_full_id_that_is_not_a_commit_is_refused(repo):
+    root, head = repo
+    git(root, "tag", "-a", "v1", "-m", "release", head)
+    for name in (git(root, "rev-parse", "v1"), git(root, "rev-parse", f"{head}^{{tree}}"),
+                 git(root, "rev-parse", f"{head}:app/main.py"), "0" * 40):
+        with pytest.raises(ci.GitError):
+            ci.scan_commit(str(root), name)
+
+
+@pytest.mark.parametrize("pad", [lambda h: b" " + h, lambda h: h + b" ", lambda h: h.replace(b" ", b"  ", 1),
+                                 lambda h: h.replace(b" ", b"\t", 1), lambda h: h + b"\r"],
+                         ids=["leading-space", "trailing-space", "two-spaces", "tab", "carriage-return"])
+def test_a_reply_header_that_is_not_byte_for_byte_what_git_writes_is_an_error(repo, monkeypatch, pad):
+    root, head = repo
     real = ci._git
-    monkeypatch.setattr(ci, "_git", lambda repo_, *args, stdin=None: (
-        (other + "\n").encode() if args[0] == "rev-parse" else real(repo_, *args, stdin=stdin)))
+
+    def fake(repo_, *args, stdin=None):
+        out = real(repo_, *args, stdin=stdin)
+        if args[:2] != ("cat-file", "--batch"):
+            return out
+        header, _, rest = out.partition(b"\n")
+        return pad(header) + b"\n" + rest
+    monkeypatch.setattr(ci, "_git", fake)
     with pytest.raises(ci.GitError):
-        ci.scan_commit(str(root), head)                   # asked for one commit, told another
+        ci.scan_commit(str(root), head)
 
 
 def test_many_files_are_read_in_batches(repo, monkeypatch):
