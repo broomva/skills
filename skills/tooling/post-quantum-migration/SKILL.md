@@ -102,6 +102,12 @@ read, so the inventory is of that commit and of nothing else:
   when you run the command; the id that was read is in the inventory;
 - a file is read as git stores it. One kept in Git LFS is read as its
   pointer, and a filter that rewrites files on checkout is not applied;
+- the commit, each directory of it and each file that is read are raw git
+  objects, and each is checked against the id that names it, which is the
+  hash of its content. An answer from git that is cut short, or is not the
+  object asked for, is an error and not an inventory. What is taken from git
+  on trust is which commit a name stands for, and how large a file is before
+  it is read;
 - a symbolic link and a submodule are entries of the tree: they are listed
   and not followed. Inventory a submodule in its own repository.
 
@@ -188,11 +194,13 @@ blocked item written down is a result; a silent gap is not.
 Four things, all for the same commit. Put each in the pull request.
 
 **a. The project's tests.** Push the commit and let the project's CI run its
-tests. If the project has no CI, run its test command in a fresh clone of the
-commit (`git clone` it to a temporary directory and check the commit out), not
-in your working tree: an uncommitted edit, an ignored file or a variable in
-your shell can make a test pass there that fails for everyone else. Record
-which commit the run was on.
+tests, and record which commit the run was on. A run on your own machine is
+weaker evidence, however it is set up: an uncommitted edit, an ignored file
+or a variable in your shell (a search path that points back at your working
+tree, for one) can make a test pass there that fails for everyone else. If
+the project has no CI, say so in the pull request, and say which commit, which
+directory and which environment the tests ran in, so the reviewer can weigh
+it.
 
 **b. The inventory, before and after, read against the change.**
 
@@ -422,7 +430,7 @@ use that project's own equivalents.
 | "The scan is clean, so we're done." | Read `files_skipped` and the list above. A clean scan of what it could read is not a clean system. |
 | "The counts went down, ship it." | A count cannot tell one use replacing another. Read the diff. |
 | "The tests pass, ship it." | Tests show the old behaviour survived. The handshake and the dogfood steps show the new one exists. |
-| "The tests pass on my machine." | In which tree, with which variables set? A run counts when it is on the commit: CI, or a fresh clone. |
+| "The tests pass on my machine." | In which tree, with which variables set? The run that counts is the project's CI on the commit. Anything else, describe. |
 | "The handshake printed the group." | With which exit status, against which commit, deployed where? Run it against the base once to see it fail. |
 | "That finding is only a deny list." | Then say so in the pull request. The scanner cannot tell, and the reviewer should not have to. |
 | "I'll remove the old algorithm now and add the new one next." | Replace, show it works, then remove. |

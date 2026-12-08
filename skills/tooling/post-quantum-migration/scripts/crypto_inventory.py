@@ -35,6 +35,7 @@ Exit codes
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -329,7 +330,10 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
 
 
 _GIT_TIMEOUT = 600
-_BATCH_BYTES = 32_000_000     # of file content per `git cat-file` call; one file larger than this is a batch of its own
+# File contents are asked for this many bytes at a time; one file larger than
+# this is a batch of its own. It bounds one answer from git, not the memory the
+# scan uses: the findings of the whole commit are held until it is written.
+_BATCH_BYTES = 32_000_000
 
 
 class GitError(Exception):
@@ -363,15 +367,23 @@ def _git(repo: str, *args: str, stdin: bytes | None = None) -> bytes:
     return done.stdout
 
 
-def _read_blobs(repo: str, oids: list[str]) -> dict:
-    """Contents of the given blobs, from one `git cat-file --batch`. One that
-    is not in the object store is simply absent from the answer.
+def _object_id(kind: bytes, content: bytes, hex_length: int) -> str:
+    """The id git gives an object: the hash of its kind, its length and its content."""
+    digest = hashlib.sha1 if hex_length == 40 else hashlib.sha256
+    return digest(kind + b" " + str(len(content)).encode() + b"\x00" + content).hexdigest()
 
-    The answer is checked against what was asked: one reply per id, in order,
-    each content as long as its header says and followed by its newline. An
-    answer that is cut short would otherwise read as an empty file.
+
+def _read_objects(repo: str, oids: list[str], kind: bytes) -> dict:
+    """The raw content of the given objects, from one `git cat-file --batch`.
+    One that is not in the object store is simply absent from the answer.
+
+    Nothing git says here is taken on trust. There must be one reply per id,
+    in order, each as long as its header says, and the content of each must
+    HASH TO THE ID IT WAS ASKED FOR BY. An object's id is the hash of its
+    content, so a reply that is cut short, padded, swapped with another or
+    simply wrong does not pass, whatever shape it has.
     """
-    out, pos, blobs = _git(repo, "cat-file", "--batch", stdin=("\n".join(oids) + "\n").encode()), 0, {}
+    out, pos, found = _git(repo, "cat-file", "--batch", stdin=("\n".join(oids) + "\n").encode()), 0, {}
     for oid in oids:
         end = out.find(b"\n", pos)
         header = out[pos:end].split() if end >= 0 else []
@@ -383,15 +395,38 @@ def _read_blobs(repo: str, oids: list[str]) -> dict:
         if len(header) != 3 or not header[2].isdigit():
             raise GitError("cat-file")
         size = int(header[2])
-        if out[pos + size:pos + size + 1] != b"\n":
+        content = out[pos:pos + size]
+        if len(content) != size or out[pos + size:pos + size + 1] != b"\n":
             raise GitError("cat-file")
-        if header[1] != b"blob":                      # only file contents were asked for
-            raise GitError("cat-file")
-        blobs[oid] = out[pos:pos + size]
+        if header[1] != kind or _object_id(kind, content, len(oid)) != oid:
+            raise GitError("mismatch")
+        found[oid] = content
         pos += size + 1
     if pos != len(out):
         raise GitError("cat-file")
-    return blobs
+    return found
+
+
+def _read_blobs(repo: str, oids: list[str]) -> dict:
+    return _read_objects(repo, oids, b"blob")
+
+
+def _blob_sizes(repo: str, oids: list[str]) -> dict:
+    """The size git reports for each file content, without reading it. Used
+    only to leave a file over the size limit unread; what IS read is checked
+    by its hash. One that is not in the object store is absent from the answer."""
+    lines = _git(repo, "cat-file", "--batch-check", stdin=("\n".join(oids) + "\n").encode()).split(b"\n")
+    if len(lines) != len(oids) + 1 or lines[-1] != b"":
+        raise GitError("cat-file")
+    sizes = {}
+    for oid, line in zip(oids, lines):
+        fields = line.split()
+        if fields == [oid.encode(), b"missing"]:
+            continue
+        if len(fields) != 3 or fields[0] != oid.encode() or fields[1] != b"blob" or not fields[2].isdigit():
+            raise GitError("cat-file")
+        sizes[oid] = int(fields[2])
+    return sizes
 
 
 def _resolve_commit(repo: str, name: str) -> str:
@@ -405,36 +440,41 @@ def _resolve_commit(repo: str, name: str) -> str:
     if name.startswith("-") or ":" in name:
         raise GitError("rev-parse")
     first = _git(repo, "rev-parse", "--verify", "--quiet", name).decode().strip()
-    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", first):
+    if not _OBJECT_ID.fullmatch(first):
         raise GitError("rev-parse")
     sha = _git(repo, "rev-parse", "--verify", "--quiet", first + "^{commit}").decode().strip()
-    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha):
+    if not _OBJECT_ID.fullmatch(sha):
         raise GitError("rev-parse")
     return sha
 
 
-_FILE_MODES = (b"100644", b"100755", b"100664", b"120000")       # a file, an executable, an old group-writable file, a link
-_OBJECT_ID = re.compile(rb"[0-9a-f]{40}|[0-9a-f]{64}")
+_OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_TREE, _SUBMODULE, _LINK = b"40000", b"160000", b"120000"
+_FILE_MODES = (b"100644", b"100755", b"100664")       # a file, an executable, an old group-writable file
 
 
-def _tree_record(record: bytes) -> tuple:
-    """One record of `git ls-tree -r -l -z`: "<mode> <type> <id> <size>\\t<path>".
+def _tree_entries(content: bytes, id_bytes: int) -> list:
+    """(mode, name, id) for each entry of a raw tree object:
+    "<mode> <name>\\0<id as bytes>", one after another.
 
-    A file or a link is a blob with a size, or "BAD" where its content is not
-    in the object store. A submodule is a commit with mode 160000 and "-" for
-    a size. Anything else is not a record git writes, and reading on would
-    file a real path under the wrong heading.
+    A name is one path component. A tree whose entry is named "", ".", ".."
+    or holds a "/" is not one git writes, and would put a path outside the
+    tree into the inventory: such a tree is refused, and so is a mode git
+    does not use or a name that appears twice.
     """
-    meta, tab, path = record.partition(b"\t")
-    fields = meta.split()
-    if not tab or not path or len(fields) != 4:
-        raise GitError("ls-tree")
-    mode, otype, oid, size = fields
-    is_file = otype == b"blob" and mode in _FILE_MODES and (size.isdigit() or size == b"BAD")
-    is_submodule = otype == b"commit" and mode == b"160000" and size == b"-"
-    if not _OBJECT_ID.fullmatch(oid) or not (is_file or is_submodule):
-        raise GitError("ls-tree")
-    return mode, otype, oid, size, path
+    entries, names, pos = [], set(), 0
+    while pos < len(content):
+        space, nul = content.find(b" ", pos), content.find(b"\x00", pos)
+        if space < 0 or nul < space or nul + 1 + id_bytes > len(content):
+            raise GitError("mismatch")
+        mode, name = content[pos:space], content[space + 1:nul]
+        if (mode not in (_TREE, _SUBMODULE, _LINK) + _FILE_MODES or name in (b"", b".", b"..")
+                or b"/" in name or name in names):
+            raise GitError("mismatch")
+        names.add(name)
+        entries.append((mode, name, content[nul + 1:nul + 1 + id_bytes].hex()))
+        pos = nul + 1 + id_bytes
+    return entries
 
 
 def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
@@ -448,40 +488,55 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
     A symbolic link and a submodule are entries of the tree and are listed,
     not followed. The inventory records the commit's full id.
 
+    The commit, every directory of it and every file that is read are raw git
+    objects, each checked against the id that names it (see _read_objects).
+    So the only things taken from git on trust are which commit a name stands
+    for, and how large a file is before it is read.
+
     A FILE whose content is not in this object store is listed as unreadable.
     A DIRECTORY of the commit that is not here (a partial clone made without
     trees) cannot be listed at all, and that is an error: GitError.
     """
     sha = _resolve_commit(repo, commit)
+    head = _read_objects(repo, [sha], b"commit").get(sha)
+    first_line = re.match(rb"tree ([0-9a-f]+)\n", head or b"")
+    if first_line is None or len(first_line.group(1)) != len(sha):
+        raise GitError("tree-missing" if head is None else "mismatch")
     inv = _Inventory(max_bytes)
-    wanted, seen = [], set()
-    # --full-tree: the whole commit, whichever directory of the repository was named.
-    listing = _git(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", sha)
-    if listing and not listing.endswith(b"\x00"):         # every record ends with a NUL: this one was cut short
-        raise GitError("ls-tree")
-    for record in listing.split(b"\x00")[:-1]:
-        mode, otype, oid, size, path = _tree_record(record)
-        # surrogateescape keeps two paths apart that differ only in bytes
-        # that are not UTF-8; "replace" would give both the same name.
-        rel = path.decode("utf-8", errors="surrogateescape")
-        if rel in seen:                               # a tree names each path once
-            raise GitError("ls-tree")
-        seen.add(rel)
-        if mode == b"120000":
-            inv.skip(rel, "symlink")
-        elif otype != b"blob":
-            inv.skip(rel, "submodule")
-        elif any(part in SKIP_DIRS for part in rel.split("/")[:-1]):
-            inv.skip(rel, "in-skipped-directory")
+    candidates, level = [], [(b"", first_line.group(1).decode())]
+    while level:                                   # one `git cat-file` per depth of the tree
+        trees = _read_objects(repo, sorted({oid for _, oid in level}), b"tree")
+        below = []
+        for prefix, oid in level:
+            if oid not in trees:
+                raise GitError("tree-missing")
+            for mode, name, entry in _tree_entries(trees[oid], len(sha) // 2):
+                # surrogateescape keeps two paths apart that differ only in bytes
+                # that are not UTF-8; "replace" would give both the same name.
+                rel = (prefix + name).decode("utf-8", errors="surrogateescape")
+                if mode == _TREE:
+                    below.append((prefix + name + b"/", entry))
+                elif mode == _LINK:
+                    inv.skip(rel, "symlink")
+                elif mode == _SUBMODULE:
+                    inv.skip(rel, "submodule")
+                elif any(part in SKIP_DIRS for part in rel.split("/")[:-1]):
+                    inv.skip(rel, "in-skipped-directory")
+                elif inv.skip_reason(rel, None):
+                    inv.skip(rel, inv.skip_reason(rel, None))
+                else:
+                    candidates.append((rel, entry))
+        level = below
+    sizes = _blob_sizes(repo, sorted({oid for _, oid in candidates})) if candidates else {}
+    wanted = []
+    for rel, oid in candidates:
+        # A file whose content is not in this object store has no size. It is
+        # asked for anyway, and comes back as unreadable.
+        reason = inv.skip_reason(rel, sizes.get(oid))
+        if reason:
+            inv.skip(rel, reason)
         else:
-            # git gives no size for a file whose content is not in this object
-            # store. It is asked for anyway, and comes back as unreadable.
-            length = int(size) if size.isdigit() else 0
-            reason = inv.skip_reason(rel, length)
-            if reason:
-                inv.skip(rel, reason)
-            else:
-                wanted.append((rel, length, oid.decode(), size.isdigit()))
+            wanted.append((rel, sizes.get(oid, 0), oid))
     start = 0
     while start < len(wanted):
         end, total = start, 0
@@ -489,14 +544,12 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
             total += wanted[end][1]
             end += 1
         batch, start = wanted[start:end], end
-        contents = _read_blobs(repo, sorted({oid for _, _, oid, _ in batch}))
-        for rel, length, oid, sized in batch:
-            if oid not in contents:
-                inv.skip(rel, "unreadable")        # not in this object store, e.g. a partial clone
-            elif sized and len(contents[oid]) != length:
-                raise GitError("cat-file")         # the listing and the content disagree about this file
-            else:
+        contents = _read_blobs(repo, sorted({oid for _, _, oid in batch}))
+        for rel, _, oid in batch:
+            if oid in contents:
                 inv.add(rel, contents[oid])
+            else:
+                inv.skip(rel, "unreadable")        # not in this object store, e.g. a partial clone
     return dict(inv.result(), commit=sha)
 
 
@@ -515,6 +568,21 @@ def _size_limit(text: str) -> int:
     return value
 
 
+def _to_stdout(text: str) -> bool:
+    """Write to standard output, the one way for every command. False when it
+    could not all be written: a reader that went away, a full disk."""
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()                         # the failure is found here, not when Python exits
+        return True
+    except OSError:
+        # Python would try the write again on its way out and exit with a
+        # status of its own. Nothing more goes to this stream.
+        sys.stdout = open(os.devnull, "w")
+        print("error: the output could not be written to standard output", file=sys.stderr)
+        return False
+
+
 def _main(argv: list[str] | None = None) -> int:
     ap = _Parser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -527,11 +595,8 @@ def _main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "rules":
-        json.dump([{"rule": r, "family": f, "category": c, "status": s_} for r, f, c, s_, _ in RULES],
-                  sys.stdout, indent=2)
-        sys.stdout.write("\n")
-        sys.stdout.flush()
-        return 0
+        table = [{"rule": r, "family": f, "category": c, "status": s_} for r, f, c, s_, _ in RULES]
+        return 0 if _to_stdout(json.dumps(table, indent=2) + "\n") else 2
 
     if args.cmd == "scan":
         if not os.path.isdir(args.root):
@@ -554,9 +619,11 @@ def _main(argv: list[str] | None = None) -> int:
             except GitError as failed:
                 # Neither the repository nor the commit is repeated.
                 reason = {"rev-parse": "git does not know that commit in that repository",
-                          "ls-tree": "git could not list every directory of that commit; "
-                                     "a clone made without them cannot be inventoried",
-                          "cat-file": "git's answer for the contents of the files was not complete",
+                          "tree-missing": "a directory of that commit is not in this repository; "
+                                          "a clone made without them cannot be inventoried",
+                          "cat-file": "git's answer for the objects of that commit was not complete",
+                          "mismatch": "an object git returned is not the one its id names, "
+                                      "or is not one git writes",
                           "not-run": "git could not be run",
                           "timed-out": "git did not answer in time",
                           }.get(failed.args[0], f"git {failed.args[0]} failed")
@@ -576,16 +643,8 @@ def _main(argv: list[str] | None = None) -> int:
                     except OSError:
                         pass
                 raise
-        else:
-            try:
-                sys.stdout.write(text)
-                sys.stdout.flush()                 # a reader that went away is an error, found here
-            except OSError:
-                # Python would try the write again on its way out and exit
-                # with a status of its own. Nothing more goes to this stream.
-                sys.stdout = open(os.devnull, "w")
-                print("error: the inventory could not be written to standard output", file=sys.stderr)
-                return 2
+        elif not _to_stdout(text):
+            return 2
         src = inv["summary"]["source"]
         classical = sum(src.get(k, 0) for k in CLASSICAL)
         post_quantum = sum(src.get(k, 0) for k in POST_QUANTUM)

@@ -335,7 +335,8 @@ def test_cli_exits_2_when_a_directory_of_the_commit_is_not_in_the_repository(rep
     git(tmp_path, "clone", "-q", "--filter=tree:1", "--no-checkout", f"file://{root}", str(clone))
     out = tmp_path / "inv.json"
     r = run_cli("scan", str(clone), "--commit", head, "--out", str(out))
-    assert r.returncode == 2 and "could not list every directory" in r.stderr and r.stdout == "" and not out.exists()
+    assert r.returncode == 2 and "a directory of that commit is not in this repository" in r.stderr
+    assert r.stdout == "" and not out.exists()
 
 
 def test_cli_exits_3_when_the_commit_holds_nothing_the_scanner_reads(repo, tmp_path):
@@ -432,35 +433,109 @@ def test_a_file_content_answer_that_is_not_whole_is_an_error_not_an_empty_file(r
         ci.scan_commit(str(root), head)
 
 
-@pytest.mark.parametrize("change", [
-    lambda out: out[:-1],                                 # the last record lost its end
-    lambda out: out[:len(out) // 2],
-    lambda out: out.replace(b"\t", b" ", 1),              # a record with no path
-], ids=["no-final-nul", "half", "no-path"])
-def test_a_tree_listing_that_is_not_whole_is_an_error_not_a_shorter_tree(repo, monkeypatch, change):
+def tamper(monkeypatch, old: bytes, new: bytes):
+    """Every answer from `git cat-file --batch` has `old` replaced by `new`:
+    a reply that is whole and well-formed, and is not the object asked for."""
+    real, seen = ci._git, []
+
+    def fake(repo_, *args, stdin=None):
+        out = real(repo_, *args, stdin=stdin)
+        if args[:2] == ("cat-file", "--batch") and old in out:
+            seen.append(1)
+            return out.replace(old, new)
+        return out
+    monkeypatch.setattr(ci, "_git", fake)
+    return seen
+
+
+@pytest.mark.parametrize("old,new", [
+    (b"RS256", b"RS257"),                                 # a file's content, same length
+    (b"alg = 'RS256'", b"alg = 'none!'"),                 # ... with the name taken out of it
+    (b"main.py", b"main.px"),                             # a directory's listing: a file renamed
+    (b"100644 main.py", b"160000 main.py"),               # ... a file turned into a submodule
+    (b"deploy", b"vendor"),                               # ... a directory moved under a skipped name
+    (b"\nauthor ", b"\nAuthor "),                         # the commit itself
+], ids=["file-content", "file-emptied", "file-renamed", "file-as-submodule", "directory-renamed", "commit"])
+def test_an_answer_that_is_whole_and_is_not_the_object_asked_for_is_an_error(repo, monkeypatch, old, new):
+    # Each of these has the right shape. Read on trust, each would hide a name
+    # or file it under another path. An object's id is the hash of its
+    # content, so none of them matches the id it was asked for by.
     root, head = repo
-    cut_git(monkeypatch, "ls-tree", change)
+    assert ci.scan_commit(str(root), head)["files_scanned"] == 2
+    seen = tamper(monkeypatch, old, new)
+    with pytest.raises(ci.GitError) as failed:
+        ci.scan_commit(str(root), head)
+    assert seen and failed.value.args == ("mismatch",)
+
+
+def test_the_id_computed_is_the_one_git_computes(repo):
+    root, head = repo
+    for kind, name in (("blob", f"{head}:app/main.py"), ("tree", f"{head}^{{tree}}"), ("commit", head)):
+        oid = git(root, "rev-parse", name)
+        raw = subprocess.run(["git", "-C", str(root), "cat-file", kind, oid], capture_output=True, check=True).stdout
+        assert ci._object_id(kind.encode(), raw, len(oid)) == oid
+
+
+def test_a_repository_that_uses_sha256_ids_is_read_and_checked(tmp_path, monkeypatch):
+    root = tmp_path / "sha256"
+    root.mkdir()
+    made = subprocess.run(["git", "-C", str(root), "init", "-q", "--object-format=sha256"], capture_output=True)
+    if made.returncode != 0:
+        pytest.skip("this git cannot make a sha256 repository")
+    head = commit(root, {"app/main.py": "alg = 'RS256'\n"})
+    assert len(head) == 64 and names(ci.scan_commit(str(root), head)) == [("app/main.py", "RS256")]
+    tamper(monkeypatch, b"RS256", b"RS257")
     with pytest.raises(ci.GitError):
         ci.scan_commit(str(root), head)
 
 
-@pytest.mark.parametrize("change", [
-    lambda out: out.replace(b" blob ", b" bogus ", 1),                 # a type git does not write
-    lambda out: out.replace(b" blob ", b" commit ", 1),                # a file's mode with a submodule's type
-    lambda out: out.replace(b" blob ", b" tree ", 1),
-    lambda out: out.replace(b"100644 ", b"160000 ", 1),                # a submodule's mode with a file's type
-    lambda out: out.replace(b"100644 ", b"100000 ", 1),                # a mode git does not write
-    lambda out: __import__("re").sub(rb" +\d+\t", b" bogus\t", out, count=1),    # a size that is not one
-    lambda out: __import__("re").sub(rb" +\d+\t", b" -\t", out, count=1),        # a submodule's size on a file
-    lambda out: __import__("re").sub(rb" [0-9a-f]{40} ", b" " + b"z" * 40 + b" ", out, count=1),   # not an id
-    lambda out: out + out,                                             # every path twice
-], ids=["bogus-type", "file-as-commit", "file-as-tree", "submodule-mode", "bogus-mode", "bogus-size",
-        "dash-size", "bad-id", "duplicate-paths"])
-def test_a_tree_record_git_does_not_write_is_an_error_not_a_skipped_file(repo, monkeypatch, change):
-    # Read loosely, a record with the wrong type files a real path under
-    # "submodule", and its names never reach the inventory.
+def raw_tree(repo, *entries):
+    """Write a tree object exactly as given, whether or not git would."""
+    body = b"".join(mode + b" " + name + b"\x00" + bytes.fromhex(oid) for mode, name, oid in entries)
+    tree = subprocess.run(["git", "-C", str(repo), "hash-object", "-t", "tree", "--literally", "-w", "--stdin"],
+                          input=body, capture_output=True, check=True).stdout.decode().strip()
+    return subprocess.run(["git", "-C", str(repo), "commit-tree", tree, "-m", "crafted"], capture_output=True,
+                          check=True, env=ENV).stdout.decode().strip()
+
+
+@pytest.mark.parametrize("mode,name", [
+    (b"100644", b".."), (b"100644", b"."), (b"100644", b""), (b"100644", b"../outside.py"),
+    (b"100644", b"/home/demo/private-checkout/config.txt"), (b"100644", b"app/main.py"),
+    (b"100000", b"odd.py"), (b"40000", b".."),
+], ids=["dot-dot", "dot", "empty", "up-and-out", "absolute", "holds-a-slash", "mode-git-does-not-use", "dot-dot-dir"])
+def test_a_tree_git_would_not_write_is_refused(repo, mode, name):
+    # A real object in a real repository, so its hash is right. Its entry
+    # would put a path outside the tree, or one that is not a single name,
+    # into the inventory.
     root, head = repo
-    cut_git(monkeypatch, "ls-tree", change)
+    blob = git(root, "rev-parse", f"{head}:app/main.py")
+    crafted = raw_tree(root, (mode, name, blob))
+    with pytest.raises(ci.GitError) as failed:
+        ci.scan_commit(str(root), crafted)
+    assert failed.value.args == ("mismatch",)
+
+
+def test_a_tree_that_names_one_path_twice_is_refused(repo):
+    root, head = repo
+    blob = git(root, "rev-parse", f"{head}:app/main.py")
+    crafted = raw_tree(root, (b"100644", b"a.py", blob), (b"100644", b"a.py", blob))
+    with pytest.raises(ci.GitError):
+        ci.scan_commit(str(root), crafted)
+
+
+@pytest.mark.parametrize("content", [b"100644 a.py\x00" + b"\x01" * 19, b"100644 a.py", b"100644a.py\x00" + b"\x01" * 20,
+                                     b"\x00" + b"\x01" * 20], ids=["short-id", "no-nul", "no-space", "no-mode"])
+def test_a_tree_object_that_does_not_parse_is_refused(content):
+    with pytest.raises(ci.GitError):
+        ci._tree_entries(content, 20)
+
+
+def test_a_size_answer_that_is_not_whole_is_an_error(repo, monkeypatch):
+    root, head = repo
+    real = ci._git
+    monkeypatch.setattr(ci, "_git", lambda repo_, *args, stdin=None: (
+        real(repo_, *args, stdin=stdin).split(b"\n", 1)[0] + b"\n" if args[:2] == ("cat-file", "--batch-check")
+        else real(repo_, *args, stdin=stdin)))
     with pytest.raises(ci.GitError):
         ci.scan_commit(str(root), head)
 
@@ -507,6 +582,15 @@ def test_cli_exits_2_and_writes_nothing_when_gits_answer_is_cut_short(repo, tmp_
     assert ci.main(["scan", str(root), "--commit", head, "--out", str(out)]) == 2
     printed = capsys.readouterr()
     assert "was not complete" in printed.err and printed.out == "" and not out.exists()
+
+
+def test_cli_exits_2_and_writes_nothing_when_an_object_is_not_the_one_asked_for(repo, tmp_path, monkeypatch, capsys):
+    root, head = repo
+    tamper(monkeypatch, b"RS256", b"RS257")
+    out = tmp_path / "inv.json"
+    assert ci.main(["scan", str(root), "--commit", head, "--out", str(out)]) == 2
+    printed = capsys.readouterr()
+    assert "is not the one its id names" in printed.err and printed.out == "" and not out.exists()
 
 
 # --- the command line ---------------------------------------------------------

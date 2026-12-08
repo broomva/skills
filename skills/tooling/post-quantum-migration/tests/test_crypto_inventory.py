@@ -616,12 +616,15 @@ def test_no_error_message_repeats_a_path(tmp_path, capsys):
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs a file-size limit on the child process")
-def test_an_inventory_that_standard_output_could_not_take_is_exit_2(tmp_path):
+@pytest.mark.parametrize("command", ["scan", "rules"])
+def test_output_that_standard_output_could_not_take_is_exit_2(tmp_path, command):
+    # Every command writes through one function, so each fails the same way.
     import resource
     make_tree(tmp_path / "proj", {"main.py": "RS256\n" * 50})
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "crypto_inventory.py")
+    args = ["scan", str(tmp_path / "proj")] if command == "scan" else ["rules"]
     with open(tmp_path / "stdout.json", "wb") as sink:
-        r = subprocess.run([sys.executable, "-B", script, "scan", str(tmp_path / "proj")], stdout=sink,
+        r = subprocess.run([sys.executable, "-B", script, *args], stdout=sink,
                            stderr=subprocess.PIPE, text=True, timeout=60,
                            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (100, 100)))
     assert r.returncode == 2 and r.stderr.count("error:") == 1 and "standard output" in r.stderr
