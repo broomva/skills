@@ -1,0 +1,60 @@
+name: test-pqc-migrate
+
+# Test gate for the `pqc-migrate` skill (skills/tooling/pqc-migrate/).
+# Path-filtered so it runs only when that skill changes.
+#
+# The unit suite and the mutation proof run on every listed Python. The live
+# handshake tests need an openssl that can offer a post-quantum TLS group; the
+# hosted runner's system openssl may not, in which case those tests are skipped
+# and `-rs` prints the reason, so a skip is visible in the log and is never
+# mistaken for a pass.
+
+on:
+  pull_request:
+    paths:
+      - 'skills/tooling/pqc-migrate/**'
+      - '.github/workflows/test-pqc-migrate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/tooling/pqc-migrate/**'
+      - '.github/workflows/test-pqc-migrate.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: test-pqc-migrate-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: skills/tooling/pqc-migrate
+
+jobs:
+  test:
+    name: pytest + mutation proof (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pytest
+        run: pip install pytest
+      - name: Which openssl, and can it offer a post-quantum group
+        run: |
+          openssl version
+          python3 scripts/tls_probe.py probe 127.0.0.1:9 > /tmp/probe.json || true
+          python3 -c "import json; print(json.load(open('/tmp/probe.json'))['client'])"
+      - name: Unit and live tests (-rs prints the reason for any skip)
+        run: python3 -m pytest tests -q -rs
+      - name: Mutation proof (the suite must be able to fail)
+        run: ./tests/mutation_proof.sh
+      - name: Self-scan (the scanner must run on its own source and find its fixtures)
+        run: |
+          python3 scripts/crypto_inventory.py scan . --out /tmp/self.json
+          python3 -c "import json; d=json.load(open('/tmp/self.json')); assert d['files_scanned'] and d['findings'], d['summary']"
