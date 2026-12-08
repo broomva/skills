@@ -20,6 +20,8 @@ from conftest import (CLASSICAL_HANDSHAKE, EC_CERT_TEXT, FAILED_HANDSHAKE, HYBRI
     ("https://example.test:8443/health?x=1", ("example.test", 8443)),
     ("https://example.test/", ("example.test", 443)),
     ("https://[::1]:8443/", ("::1", 8443)),
+    ("HTTPS://user:pw@example.test:8443/x#frag", ("example.test", 8443)),
+    ("b\u00fccher.example:8443", ("xn--bcher-kva.example", 8443)),     # sent in its ASCII form
 ])
 def test_parse_target(target, expected):
     assert tp.parse_target(target) == expected
@@ -27,7 +29,10 @@ def test_parse_target(target, expected):
 
 @pytest.mark.parametrize("target", ["", ":443", "example.test:https", "example.test:0",
                                     "example.test:70000", "-connect", "[::1]x", "[::1]:x",
-                                    "two words", "https://", "https://example.test:port/"])
+                                    "two words", "https://", "https://example.test:port/",
+                                    "localhost:14431:80",            # not an IPv6 address
+                                    "[example.test]:443", "http://example.test", "ftp://example.test",
+                                    "exa_mple.test", ".example.test", "example.test:-1"])
 def test_parse_target_refuses_what_it_does_not_understand(target):
     with pytest.raises(ValueError, match="not a probe target"):
         tp.parse_target(target)
@@ -98,6 +103,8 @@ P256 = {"key_algorithm": "id-ecPublicKey", "key_bits": 256, "curve": "P-256"}
     ("TLSv1.3", "P-256", "fail"),
     ("TLSv1.2", "ECDH", "fail"),
     ("TLSv1.2", "X25519MLKEM768", "fail"),     # a post-quantum group does not excuse the protocol
+    ("TLSv1.2", None, "fail"),                 # static RSA key exchange names no group; still a fail
+    ("TLSv1.1", None, "fail"),
     (None, None, "indeterminate"),
     ("TLSv1.3", None, "indeterminate"),
 ])

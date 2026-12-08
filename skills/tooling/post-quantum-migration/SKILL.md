@@ -33,12 +33,18 @@ A migration step is done when `migration_verify.py` prints **PASS** for the
 migrated commit. FAIL means something observed is wrong. UNVERIFIED means
 nothing was wrong but something was not checked. Neither is done.
 
+A PASS says what it rests on. `names, tests and a live handshake` means an
+endpoint was seen negotiating a post-quantum key exchange. `names and tests
+only` means the text of the repository moved and the project's tests pass,
+and nothing was seen on the wire.
+
 ## The scripts
 
 All three are plain Python 3 with no dependencies. `migration_verify.py` needs
 `git`. `tls_probe.py` needs an `openssl` that can offer a post-quantum TLS
 group, which means OpenSSL 3.5 or newer; it checks, and gives no verdict when
-the local one cannot.
+the local one cannot. If the first `openssl` on the path is older, pass
+`--openssl /path/to/a/newer/one` to either script.
 
 | Script | What it does | Exit codes |
 |---|---|---|
@@ -84,6 +90,12 @@ Test fixtures produce noise. Exclude them deliberately with `--exclude`, which
 takes a file, a directory (`--exclude tests/fixtures`) or a glob. The patterns
 are stored in the inventory, two inventories taken with different excludes
 cannot be compared, and a pattern that matched nothing is reported.
+
+The rule table is a finite list; `crypto_inventory.py rules` prints it. A
+spelling it lacks is invisible, and adding that spelling later will not fail a
+receipt. So while reading the findings, also search for how this project's own
+libraries name their algorithms. If the scanner misses one, list those uses by
+hand in the plan and check them by hand at step 5.
 
 ### 3. Plan, one lane at a time
 
@@ -134,12 +146,17 @@ python3 scripts/migration_verify.py --base-ref <commit you started from> \
 
 It reads every tracked file of both commits from git's object store. That
 covers the whole repository whichever directory it is started in, ignores
-untracked files, and leaves the caller no inventory to edit. It runs each
-`--test-cmd` through the shell, in the current directory, and records the exit
-code and the size of the output, not the output. It records the command text
-as given, so do not put a secret in a command. Outside git, pass `--before` and
-`--after` inventories instead; the receipt then marks them as supplied by the
-caller.
+untracked files, and leaves the caller no inventory to edit. The comparison
+starts from the merge base of the two refs, so a base branch that has moved on
+does not earn the branch credit for changes it never made; the receipt records
+the commit actually compared from.
+
+It runs each `--test-cmd` through the shell, in the current directory, and
+records the exit code and the size of the output, not the output. It records
+the command text as given, so do not put a secret in a command. `--timeout`
+bounds each test command (default 1800 s) and `--probe-timeout` each probe
+(default 20 s). Outside git, pass `--before` and `--after` inventories
+instead; the receipt then marks them as supplied by the caller.
 
 **PASS** needs all of these:
 
@@ -147,22 +164,40 @@ caller.
 - progress: a finding resolved, or a protection added;
 - every resolved finding sits in a file that is still read as source. Each
   resolved row in the receipt carries `now`, which says what became of its file;
-- both inventories read at least one file;
+- no classical name on a line the change added or edited. The receipt lists
+  them under `classical_on_changed_lines`;
+- both inventories read at least one file, and no text file added or changed
+  in the range was too large to read (`--max-bytes`, default 1 MB);
 - at least one test command, and every one exits 0;
 - at least one probe, and every one passes;
 - the tracked files in the working tree match the head commit, because the
-  tests ran on the working tree.
+  tests ran on the working tree. A file marked assume-unchanged or
+  skip-worktree makes that unknowable, so it also blocks a PASS.
 
 Anything on that list that was not checked makes the verdict UNVERIFIED.
 
-Three options each waive one rule. The receipt records them under `waivers`,
-so state the reason in the pull request.
+Four options each stand for one claim the tool cannot check. The receipt
+records them under `waivers`, so state the reason in the pull request.
 
-| Option | Use it when | It never waives |
+| Option | The claim you are making | It never waives |
 |---|---|---|
 | `--no-probe "<reason>"` | the change has no endpoint to handshake with: a library, a signing step, a client | a probe that was given and failed |
-| `--allow-removal` | classical cryptography was removed on purpose: a file was deleted, or a use was dropped and nothing replaces it | a file moved or renamed to where the scan does not count it, or one the scan stopped reading |
+| `--allow-kept-classical` | you have read every row of `classical_on_changed_lines`, and each is a fallback kept on purpose, not a new use | a classical name in a new file, or one more use of a name in a file, which is `introduced` and fails |
+| `--allow-removal` | classical cryptography was removed on purpose: a file was deleted, or a use was dropped and nothing replaces it | a file git still recognises as moved or renamed to where the scan does not count it, or one the scan stopped reading |
 | `--allow-no-progress` | the step is meant to change nothing the scanner can see | anything introduced or removed |
+
+The most common first step keeps the classical group as a fallback on the line
+that gains the hybrid one. The first run is then UNVERIFIED and lists that
+line. Confirm the fallback is the owner's decision, say so in the pull
+request, and run again with `--allow-kept-classical`.
+
+The inventory counts each name per file. A use that replaces another use of
+the same name in the same file leaves the count unchanged, which is why the
+changed lines are listed and have to be claimed.
+
+**SSH and other protocols.** The probe speaks TLS. For SSH, check the
+negotiated key exchange yourself (`ssh -v <host> exit 2>&1 | grep 'kex: algorithm'`),
+record the line in the pull request, and pass it as the `--no-probe` reason.
 
 ### 6. Dogfood
 
@@ -205,21 +240,34 @@ Stop and ask before any of these. Prepare the change; do not make it.
 - A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
   link, a submodule. The inventory lists every file with what became of it
   (`files`) and counts the skipped ones by reason (`files_skipped`). Read
-  those before trusting an empty result.
+  those before trusting an empty result. A new binary file does not block a
+  PASS; a new text file that is too large does.
+- Data. A run of 64 or more base64 or hex characters is not read for names,
+  because random data spells short names by chance.
 - Configuration that lives outside the repository: a cloud console, a secret
   store, a device.
 - Whether a name in a comment or a string is used. It reports text.
 - A family named only by two letters. `EC` and `DH` are read in
   `getInstance("EC")`, `-algorithm EC` and a JWK `"kty"`, and nowhere else.
-- An untyped private key (`BEGIN PRIVATE KEY`) or a certificate's algorithm.
-- A deny list that continues on a later line. Names after
-  `disabledAlgorithms=` on the same line are exempt; on a continuation line
-  they are reported as uses.
+- A private key whose header does not name its type (`BEGIN PRIVATE KEY`,
+  `BEGIN ENCRYPTED PRIVATE KEY`, `BEGIN OPENSSH PRIVATE KEY`), or a
+  certificate's algorithm.
+- A deny list that continues on a later line. A name that is being switched
+  off is not a finding: after `disabledAlgorithms=`, in an OpenSSH list that
+  starts with `-`, behind `!` in a cipher string, or with a `no_` or `no-`
+  prefix. That is judged on one line; on a continuation line the names are
+  reported as uses.
 - What a probe did not ask. `tls_probe.py` reports the key exchange. It notes a
   classical certificate chain but does not fail on one.
 
-Findings in `.md`, `.mdx`, `.rst` and `.adoc` files are reported as `docs` and
-do not count in a diff. Every other text file, `.txt` included, is source.
+Prose is reported as `docs` and does not count in a diff, in either direction:
+files ending `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc`, `.asciidoc`, `.tex` or
+`.org`, and files named like `README`, `CHANGELOG`, `NOTES`, `TODO` or
+`LICENSE`, with no extension or as `.txt` (`PROSE_NAMES` in the script has the
+list). Every other text file is source, `requirements.txt` and
+`CMakeLists.txt` included. A name in a code comment is still source: the
+scanner reports text, so read `protections_added` in the receipt and confirm
+each row is code or configuration, not a note.
 
 ## Running the skill's own tests
 

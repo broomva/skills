@@ -136,7 +136,9 @@ def test_a_finite_field_only_server_is_classical_not_indeterminate(project):
 def test_a_migration_commit_passes_only_once_it_is_deployed(project, capsys):
     root, base, deployment = project
     head = commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
-    args = ["--base-ref", base, "--test-cmd", "sh test.sh", "--probe", deployment.target]
+    # X25519 stays on the edited line as the fallback, and the run says so.
+    args = ["--base-ref", base, "--test-cmd", "sh test.sh", "--probe", deployment.target,
+            "--allow-kept-classical"]
 
     deployment.deploy(base)                     # the commit exists but the old config is still live
     code, receipt = verify(args, capsys)
@@ -145,6 +147,7 @@ def test_a_migration_commit_passes_only_once_it_is_deployed(project, capsys):
     deployment.deploy(head)                     # now the migrated commit is what is running
     code, receipt = verify(args, capsys)
     assert code == 0 and receipt["verdict"] == "PASS"
+    assert receipt["evidence"] == "names, tests and a live handshake"
     assert receipt["probes"][0]["handshake"]["group"] == "X25519MLKEM768"
     assert receipt["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256",
                                     "count": 1, "now": "source"}]

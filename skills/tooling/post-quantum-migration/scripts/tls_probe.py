@@ -37,25 +37,35 @@ _NO_HANDSHAKE = {"protocol": None, "group": None, "peer_signature_type": None}
 
 
 def parse_target(target: str) -> tuple[str, int]:
-    """Host and port from HOST, HOST:PORT, [IPV6], [IPV6]:PORT or a URL."""
+    """Host and port from HOST, HOST:PORT, an IPv6 address, [IPV6]:PORT or an
+    https:// URL. Anything else is refused, not guessed at."""
     text = target.strip()
     try:
         if "://" in text:
             url = urllib.parse.urlsplit(text)
+            if url.scheme.lower() != "https":
+                raise ValueError("only https:// URLs name a TLS endpoint")
             host, port = url.hostname, url.port or 443
         elif text.startswith("["):
             host, _, rest = text[1:].partition("]")
-            port = int(rest[1:]) if rest.startswith(":") else 443 if not rest else -1
-        elif text.count(":") > 1:                 # a bare IPv6 address
-            host, port = text, 443
+            if rest and not rest.startswith(":"):
+                raise ValueError("text after the closing bracket")
+            host, port = str(ipaddress.ip_address(host)), int(rest[1:]) if rest else 443
+        elif text.count(":") > 1:
+            host, port = str(ipaddress.ip_address(text)), 443     # a bare IPv6 address
         else:
             host, _, rest = text.partition(":")
             port = int(rest) if rest else 443
-    except ValueError:
-        host, port = None, -1
-    if not host or not re.fullmatch(r"[A-Za-z0-9._:%-]+", host) or host.startswith("-") \
-            or not 0 < port < 65536:
-        raise ValueError(f"not a probe target: {target!r} (want HOST, HOST:PORT, [IPV6]:PORT or a URL)")
+        if not _is_ip(host or ""):
+            # An internationalised name is sent in its ASCII form.
+            host = (host or "").encode("idna").decode("ascii")
+            if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", host):
+                raise ValueError("not a host name")
+        if not 0 < port < 65536:
+            raise ValueError("port out of range")
+    except (ValueError, UnicodeError) as exc:
+        raise ValueError(f"not a probe target: {target!r} ({exc}); want HOST, HOST:PORT, "
+                         "[IPV6]:PORT or an https:// URL") from None
     return host, port
 
 
@@ -109,18 +119,22 @@ def classify(handshake: dict, chain: list[dict]) -> dict:
     """Verdict and notes for a parsed handshake. Pure: no I/O."""
     protocol, group = handshake.get("protocol"), handshake.get("group")
     notes = []
-    if not protocol or not group:
-        return {"verdict": "indeterminate",
-                "reason": "the handshake output names no protocol or no key-exchange group",
+    if not protocol:
+        return {"verdict": "indeterminate", "reason": "the handshake output names no protocol",
                 "notes": notes}
-    pq = bool(_PQ_GROUP.search(group))
     for position, cert in enumerate(chain):
         if cert.get("curve") in ("P-256", "prime256v1"):
             notes.append("ca-key-p256" if position else "leaf-key-p256")
     if chain and all(c.get("key_algorithm") in ("rsaEncryption", "id-ecPublicKey") for c in chain):
         notes.append("classical-certificate-chain")
+    # The protocol is judged first: a TLS 1.2 handshake with static RSA key
+    # exchange names no group at all, and it is still a fail, not a "cannot tell".
     if protocol != "TLSv1.3":
         return {"verdict": "fail", "reason": f"negotiated {protocol}, not TLSv1.3", "notes": notes}
+    if not group:
+        return {"verdict": "indeterminate",
+                "reason": "the handshake output names no key-exchange group", "notes": notes}
+    pq = bool(_PQ_GROUP.search(group))
     if not pq:
         return {"verdict": "fail", "reason": f"key exchange {group} is classical", "notes": notes}
     return {"verdict": "pass", "reason": f"TLSv1.3 with {group}", "notes": notes}
@@ -145,7 +159,8 @@ def client_groups(openssl: str, timeout: float) -> tuple[list[str], str]:
         if r.returncode == 0 else []
     safe = [n for n in names if _PQ_GROUP.search(n)]
     if not safe:
-        return [], f"`{openssl} list -tls-groups` names no post-quantum TLS group (needs OpenSSL 3.5 or newer)"
+        return [], f"`{openssl} list -tls-groups` names no post-quantum TLS group " \
+                   "(needs OpenSSL 3.5 or newer; --openssl PATH selects another one)"
     hybrid = [n for n in safe if not re.match(r"(?i)mlkem", n)]
     ordered = hybrid + [n for n in safe if n not in hybrid] + [n for n in names if n not in safe]
     return ordered, f"`{openssl} list -tls-groups` names {', '.join(safe)}"

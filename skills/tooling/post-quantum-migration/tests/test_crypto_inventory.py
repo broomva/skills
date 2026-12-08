@@ -73,7 +73,33 @@ def statuses(text):
     ('KeyPairGenerator.getInstance("EC")', "key-family-name", 'getInstance("EC"'),
     ("KeyAgreement.getInstance('DH')", "key-family-name", "getInstance('DH'"),
     ("openssl genpkey -algorithm EC -out k.pem", "key-family-name", "-algorithm EC"),
-    ('{"kty": "EC", "crv": "P-256"}', "key-family-name", '"kty": "EC"'),
+    ('{"kty": "EC", "crv": "P-256"}', "key-family-name", '"kty": "EC'),
+    ("kty: EC", "key-family-name", "kty: EC"),
+    ('KeyPairGenerator.getInstance("XDH")', "key-family-name", 'getInstance("XDH"'),
+    # .NET, AWS and Go spellings
+    ("using var key = ECDsa.Create();", "ecdsa", "ECDsa"),
+    ("ECDiffieHellman.Create()", "ecdh", "ECDiffieHellman"),
+    ("ECCurve.NamedCurves.nistP256", "named-curve", "nistP256"),
+    ("ELBSecurityPolicy-TLS-1-1-2017-01", "legacy-tls", "TLS-1-1"),
+    ("ELBSecurityPolicy-TLS-1-2-2017-01", "tls-1.2", "TLS-1-2"),
+    ("MinVersion: tls.VersionSSL30", "legacy-tls", "VersionSSL30"),
+    ("openssl s_client -ssl3", "legacy-tls", "ssl3"),
+    ("SecurityProtocolType.Ssl3", "legacy-tls", "Ssl3"),
+    ("ssl-default-bind-options force-tlsv12", "tls-1.2", "tlsv12"),
+    ("elliptic.P224()", "named-curve", "P224"),
+    ("ec.SECP224R1()", "named-curve", "SECP224R1"),
+    ("ec.SECT283K1()", "named-curve", "SECT283K1"),
+    ("curve = CURVE_P_256", "named-curve", "P_256"),
+    ("KeySpec: ECC_SECG_P256K1", "named-curve", "P256K1"),
+    ("import java.security.interfaces.DSAPublicKey;", "dsa", "DSA"),
+    ("key = paramiko.DSSKey.from_private_key_file(p)", "dsa", "DSS"),
+    # a use that only looks switched off
+    ("if (!RSA_verify(NID_sha256, m, len, sig, siglen, rsa)) {", "rsa", "RSA"),
+    ("ok = !ecdsa.Verify(pub, hash, r, s)", "ecdsa", "ecdsa"),
+    # the groups a setting lists are uses, though the setting's own name is not
+    ("ssl_ecdh_curve X25519:prime256v1;", "x25519", "X25519"),
+    ("XMSS-SHA2_10_256", "xmss", "XMSS"),
+    ("kem = HQC-128", "hqc", "HQC-128"),
     ("openssl genrsa -out key.pem 2048", "rsa", "genrsa"),
     ("openssl gendsa -out key.pem params.pem", "dsa", "gendsa"),
     ("openssl dhparam -out dh.pem 2048", "finite-field-dh", "dhparam"),
@@ -103,6 +129,16 @@ def test_rule_finds(text, rule, match):
     "width: 256px; height: 384px",
     "address 10.0.0.1",
     "x = 0x448",                              # a hex literal is not X448
+    "PCI DSS 4.0 compliance",                 # the payment standard is not the signature algorithm
+    "ssl_ecdh_curve",                         # the name of a setting is not a use
+    "SSLOpenSSLConfCmd ECDHParameters",
+    "ctx = SSL.Context(SSL.SSLv23_METHOD)",   # "v23" means negotiate, not SSLv2 or SSLv3
+    # hardening: each of these names something that is being switched off
+    "ssl-default-bind-options no-sslv3 no-tlsv10 no-tlsv11",
+    "ssl_ciphers HIGH:!aNULL:!kRSA:!aDSS:!DHE:!aRSA;",
+    "PubkeyAcceptedAlgorithms -ssh-rsa,ssh-dss",
+    "HostKeyAlgorithms=-ssh-rsa",
+    "KexAlgorithms -diffie-hellman-group1-sha1,diffie-hellman-group14-sha1",
     "AES256 DES256 HTTP256",                  # ES256 and P256 inside other upper-case names
     # a protocol version that is being switched off is not a use of it
     "SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1",
@@ -127,6 +163,21 @@ def test_hybrid_group_is_not_also_a_curve_or_x25519():
                                   "mlkem1024nistp384-sha384", "SecP384r1MLKEM1024"])
 def test_a_hybrid_name_is_one_finding_however_it_is_spelled(name):
     assert rules(name) == [(rules(name)[0][0], name)] and statuses(name) == {name: "hybrid"}
+
+
+def test_a_base64_or_hex_blob_is_not_read_for_names():
+    # Three letters of random data spell "HQC" or "RSA" by chance. Counting that
+    # as a protection, or as an introduced finding, would be a verdict from noise.
+    blob = "q9HQC+XMSS/" + "RSAxHQCyDSAzES256" * 6
+    assert len(blob) > 64 and rules(f'logo = "{blob}"') == []
+    assert rules(f"sha256 = {'a1b2c3d4e5f6' * 6}") == []
+    # a short name next to a blob is still read
+    assert rules(f'key = "{blob}"  # RSA') == [("rsa", "RSA")]
+
+
+def test_an_openssh_list_that_adds_or_reorders_is_still_read():
+    assert ("rsa", "rsa") in rules("PubkeyAcceptedAlgorithms +ssh-rsa")
+    assert ("dsa", "ssh-dss") in rules("HostKeyAlgorithms ssh-ed25519,ssh-dss")
 
 
 def test_ecdsa_eddsa_and_ml_dsa_are_not_also_dsa():
@@ -193,6 +244,40 @@ def test_scan_reports_relative_paths_lines_and_surface(tmp_path):
     assert by_path["README.md"]["surface"] == "docs"
     assert inv["summary"] == {"source": {"quantum-vulnerable": 1}, "docs": 1}
     assert inv["files"] == {"README.md": "docs", "app/auth.py": "source"}
+
+
+@pytest.mark.parametrize("name,surface", [
+    ("README.md", "docs"), ("docs/GUIDE.MD", "docs"), ("notes.markdown", "docs"), ("paper.tex", "docs"),
+    ("CHANGELOG", "docs"), ("CHANGELOG.txt", "docs"), ("docs/NOTES", "docs"), ("PLAN.txt", "docs"),
+    ("LICENSE", "docs"),
+    ("CMakeLists.txt", "source"), ("requirements.txt", "source"), ("changelog.py", "source"),
+    ("notes.json", "source"), ("Makefile", "source"), ("src/readme_parser.go", "source"),
+])
+def test_prose_files_are_docs_and_everything_else_is_source(name, surface):
+    assert ci.surface_of(name) == surface
+
+
+def test_a_protection_named_only_in_a_changelog_does_not_count(tmp_path):
+    before = inventory(tmp_path, "b", {"a.py": "k = rsa.generate_private_key()\n"})
+    after = inventory(tmp_path, "a", {"a.py": "k = rsa.generate_private_key()\n",
+                                       "CHANGELOG": "Added ML-KEM-768 support\n"})
+    assert ci.diff_inventories(before, after)["counts"]["protections_added"] == 0
+
+
+def test_utf16_text_with_a_byte_order_mark_is_read(tmp_path):
+    make_tree(tmp_path, {"Settings.ps1": "$alg = 'RS256'\n".encode("utf-16"),
+                         "bom.py": b"\xef\xbb\xbfalg = 'ES384'\n"})
+    inv = ci.scan_tree(str(tmp_path))
+    assert inv["files_skipped"] == {} and inv["files"] == {"Settings.ps1": "source", "bom.py": "source"}
+    assert sorted((f["path"], f["match"], f["col"]) for f in inv["findings"]) == [
+        ("Settings.ps1", "RS256", 9), ("bom.py", "ES384", 8)]
+
+
+def test_scan_does_not_follow_a_symlinked_directory(tmp_path):
+    make_tree(tmp_path, {"proj/a.py": "pass\n", "outside/secret.py": "RS256\n"})
+    os.symlink(tmp_path / "outside", tmp_path / "proj" / "linked")
+    inv = ci.scan_tree(str(tmp_path / "proj"))
+    assert inv["findings"] == [] and inv["files_skipped"] == {"symlink": 1}
 
 
 def test_a_txt_file_is_source_not_prose(tmp_path):

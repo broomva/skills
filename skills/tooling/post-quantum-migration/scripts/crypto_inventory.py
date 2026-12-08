@@ -69,14 +69,17 @@ RULES = [
      r"(?i)" + _BL + r"(?:SLH[-_]?DSA|SPHINCS\+?)" + _X),
     ("fn-dsa", "FN-DSA", "signature", "post-quantum",
      r"(?i)" + _BL + r"FN[-_]?DSA" + _X),
+    # Three-letter names get a strict break on both sides: in a base64 blob
+    # "HQC" turns up by chance, and it must not count as a protection.
     ("xmss", "XMSS", "signature", "post-quantum",
-     _BU + r"XMSS" + _L),
+     r"(?i)" + _BL + r"XMSS(?:MT)?" + _X),
     ("hqc", "HQC", "key-exchange", "post-quantum",
-     _BU + r"HQC" + _L),
+     r"(?i)" + _BL + r"HQC(?:[-_]?(?:128|192|256))?" + _X),
     ("legacy-tls", "TLS 1.1 or older, or SSL", "protocol", "legacy-protocol",
-     r"(?i)" + _BL + r"(?:TLS[ _]?v?1(?:[._][01])?(?![._]?\d)|TLS1[01](?!\d)|VersionTLS1[01]|SSLv[23])" + _X),
+     r"(?i)" + _BL + r"(?:TLS[ _-]?v?1(?:[._-][01](?!\d)|(?![._-]?\d))|TLSv?1[01](?!\d)|Version(?:TLS1[01]|SSL30)|"
+     r"SSL[ _-]?v?[23](?:[._]?0)?)" + _X),
     ("tls-1.2", "TLS 1.2", "protocol", "pre-pq-protocol",
-     r"(?i)" + _BL + r"(?:TLS[ _]?v?1[._]2|TLS12|VersionTLS12)" + _X),
+     r"(?i)" + _BL + r"(?:TLS[ _-]?v?1[._-]2|TLSv?12|VersionTLS12)" + _X),
     ("private-key-block", "private key in the tree", "key-material", "quantum-vulnerable",
      r"-----BEGIN (?:RSA|EC|DSA) PRIVATE KEY-----"),
     ("jwt-alg", "RSA or ECDSA token signature", "token-alg", "quantum-vulnerable",
@@ -84,40 +87,56 @@ RULES = [
     ("eddsa", "EdDSA", "signature", "quantum-vulnerable",
      r"(?:" + _BU + r"(?:EdDSA|EDDSA|Ed25519|ED25519|Ed448|ED448)|" + _BL + r"(?:eddsa|ed25519|ed448))" + _L),
     ("ecdsa", "ECDSA", "signature", "quantum-vulnerable",
-     r"(?:" + _BU + r"(?:ECDSA|Ecdsa)|" + _BL + r"ecdsa)" + _L),
+     r"(?:" + _BU + r"(?:ECDSA|ECDsa|Ecdsa)|" + _BL + r"ecdsa)" + _L),
     ("ecdh", "ECDH", "key-exchange", "quantum-vulnerable",
-     r"(?:" + _BU + r"(?:ECDHE?|Ecdh)|" + _BL + r"ecdhe?)" + _L),
+     # "ssl_ecdh_curve" and "ECDHParameters" are the names of settings that
+     # take a group list. The setting is not a use; the groups it lists are.
+     r"(?:" + _BU + r"(?:ECDiffieHellman|ECDHE?(?!Parameters)|Ecdh)|" + _BL + r"ecdhe?(?!_curve))" + _L),
     ("x25519", "X25519 or X448", "key-exchange", "quantum-vulnerable",
      r"(?:" + _BU + r"(?:X25519|Curve25519|X448)|" + _BL + r"(?:x25519|curve25519|x448))" + _L),
     ("named-curve", "NIST, SEC or Brainpool elliptic curve", "public-key", "quantum-vulnerable",
-     r"(?:" + _BU + r"P-?(?:256|384|521)|" + _BL + r"p-?(?:256|384|521)|"
-     + _BL + r"(?i:secp(?:256|384|521)r1|secp256k1|prime256v1|nistp(?:256|384|521)|"
+     r"(?:" + _BU + r"P[-_]?(?:224|256|384|521)(?:K1)?|" + _BL + r"p-?(?:224|256|384|521)|"
+     + _BL + r"(?i:sec[pt]\d{3}[rk][12]|prime256v1|nistp(?:224|256|384|521)|"
      r"brainpoolp(?:256|384|512)[rt]1))" + _X),
     # "EC" and "DH" alone are too short to match anywhere, so they are read
     # only in the three places that name a key family with them.
     ("key-family-name", "EC or DH key family", "public-key", "quantum-vulnerable",
-     r"""(?:getInstance\(\s*["'](?:EC|DH)["']|-algorithm\s+(?:EC|DH)(?![A-Za-z0-9])|"""
-     r"""["']?kty["']?\s*[:=]\s*["'](?:EC|OKP)["'])"""),
+     r"""(?:getInstance\(\s*["'](?:EC|DH|XDH|XEC)["']|-algorithm\s+(?:EC|DH)(?![A-Za-z0-9])|"""
+     r"""["']?kty["']?\s*[:=]\s*["']?(?:EC|OKP)(?![A-Za-z0-9]))"""),
     ("finite-field-dh", "Diffie-Hellman", "key-exchange", "quantum-vulnerable",
      r"(?:" + _BU + r"(?:Diffie[-_ ]?[Hh]ellman(?:-group\d+)?|DHE)|"
      + _BL + r"(?:diffie[-_ ]?[Hh]ellman(?:-group\d+)?|ffdhe\d{4}|dhparams?))" + _X),
     ("dsa", "DSA", "signature", "quantum-vulnerable",
-     r"(?:(?<![A-Z0-9-])DSA|(?<![A-Za-z0-9-])(?:dsa|gendsa)|" + _BL + r"ssh-dss)" + _X),
+     r"(?:(?<![A-Z0-9-])(?:DSA|DSS)(?=[A-Z][a-z])|"
+     r"(?:(?<![A-Z0-9-])DSA|(?<![A-Za-z0-9-])(?:dsa|gendsa)|" + _BL + r"ssh-dss)" + _X + r")"),
     ("rsa", "RSA", "public-key", "quantum-vulnerable",
      r"(?:" + _BU + r"(?:RSA|Rsa(?=[A-Z]))|" + _BL + r"(?:rsa|genrsa))" + _L),
 ]
 _COMPILED = [(rid, fam, cat, status, re.compile(pat)) for rid, fam, cat, status, pat in RULES]
 
-# A protocol version that is being switched OFF is not a use of it:
-# "ssl.OP_NO_TLSv1_1", "-no_tls1", "!SSLv3", "SSLProtocol all -SSLv3 -TLSv1".
-# A lone hyphen switches off only the spellings with a "v" (the Apache and
-# cipher-string form); "openssl s_client -tls1_2" and "curl --tlsv1.2" select.
+# A name that is being switched OFF is not a use of it.
+#   "ssl.OP_NO_TLSv1_1", "-no_tls1", "no-sslv3"          a no_ or no- prefix
+#   "HIGH:!aNULL:!kRSA:!SSLv3"                           "!" in a cipher string
+#   "SSLProtocol all -SSLv3 -TLSv1"                      a lone hyphen, for the
+#       protocol spellings with a "v" only: "openssl s_client -tls1_2" and
+#       "curl --tlsv1.2" select a version, they do not switch it off
 _PROTOCOL_RULES = frozenset({"legacy-tls", "tls-1.2"})
-_SWITCHED_OFF = re.compile(r"(?i)(?:no_|!)$")
+_NO_PREFIX = re.compile(r"(?i)(?<![A-Za-z0-9])no[_-]$")
+# "!" counts only where a cipher string puts it: after a separator, and with
+# the name ending the list item. "if (!RSA_verify(sig))" is a use.
+_BANG = re.compile(r"(?:^|[\s:\"',=])![ak]?$")
+_ITEM_END = re.compile(r"$|[:\s\"';,]")
 _LONE_HYPHEN = re.compile(r"(?:^|[\s,:+(\"'])-$")
-# Everything after the key of a deny list ("jdk.tls.disabledAlgorithms=SSLv3,
-# RSA keySize < 2048") names what is refused, so none of it is a finding.
-_DENY_LIST = re.compile(r"(?i)disabled?Algorithms[\"']?\s*[=:,]")
+# Everything after the key of a deny list names what is refused, so none of it
+# is a finding: "jdk.tls.disabledAlgorithms=SSLv3, RSA keySize < 2048", and an
+# OpenSSH list that starts with "-", which removes what follows from the default.
+_DENY_LIST = re.compile(
+    r"(?i)(?:disabled?Algorithms[\"']?\s*[=:,]|"
+    r"(?<![A-Za-z])(?:KexAlgorithms|HostKeyAlgorithms|PubkeyAccepted(?:Algorithms|KeyTypes)|"
+    r"HostbasedAccepted(?:Algorithms|KeyTypes)|CASignatureAlgorithms)[ \t=]+-)")
+# A long unbroken run of base64 or hex is data. Three letters of it will spell
+# an algorithm by chance, so the run is blanked before the rules read the line.
+_BLOB = re.compile(r"[A-Za-z0-9+/]{64,}")
 
 # Never read, wherever they sit in the tree: version control, dependency,
 # build-output and cache directories.
@@ -129,9 +148,15 @@ SKIP_FILES = frozenset({
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb",
     "Cargo.lock", "go.sum", "poetry.lock", "uv.lock", "Gemfile.lock", "composer.lock",
 })
-# Prose. Findings here are reported but do not count in a diff. A ".txt" file
-# is source: CMakeLists.txt and requirements.txt are not prose.
-DOC_SUFFIXES = (".md", ".mdx", ".rst", ".adoc")
+# Prose. Findings here are reported but do not count in a diff. Any other
+# ".txt" file is source: CMakeLists.txt and requirements.txt are not prose.
+DOC_SUFFIXES = (".md", ".mdx", ".markdown", ".rst", ".adoc", ".asciidoc", ".tex", ".org")
+# ... and so are the files projects keep their notes in, with no extension or
+# as ".txt". Without this, one line in a CHANGELOG would count as a protection.
+PROSE_NAMES = frozenset({
+    "readme", "changelog", "changes", "history", "news", "notes", "todo", "plan", "roadmap",
+    "license", "licence", "copying", "notice", "authors", "contributors", "contributing",
+})
 DEFAULT_MAX_BYTES = 1_000_000
 _CHUNK_BYTES = 32_000_000
 
@@ -140,15 +165,25 @@ _CHUNK_BYTES = 32_000_000
 # any of them is skipped without running the rules. This is only a fast path:
 # it must never hide a finding, and a test compares it with the slow path.
 _CANDIDATE = re.compile(
-    r"(?i)rsa|dsa|dss|ecdh|25519|448|kyber|kem|sntrup|dilithium|sphincs|xmss|hqc|tls|sslv|"
-    r"private key|[rpe]s(?:256|384|512)|p-?(?:256|384|521)|prime256|brainpool|getinstance|"
-    r"-algorithm|kty|hellman|dhe|dhparam")
+    r"(?i)rsa|dsa|dss|ecdh|25519|448|kyber|kem|sntrup|dilithium|sphincs|xmss|hqc|tls|"
+    r"ssl[ _-]?v?[23]|private key|[rpe]s(?:256|384|512)|p[-_]?(?:224|256|384|521)|sec[pt]\d|"
+    r"prime256|brainpool|getinstance|-algorithm|kty|hellman|dhe|dhparam")
+
+
+def _switched_off(rid: str, masked: str, m: re.Match) -> bool:
+    before = masked[:m.start()]
+    if _NO_PREFIX.search(before):
+        return True
+    if _BANG.search(before) and _ITEM_END.match(masked, m.end()):
+        return True
+    hyphen_form = rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V")
+    return hyphen_form and bool(_LONE_HYPHEN.search(before))
 
 
 def _scan_line(line: str, lineno: int) -> list[dict]:
     """Every rule, in order, over one line."""
     out = []
-    masked = line
+    masked = _BLOB.sub(lambda m: "\x00" * len(m.group(0)), line)
     deny = _DENY_LIST.search(masked)
     for rid, fam, cat, status, rx in _COMPILED:
         hits = list(rx.finditer(masked))
@@ -157,11 +192,8 @@ def _scan_line(line: str, lineno: int) -> list[dict]:
         for m in hits:
             if deny and m.start() >= deny.end():
                 continue
-            if rid in _PROTOCOL_RULES:
-                before = masked[:m.start()]
-                if _SWITCHED_OFF.search(before) or (
-                        m.group(0)[3:4] in ("v", "V") and _LONE_HYPHEN.search(before)):
-                    continue
+            if _switched_off(rid, masked, m):
+                continue
             out.append({"line": lineno, "col": m.start() + 1, "rule": rid, "family": fam,
                         "category": cat, "status": status, "match": m.group(0)})
         # Mask what this rule consumed so a later rule cannot re-read it.
@@ -196,6 +228,15 @@ def _matching_exclude(rel: str, excludes: tuple[str, ...]) -> str | None:
     return None
 
 
+def surface_of(rel: str) -> str:
+    """"docs" for prose, "source" for everything else."""
+    name = rel.rsplit("/", 1)[-1].lower()
+    stem, _, extension = name.partition(".")
+    if name.endswith(DOC_SUFFIXES) or (stem in PROSE_NAMES and extension in ("", "txt")):
+        return "docs"
+    return "source"
+
+
 class _Inventory:
     """Collects findings and what became of every path that was looked at."""
 
@@ -225,12 +266,16 @@ class _Inventory:
         return None
 
     def add(self, rel: str, raw: bytes) -> None:
-        if b"\x00" in raw[:8192]:
+        if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):      # UTF-16 with a byte-order mark is text
+            text = raw.decode("utf-16", errors="replace")
+        elif b"\x00" in raw[:8192]:
             self.skip(rel, "binary")
             return
-        surface = "docs" if rel.lower().endswith(DOC_SUFFIXES) else "source"
+        else:
+            text = raw.decode("utf-8-sig", errors="replace")
+        surface = surface_of(rel)
         self.files[rel] = surface
-        for f in scan_text(raw.decode("utf-8", errors="replace")):
+        for f in scan_text(text):
             f["path"] = rel
             f["surface"] = surface
             self.findings.append(f)

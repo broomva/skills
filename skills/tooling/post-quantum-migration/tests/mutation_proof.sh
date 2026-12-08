@@ -73,17 +73,45 @@ arm "a name after a lower-case letter is still a name" crypto_inventory.py \
   "$T::test_rule_finds" \
   '_BU = r"(?<![A-Z0-9])"' '_BU = r"(?<![A-Za-z0-9])"'
 
-arm "a protocol that is switched off is not a finding" crypto_inventory.py \
+arm "a no_ or no- prefix switches a name off" crypto_inventory.py \
   "$T::test_rule_stays_silent" \
-  'if _SWITCHED_OFF.search(before) or (' 'if ('
+  'if _NO_PREFIX.search(before):' 'if False:'
+
+arm "a ! in a cipher string switches a name off" crypto_inventory.py \
+  "$T::test_rule_stays_silent" \
+  'if _BANG.search(before) and _ITEM_END.match(masked, m.end()):' 'if False:'
+
+arm "a ! before a call is a use, not a switch" crypto_inventory.py \
+  "$T::test_rule_finds" \
+  'if _BANG.search(before) and _ITEM_END.match(masked, m.end()):' 'if _BANG.search(before):'
 
 arm "a lone hyphen switches off the v spellings" crypto_inventory.py \
   "$T::test_rule_stays_silent" \
-  'm.group(0)[3:4] in ("v", "V") and _LONE_HYPHEN.search(before)):' 'False and _LONE_HYPHEN.search(before)):'
+  'return hyphen_form and bool(_LONE_HYPHEN.search(before))' 'return False'
 
 arm "a lone hyphen does not switch off an openssl option" crypto_inventory.py \
   "$T::test_rule_finds" \
-  'm.group(0)[3:4] in ("v", "V") and _LONE_HYPHEN.search(before)):' '_LONE_HYPHEN.search(before)):'
+  'hyphen_form = rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V")' 'hyphen_form = rid in _PROTOCOL_RULES'
+
+arm "a blob of base64 is not read for names" crypto_inventory.py \
+  "$T::test_a_base64_or_hex_blob_is_not_read_for_names" \
+  'masked = _BLOB.sub(lambda m: "\x00" * len(m.group(0)), line)' 'masked = line'
+
+arm "an OpenSSH list that removes is a deny list" crypto_inventory.py \
+  "$T::test_rule_stays_silent" \
+  '(?:KexAlgorithms|HostKeyAlgorithms|' '(?:NoSuchSetting|'
+
+arm "a notes file is prose" crypto_inventory.py \
+  "$T::test_prose_files_are_docs_and_everything_else_is_source" \
+  'or (stem in PROSE_NAMES and extension in ("", "txt")):' 'or False:'
+
+arm "UTF-16 text is read" crypto_inventory.py \
+  "$T::test_utf16_text_with_a_byte_order_mark_is_read" \
+  'if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):      # UTF-16 with a byte-order mark is text' 'if False:'
+
+arm "a symlinked directory is counted and not followed" crypto_inventory.py \
+  "$T::test_scan_does_not_follow_a_symlinked_directory" \
+  'elif os.path.islink(os.path.join(dirpath, d)):' 'elif False:'
 
 arm "what a deny list names is not a finding" crypto_inventory.py \
   "$T::test_rule_stays_silent" \
@@ -103,7 +131,7 @@ arm "line numbers count newlines only" crypto_inventory.py \
 
 arm "a .txt file is source" crypto_inventory.py \
   "$T::test_a_txt_file_is_source_not_prose" \
-  'DOC_SUFFIXES = (".md", ".mdx", ".rst", ".adoc")' 'DOC_SUFFIXES = (".md", ".mdx", ".rst", ".adoc", ".txt")'
+  '".rst", ".adoc", ".asciidoc", ".tex", ".org")' '".rst", ".adoc", ".asciidoc", ".tex", ".org", ".txt")'
 
 arm "an exclude without a glob covers a directory" crypto_inventory.py \
   "$T::test_an_exclude_names_a_file_a_directory_or_a_glob" \
@@ -151,6 +179,14 @@ arm "a classical group fails the probe" tls_probe.py \
 arm "a pre-1.3 protocol fails the probe" tls_probe.py \
   "$T::test_classify_verdict" \
   'if protocol != "TLSv1.3":' 'if False:'
+
+arm "TLS 1.2 with no group named still fails" tls_probe.py \
+  "$T::test_classify_verdict" \
+  'if protocol != "TLSv1.3":' 'if group and protocol != "TLSv1.3":'
+
+arm "only an https URL is a target" tls_probe.py \
+  "$T::test_parse_target_refuses_what_it_does_not_understand" \
+  'if url.scheme.lower() != "https":' 'if False:'
 
 arm "no verdict from a client that cannot ask" tls_probe.py \
   "$T::test_probe_refuses_a_verdict_when_the_client_cannot_offer_a_pq_group" \
@@ -225,7 +261,39 @@ arm "a bare removal means unverified until claimed" migration_verify.py \
 
 arm "uncommitted changes mean unverified" migration_verify.py \
   "$T::test_git_mode_is_unverified_without_tests_without_a_probe_and_with_uncommitted_changes" \
-  'if tree_differs_from(top, head):' 'if False:'
+  'if code == 1:' 'if False:'
+
+arm "a file git was told not to watch means unverified" migration_verify.py \
+  "$T::test_git_mode_a_file_git_was_told_not_to_watch_means_unverified" \
+  'if unwatched:' 'if False:'
+
+arm "the comparison starts from the merge base" migration_verify.py \
+  "$T::test_git_mode_compares_from_the_merge_base_when_the_base_branch_moved_on" \
+  'base = merge_base(top, named_base, head)' 'base = named_base'
+
+arm "a classical name on a changed line must be claimed" migration_verify.py \
+  "$T::test_git_mode_a_use_that_replaces_another_in_the_same_file_does_not_pass_unseen" \
+  'elif kept and not allow_kept_classical:' 'elif False:'
+
+arm "only changed lines are listed" migration_verify.py \
+  "$T::test_git_mode_a_classical_name_on_an_untouched_line_is_not_listed" \
+  'for f in findings if ranges is None or any(f["line"] in r for r in ranges)]' 'for f in findings]'
+
+arm "supplied inventories cannot vouch for changed lines" migration_verify.py \
+  "$T::test_file_mode_marks_the_inventories_as_supplied_by_the_caller" \
+  'if kept is None and not allow_kept_classical:' 'if False:'
+
+arm "a moved and edited file is still a move" migration_verify.py \
+  "$T::test_git_mode_a_file_moved_and_edited_is_still_recognised_as_moved" \
+  'if path in renamed:' 'if False:'
+
+arm "a new file too large to read means unverified" migration_verify.py \
+  "$T::test_git_mode_a_new_file_too_large_to_read_means_unverified" \
+  'if too_large:' 'if False:'
+
+arm "nothing is printed when the receipt cannot be written" migration_verify.py \
+  "$T::test_the_receipt_cannot_be_written_is_an_error" \
+  '    if args.out:' $'    sys.stdout.write(text)\n    if args.out:'
 
 arm "the whole repository is read from a subdirectory" migration_verify.py \
   "$T::test_git_mode_covers_the_whole_repository_from_a_subdirectory" \
