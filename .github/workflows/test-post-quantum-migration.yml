@@ -18,6 +18,9 @@ on:
       - '.github/workflows/test-post-quantum-migration.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: test-post-quantum-migration-${{ github.ref }}
   cancel-in-progress: true

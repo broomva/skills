@@ -1,0 +1,295 @@
+"""`scan <repository> --commit <commit>` reads a commit from git's object store.
+
+The contract these tests hold it to: the inventory is of the COMMIT. Every
+path in the commit's tree is listed with what became of it, the file contents
+are the ones git stores for that commit, and nothing on disk plays a part.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+import crypto_inventory as ci
+
+ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.test",
+       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.test"}
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "crypto_inventory.py")
+
+
+def git(repo, *args):
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, env=ENV)
+    assert r.returncode == 0, r.stderr
+    return r.stdout.strip()
+
+
+def commit(repo, files, message="change"):
+    for rel, content in files.items():
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "--allow-empty", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def put(repo, path: bytes, content: bytes, mode: bytes = b"100644"):
+    """Add a tree entry without creating a file: for paths a filesystem cannot hold."""
+    oid = subprocess.run(["git", "-C", str(repo), "hash-object", "-w", "--stdin"], input=content,
+                         capture_output=True, check=True).stdout.strip()
+    subprocess.run([b"git", b"-C", os.fsencode(str(repo)), b"update-index", b"--add", b"--cacheinfo",
+                    mode + b"," + oid + b"," + path], check=True, capture_output=True, env=ENV)
+
+
+def commit_index(repo, message="index"):
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", message], check=True, capture_output=True, env=ENV)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    git(root, "init", "-q")
+    head = commit(root, {"app/main.py": "alg = 'RS256'\n", "deploy/tls.conf": "ssl_protocols TLSv1.2;\n"}, "base")
+    return root, head
+
+
+def names(inv):
+    return [(f["path"], f["match"]) for f in inv["findings"]]
+
+
+def run_cli(*args, env=None):
+    return subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True, timeout=120,
+                          env=env or os.environ)
+
+
+# --- the inventory is of the commit ------------------------------------------
+
+def test_the_inventory_names_the_commit_it_is_of(repo):
+    root, head = repo
+    inv = ci.scan_commit(str(root), "HEAD")
+    assert inv["commit"] == head and len(head) == 40
+    assert inv == ci.scan_commit(str(root), head)
+    assert inv["files"] == {"app/main.py": "source", "deploy/tls.conf": "source"}
+    assert names(inv) == [("app/main.py", "RS256"), ("deploy/tls.conf", "TLSv1.2")]
+
+
+def test_nothing_on_disk_plays_a_part(repo):
+    # An uncommitted edit, an untracked file, an ignored file and a deleted
+    # file are all states of the directory, not of the commit.
+    root, head = repo
+    before = ci.scan_commit(str(root), head)
+    (root / "app" / "main.py").write_text("alg = 'none'\n")
+    (root / "untracked.py").write_text("ES384\n")
+    (root / ".git" / "info" / "exclude").write_text("ignored.py\n")
+    (root / "ignored.py").write_text("ES512\n")
+    (root / "deploy" / "tls.conf").unlink()
+    assert ci.scan_commit(str(root), head) == before
+
+
+def test_a_commit_that_is_not_checked_out_is_read(repo):
+    root, head = repo
+    later = commit(root, {"jwt.py": "alg = 'ES384'\n"}, "later")
+    assert ("jwt.py", "ES384") not in names(ci.scan_commit(str(root), head))
+    assert ("jwt.py", "ES384") in names(ci.scan_commit(str(root), later))
+
+
+def test_a_sparse_checkout_leaves_nothing_out(repo):
+    # With `git sparse-checkout set app`, deploy/tls.conf is tracked and not
+    # on disk. A scan of the directory cannot see it; a scan of the commit can.
+    root, head = repo
+    git(root, "sparse-checkout", "set", "app")
+    assert not (root / "deploy" / "tls.conf").exists()
+    assert "deploy/tls.conf" not in ci.scan_tree(str(root))["files"]
+    assert ("deploy/tls.conf", "TLSv1.2") in names(ci.scan_commit(str(root), head))
+
+
+def test_two_paths_that_differ_only_in_case_are_two_files(repo):
+    # A filesystem that folds case keeps one of them on checkout. The tree has both.
+    root, _ = repo
+    put(root, b"TLS.conf", b"groups X25519MLKEM768\n")
+    put(root, b"tls.conf", b"alg = ES256\n")
+    inv = ci.scan_commit(str(root), commit_index(root))
+    assert inv["files"]["TLS.conf"] == inv["files"]["tls.conf"] == "source"
+    assert ("TLS.conf", "X25519MLKEM768") in names(inv) and ("tls.conf", "ES256") in names(inv)
+
+
+def test_two_paths_that_differ_only_in_bytes_that_are_not_utf8_are_two_files(repo):
+    root, _ = repo
+    put(root, b"a\xe9.conf", b"groups X25519MLKEM768\n")
+    put(root, b"a\xf6.conf", b"alg = ES256\n")
+    inv = ci.scan_commit(str(root), commit_index(root))
+    odd = sorted(path for path in inv["files"] if path.endswith(".conf") and "/" not in path)
+    assert len(odd) == 2 and {f["path"] for f in inv["findings"] if f["path"] in odd} == set(odd)
+    json.loads(json.dumps(inv))                            # and the inventory still serialises
+
+
+def test_a_file_a_filter_would_rewrite_on_checkout_is_read_as_stored(repo):
+    root, _ = repo
+    head = commit(root, {".gitattributes": "*.conf filter=swap\n", "tls.conf": "groups X25519MLKEM768\n"})
+    git(root, "config", "filter.swap.smudge", "sed s/X25519MLKEM768/none/")
+    assert ("tls.conf", "X25519MLKEM768") in names(ci.scan_commit(str(root), head))
+
+
+def test_export_ignore_hides_nothing(repo):
+    root, _ = repo
+    head = commit(root, {".gitattributes": "secret.conf export-ignore\n", "secret.conf": "RS256\n"})
+    assert ("secret.conf", "RS256") in names(ci.scan_commit(str(root), head))
+
+
+def test_a_git_replacement_does_not_stand_in_for_the_commit_named(repo):
+    root, head = repo
+    real = commit(root, {"jwt.py": "alg = 'ES384'\n"}, "the commit asked for")
+    git(root, "checkout", "-q", "--detach", head)
+    fake = commit(root, {"other.py": "x = 1\n"}, "what the replacement shows")
+    git(root, "replace", real, fake)
+    inv = ci.scan_commit(str(root), real)
+    assert inv["commit"] == real and ("jwt.py", "ES384") in names(inv) and "other.py" not in inv["files"]
+
+
+def test_git_location_variables_from_the_caller_do_not_reach_git(repo, monkeypatch, tmp_path):
+    root, head = repo
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "no-such-index"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-such-repository"))
+    assert ci.scan_commit(str(root), head)["commit"] == head
+
+
+def test_the_repository_is_left_byte_for_byte_alone(repo):
+    root, head = repo
+    os.utime(root / "app" / "main.py", (1, 1))            # stale stat data: git would refresh the index
+    index = (root / ".git" / "index").read_bytes()
+    ci.scan_commit(str(root), head)
+    assert (root / ".git" / "index").read_bytes() == index and git(root, "status", "--porcelain") == ""
+
+
+def test_a_bare_repository_is_read(repo, tmp_path):
+    root, head = repo
+    git(tmp_path, "clone", "-q", "--bare", str(root), str(tmp_path / "bare.git"))
+    assert ci.scan_commit(str(tmp_path / "bare.git"), head) == ci.scan_commit(str(root), head)
+
+
+# --- every entry of the tree is listed ---------------------------------------
+
+def test_every_entry_of_the_tree_is_listed_with_what_became_of_it(repo, tmp_path):
+    root, _ = repo
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-q")
+    sub = commit(other, {"lib.py": "RS256\n"})
+    os.symlink("app/main.py", root / "link.py")
+    commit(root, {"vendor/lib.py": "RS256\n", "node_modules/x/index.js": "RSA\n", "package-lock.json": "RSA\n",
+                  "blob.bin": b"\x00RSA", "big.txt": "RSA " * 400, "README.md": "We use RSA.\n"})
+    subprocess.run(["git", "-C", str(root), "update-index", "--add", "--cacheinfo", f"160000,{sub},vendored/sub"],
+                   check=True, capture_output=True, env=ENV)       # a submodule entry, with nothing on disk
+    head = commit_index(root)
+    inv = ci.scan_commit(str(root), head, max_bytes=1000)
+    assert inv["files"] == {
+        "README.md": "docs", "app/main.py": "source", "big.txt": "too-large", "blob.bin": "binary",
+        "deploy/tls.conf": "source", "link.py": "symlink", "node_modules/x/index.js": "in-skipped-directory",
+        "package-lock.json": "lockfile", "vendor/lib.py": "in-skipped-directory", "vendored/sub": "submodule"}
+    assert sorted(inv["files"]) == sorted(git(root, "ls-tree", "-r", "--name-only", head).split("\n"))
+    assert inv["files_scanned"] == 3
+    assert inv["files_skipped"] == {"binary": 1, "in-skipped-directory": 2, "lockfile": 1, "submodule": 1,
+                                    "symlink": 1, "too-large": 1}
+    assert inv["summary"] == {"source": {"pre-pq-protocol": 1, "quantum-vulnerable": 1}, "docs": 1}
+
+
+def test_a_file_over_the_size_limit_is_listed_without_being_read(repo, monkeypatch):
+    root, _ = repo
+    head = commit(root, {"big.txt": "RSA " * 400})
+    asked = []
+    real = ci._read_blobs
+    monkeypatch.setattr(ci, "_read_blobs", lambda repo_, oids: asked.extend(oids) or real(repo_, oids))
+    inv = ci.scan_commit(str(root), head, max_bytes=1000)
+    assert inv["files"]["big.txt"] == "too-large" and git(root, "rev-parse", f"{head}:big.txt") not in asked
+
+
+def test_many_files_are_read_in_batches(repo, monkeypatch):
+    root, _ = repo
+    head = commit(root, {f"f{i}.py": f"RS256 {i}\n" for i in range(5)})
+    calls = []
+    real = ci._read_blobs
+    monkeypatch.setattr(ci, "_read_blobs", lambda repo_, oids: calls.append(len(oids)) or real(repo_, oids))
+    monkeypatch.setattr(ci, "_BATCH_BYTES", 20)
+    inv = ci.scan_commit(str(root), head)
+    assert len(calls) > 1 and inv["files_scanned"] == 7
+
+
+# --- a commit that cannot be read in full is not a complete inventory --------
+
+def partial_clone(root, tmp_path):
+    git(root, "config", "uploadpack.allowFilter", "true")
+    clone = tmp_path / "partial"
+    git(tmp_path, "clone", "-q", "--filter=blob:none", "--no-checkout", f"file://{root}", str(clone))
+    return clone
+
+
+def test_a_file_whose_content_is_not_here_is_unreadable_and_is_not_fetched(repo, tmp_path):
+    root, head = repo
+    clone = partial_clone(root, tmp_path)
+    packs = sorted((clone / ".git" / "objects" / "pack").glob("*.pack"))
+    inv = ci.scan_commit(str(clone), head)
+    assert sorted((clone / ".git" / "objects" / "pack").glob("*.pack")) == packs
+    assert inv["files"] == {"app/main.py": "unreadable", "deploy/tls.conf": "unreadable"}
+    assert inv["files_scanned"] == 0 and inv["findings"] == []
+
+
+def test_cli_exits_3_when_a_file_of_the_commit_could_not_be_read(repo, tmp_path):
+    root, head = repo
+    clone = partial_clone(root, tmp_path)
+    git(clone, "cat-file", "-p", f"{head}:app/main.py")   # fetch one of the two files
+    out = tmp_path / "inv.json"
+    r = run_cli("scan", str(clone), "--commit", head, "--out", str(out))
+    assert r.returncode == 3 and "could not be read" in r.stderr
+    inv = json.loads(out.read_text())
+    assert inv["files"] == {"app/main.py": "source", "deploy/tls.conf": "unreadable"}
+
+
+@pytest.mark.parametrize("case", ["no-such-commit", "not-a-commit", "empty", "looks-like-an-option",
+                                  "not-a-repository", "no-git"])
+def test_cli_exits_2_and_writes_nothing_when_the_commit_cannot_be_read(repo, tmp_path, case):
+    root, head = repo
+    out = tmp_path / "inv.json"
+    where, what, env = str(root), head, None
+    if case == "no-such-commit":
+        what = "0" * 40
+    elif case == "not-a-commit":
+        what = git(root, "rev-parse", f"{head}:app/main.py")      # a file's id, not a commit's
+    elif case == "empty":
+        what = ""
+    elif case == "looks-like-an-option":
+        return_code = run_cli("scan", where, "--commit=--all", "--out", str(out))
+        assert return_code.returncode == 2 and return_code.stdout == "" and not out.exists()
+        return
+    elif case == "not-a-repository":
+        where = str(tmp_path)
+    elif case == "no-git":
+        env = {**os.environ, "PATH": str(tmp_path)}
+    r = run_cli("scan", where, "--commit", what, "--out", str(out), env=env)
+    assert r.returncode == 2 and r.stderr.startswith("error:") and r.stdout == "" and not out.exists()
+    assert str(tmp_path) not in r.stderr and head not in r.stderr
+
+
+# --- the command line ---------------------------------------------------------
+
+def test_cli_scan_of_a_commit_says_which_commit(repo, tmp_path):
+    root, head = repo
+    out = tmp_path / "inv.json"
+    r = run_cli("scan", str(root), "--commit", "HEAD", "--out", str(out))
+    assert r.returncode == 0 and f"scanned commit {head}" in r.stderr
+    inv = json.loads(out.read_text())
+    assert inv["commit"] == head and str(tmp_path) not in out.read_text() + r.stderr + r.stdout
+
+
+def test_cli_scan_of_a_directory_says_so_and_names_no_commit(repo, tmp_path):
+    root, _ = repo
+    out = tmp_path / "inv.json"
+    r = run_cli("scan", str(root), "--out", str(out))
+    assert r.returncode == 0 and "the directory as it is on disk" in r.stderr
+    assert json.loads(out.read_text())["commit"] is None

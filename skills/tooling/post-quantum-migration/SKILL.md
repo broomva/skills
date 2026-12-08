@@ -53,18 +53,20 @@ anything else is not one.
 
 In every command in this file, a name in angle brackets is yours to fill in,
 and no command writes to a fixed path. `<skill>` is the folder this file is
-in. `<repository>` is the project's repository, as a path or a URL.
-`<new file>` and `<new directory>` must not exist yet: the scanner refuses
-to write over anything, and a clone cannot be made over a directory. Keep
-the quotes around what you fill in.
+in. `<repository>` is the path of the project's repository on this machine.
+`<new file>` must not exist yet: the scanner refuses to write over anything.
+Keep the quotes around what you fill in.
 
 | Command | What it reports | Exit codes |
 |---|---|---|
-| `scripts/crypto_inventory.py scan <root>` | Every place a tree names an algorithm, curve, protocol version or typed private key, as JSON | 0 complete · 3 incomplete |
+| `scripts/crypto_inventory.py scan <repository> --commit <commit>` | Every place that commit names an algorithm, curve, protocol version or typed private key, as JSON | 0 complete · 3 incomplete |
+| `scripts/crypto_inventory.py scan <directory>` | The same for a directory as it is on disk, for a tree that is not in git | 0 complete · 3 incomplete |
 | `scripts/crypto_inventory.py rules` | The rule table: each rule's family, category and status | 0 |
 
 Exit 3 means the inventory has a hole: no file was scanned, or a file or a
-directory could not be read. The inventory is still written, and
+directory could not be read. With `--commit` that is a file whose content is
+not in this repository, as in a partial clone; the scanner does not fetch
+it. The inventory is still written, and
 `files_skipped` says what was missed. Exit 2 means bad arguments or a failure
 of the tool itself. It is never an answer: treat it as "not run".
 
@@ -75,12 +77,24 @@ to. A line that refuses an algorithm (`OP_NO_TLSv1`, `!kRSA`, a deny list)
 names it, and is listed like a line that uses it. Reading the line is how you
 tell them apart.
 
-The scanner reads the directory it is given as it is on disk: uncommitted
-edits, untracked files and ignored files included, and without any file a
-sparse checkout left out. To inventory a commit, scan a fresh clone with that
-commit checked out, as the commands below do: a clone holds every tracked
-file of the commit and nothing else. Write the inventory outside the tree, or
-the next scan reads it.
+With `--commit` the scanner reads the commit's tree and file contents from
+git's object store. Nothing is checked out and nothing on disk is read, so
+the inventory is of that commit and of nothing else:
+
+- every path in the commit's tree is in `files`, with `source` or `docs` if
+  it was read and the reason if it was not, and the inventory records the
+  commit's full id under `commit`;
+- an uncommitted edit, an untracked or ignored file, a sparse checkout and a
+  filesystem that cannot hold two names differing only in case change
+  nothing, because no file is read from disk;
+- a file is read as git stores it. One kept in Git LFS is read as its
+  pointer, and a filter that rewrites files on checkout is not applied;
+- a symbolic link and a submodule are entries of the tree: they are listed
+  and not followed. Inventory a submodule in its own repository.
+
+Without `--commit` the scanner reads a directory as it is on disk, with all
+that the list above rules out. Use that form only for a tree that is not in
+git, and say so in the pull request.
 
 ## The flow
 
@@ -98,17 +112,12 @@ the next scan reads it.
 ### 2. Inventory
 
 ```bash
-git clone --quiet -- "<repository>" "<new directory>" \
-  && git -C "<new directory>" checkout --quiet --detach <base commit> \
-  && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
+python3 "<skill>/scripts/crypto_inventory.py" scan "<repository>" --commit <base commit> --out "<new file>"
 ```
 
-The `&&` matters: if the clone or the checkout fails, there is nothing to
-scan. Check that the whole line ended with exit status 0: 3 means the
-inventory has a hole, 2 that there is none. The commit must be one the
-repository holds, so commit before you inventory, and give it by its id: a
-branch name that is local to your repository is not a branch in the clone,
-and the checkout stops with an error.
+Check that it ended with exit status 0: 3 means the inventory has a hole, 2
+that there is none. The commit must be in the repository, so commit before
+you inventory.
 
 Read the summary line it prints, including what it skipped. Then open the findings and **read the code at each one**. A finding
 is a lead produced by pattern matching, not a fact. For each confirmed finding
@@ -175,9 +184,7 @@ which commit the run was on.
 **b. The inventory, before and after, read against the change.**
 
 ```bash
-git clone --quiet -- "<repository>" "<new directory>" \
-  && git -C "<new directory>" checkout --quiet --detach <migrated commit> \
-  && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
+python3 "<skill>/scripts/crypto_inventory.py" scan "<repository>" --commit <migrated commit> --out "<new file>"
 ```
 
 Check that it ended with exit status 0 before going on: 3 means the inventory
@@ -198,14 +205,12 @@ inventories beside it and answer each of these in the pull request:
 | Is a classical name on a line the change added or edited? A fallback kept on purpose, or a new use? | `git diff`. The counts in `summary` cannot tell: one use replacing another leaves them unchanged |
 | Is each hybrid or post-quantum name in the second inventory code or configuration in use, and not a note or a comment? | The line each new finding points to |
 | Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git diff --stat -M <base commit> <migrated commit>`, and `files` in both inventories |
-| Did the change touch a file the scanner did not read? What is in it? | `git diff --name-only <base commit> <migrated commit>`, against `files` in the second inventory, which gives the reason for each file not read. A file under a skipped directory is not in `files` at all |
+| Did the change touch a file the scanner did not read? What is in it? | `git diff --name-only <base commit> <migrated commit>`, against `files` in the second inventory, which lists every path of the commit and gives the reason for each one not read |
 | Did anything stop being read between the two inventories, or start? | `files_skipped` and `files` in both |
 
 The most common first step keeps the classical group as a fallback on the line
 that gains the hybrid one. Say in the pull request that the fallback is the
 owner's decision.
-
-When both inventories are in the pull request, delete the two clones.
 
 **c. The handshake.** For anything that listens on TLS, deploy the commit
 first, then ask the endpoint for the hybrid group the plan chose. This needs
@@ -314,6 +319,9 @@ to the questions in step 5b, the handshake output, the dogfood record, the
 list of blocked items, and the open owner decisions. Then follow the project's
 review and merge rules. The reviewer decides whether the step is done.
 
+Each inventory records the id of the commit it is of, under `commit`: a
+reviewer can check it against the commits of the pull request.
+
 Paste the lines this file names, not whole outputs. A full log can hold paths
 on your machine or details of a session; the inventory holds neither.
 
@@ -343,15 +351,13 @@ Stop and ask before any of these. Prepare the change; do not make it.
   `SKIP_DIRS`; both lists are at the top of `scripts/crypto_inventory.py`. A
   lockfile with another name is read as source.
 - A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
-  link inside the tree (the directory you name may itself be one), a
-  submodule or other nested git repository, a pipe or device. A clone made as
-  in step 2 does not fetch submodules, and a file that Git LFS or another
-  filter rewrites on checkout is read as the clone holds it. The
-  inventory counts the skipped ones by reason (`files_skipped`) and lists
-  each file it looked at with what became of it (`files`). Read those before
-  trusting an empty result. A skipped directory counts once and the files
-  under it are not listed. A file over the size limit is not opened, so the
-  tool cannot tell whether it is text.
+  link, a submodule, a file under a skipped directory. The inventory counts
+  them by reason (`files_skipped`) and lists every path of the commit with
+  what became of it (`files`). Read those before trusting an empty result. A
+  file over the size limit is not read, so the tool cannot tell whether it is
+  text. When a directory is scanned in place of a commit, a skipped directory
+  counts once and the files under it are not listed, and a nested git
+  repository, a pipe and a device are skipped too.
 - Text in an encoding it does not recognise. UTF-8, and UTF-16 or UTF-32 with
   a byte-order mark, are read. Anything else with a NUL byte in its first
   8192 bytes is treated as binary.

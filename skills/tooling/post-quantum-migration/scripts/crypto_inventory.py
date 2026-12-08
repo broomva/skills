@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """Inventory the cryptography a repository names.
 
-    crypto_inventory.py scan <root> [--out NEW_FILE] [--max-bytes N]
+    crypto_inventory.py scan <repository> --commit <commit> [--out NEW_FILE] [--max-bytes N]
+    crypto_inventory.py scan <directory> [--out NEW_FILE] [--max-bytes N]
     crypto_inventory.py rules
+
+With --commit the scanner reads that commit's tree and file contents from
+git's object store. Nothing is checked out and nothing on disk is read, so
+the inventory is of the commit: every path in its tree is listed in `files`
+with what became of it, and the commit's full id is recorded. Without
+--commit it reads a directory as it is on disk.
 
 A finding is a LEAD: a place where the text of a file names an algorithm, a
 curve, a protocol version or a private-key type. It is produced by pattern
@@ -22,7 +29,8 @@ Exit codes
     scan   0 every file in scope was read, or skipped for a reason the inventory names
            3 incomplete: no file was scanned, or a file or a directory could not
              be read. The inventory is still written.
-    any    2 bad usage, a root that cannot be read, or any failure of the tool itself
+    any    2 bad usage, a root or a commit that cannot be read, or any failure
+             of the tool itself
 """
 from __future__ import annotations
 
@@ -31,6 +39,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import traceback
 from collections import Counter
@@ -312,6 +321,104 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
     return inv.result()
 
 
+# Variables that tell git WHERE the repository, its index or its objects are.
+# Inherited from the caller (a git hook sets several), they would point the
+# scan at something other than the repository it was given.
+_GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                      "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
+_GIT_TIMEOUT = 600
+_BATCH_BYTES = 32_000_000
+
+
+class GitError(Exception):
+    """git could not answer. What git printed is not kept: it names paths."""
+
+
+def _git(repo: str, *args: str, stdin: bytes | None = None) -> bytes:
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}
+    # A commit id must name that commit's own tree, not one a local
+    # `git replace` substituted for it. And in a partial clone, reading must
+    # not fetch: a file whose content is not here is reported as unreadable.
+    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
+    try:
+        done = subprocess.run(["git", "-C", repo, *args], capture_output=True, input=stdin,
+                              timeout=_GIT_TIMEOUT, env=env)
+    except (OSError, subprocess.SubprocessError):
+        raise GitError(args[0]) from None
+    if done.returncode != 0:
+        raise GitError(args[0])
+    return done.stdout
+
+
+def _read_blobs(repo: str, oids: list[str]) -> dict:
+    """Contents of the given blobs, from one `git cat-file --batch`. One that
+    is not in the object store is simply absent from the answer."""
+    out, pos, blobs = _git(repo, "cat-file", "--batch", stdin=("\n".join(oids) + "\n").encode()), 0, {}
+    while pos < len(out):
+        end = out.index(b"\n", pos)
+        header = out[pos:end].split()
+        pos = end + 1
+        if len(header) == 3:                      # "<oid> <type> <size>"; "<oid> missing" has two words
+            size = int(header[2])
+            if header[1] == b"blob":
+                blobs[header[0].decode()] = out[pos:pos + size]
+            pos += size + 1
+    return blobs
+
+
+def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
+    """Inventory of one commit, read from git's object store.
+
+    Nothing is checked out, so what is on disk plays no part: not a sparse
+    checkout, not a filesystem that folds case, not an uncommitted edit, not an
+    untracked or ignored file, not a filter that rewrites files on checkout.
+    EVERY path in the commit's tree is listed in `files`, read or not, so here
+    `files_skipped` counts files, including each one under a skipped directory.
+    A symbolic link and a submodule are entries of the tree and are listed,
+    not followed. The inventory records the commit's full id.
+    """
+    if commit.startswith("-"):                    # git would take it for an option
+        raise GitError("rev-parse")
+    sha = _git(repo, "rev-parse", "--verify", "--quiet", commit + "^{commit}").decode().strip()
+    inv = _Inventory(max_bytes)
+    wanted = []
+    for record in _git(repo, "ls-tree", "-r", "-l", "-z", sha).split(b"\x00"):
+        if not record:
+            continue
+        meta, _, path = record.partition(b"\t")
+        mode, otype, oid, size = meta.split()
+        # surrogateescape keeps two paths apart that differ only in bytes
+        # that are not UTF-8; "replace" would give both the same name.
+        rel = path.decode("utf-8", errors="surrogateescape")
+        if mode == b"120000":
+            inv.skip(rel, "symlink")
+        elif otype != b"blob":
+            inv.skip(rel, "submodule")
+        elif any(part in SKIP_DIRS for part in rel.split("/")[:-1]):
+            inv.skip(rel, "in-skipped-directory")
+        else:
+            # git gives no size for a file whose content is not in this object
+            # store. It is asked for anyway, and comes back as unreadable.
+            length = int(size) if size.isdigit() else 0
+            reason = inv.skip_reason(rel, length)
+            if reason:
+                inv.skip(rel, reason)
+            else:
+                wanted.append((rel, length, oid.decode()))
+    while wanted:
+        batch, total = [], 0
+        while wanted and (not batch or total + wanted[0][1] <= _BATCH_BYTES):
+            batch.append(wanted.pop(0))
+            total += batch[-1][1]
+        contents = _read_blobs(repo, sorted({oid for _, _, oid in batch}))
+        for rel, _, oid in batch:
+            if oid in contents:
+                inv.add(rel, contents[oid])
+            else:
+                inv.skip(rel, "unreadable")        # not in this object store, e.g. a partial clone
+    return dict(inv.result(), commit=sha)
+
+
 class _Parser(argparse.ArgumentParser):
     """argparse repeats the arguments it rejects. This says only that they were rejected."""
 
@@ -330,8 +437,9 @@ def _size_limit(text: str) -> int:
 def _main(argv: list[str] | None = None) -> int:
     ap = _Parser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("scan", help="inventory a tree")
-    s.add_argument("root")
+    s = sub.add_parser("scan", help="inventory a commit, or a directory as it is on disk")
+    s.add_argument("root", help="the repository with --commit, otherwise the directory to read")
+    s.add_argument("--commit", help="read this commit from git instead of the files on disk")
     s.add_argument("--out")
     s.add_argument("--max-bytes", type=_size_limit, default=DEFAULT_MAX_BYTES)
     sub.add_parser("rules", help="print the rule table")
@@ -355,7 +463,17 @@ def _main(argv: list[str] | None = None) -> int:
             print("error: --out names something that exists; the scanner does not write over a file",
                   file=sys.stderr)
             return 2
-        inv = scan_tree(args.root, args.max_bytes)
+        if args.commit is None:
+            inv = dict(scan_tree(args.root, args.max_bytes), commit=None)
+        else:
+            try:
+                inv = scan_commit(args.root, args.commit, args.max_bytes)
+            except GitError as failed:
+                # Neither the repository nor the commit is repeated.
+                reason = ("git does not know that commit in that repository" if failed.args == ("rev-parse",)
+                          else f"git {failed.args[0]} failed")
+                print(f"error: {reason}", file=sys.stderr)
+                return 2
         text = json.dumps(inv, indent=2) + "\n"
         if args.out is not None:                   # an empty name is an error, not "use stdout"
             with open(args.out, "x", encoding="utf-8") as fh:      # "x": never over a file
@@ -366,7 +484,8 @@ def _main(argv: list[str] | None = None) -> int:
         src = inv["summary"]["source"]
         classical = sum(src.get(k, 0) for k in CLASSICAL)
         post_quantum = sum(src.get(k, 0) for k in POST_QUANTUM)
-        print(f"scanned {inv['files_scanned']} file(s); names in source: {classical} classical or legacy, "
+        what = f"commit {inv['commit']}" if inv["commit"] else "the directory as it is on disk"
+        print(f"scanned {what}: {inv['files_scanned']} file(s); names in source: {classical} classical or legacy, "
               f"{post_quantum} hybrid or post-quantum; {inv['summary']['docs']} in docs; "
               f"skipped {inv['files_skipped'] or 'none'}", file=sys.stderr)
         if inv["files_scanned"] == 0:
