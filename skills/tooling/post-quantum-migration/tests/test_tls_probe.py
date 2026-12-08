@@ -35,7 +35,8 @@ def test_parse_target(target, expected):
                                     "[example.test]:443", "http://example.test", "ftp://example.test",
                                     "exa_mple.test", ".example.test", "example.test:-1",
                                     "example.test:4_43", "example.test: 443", "example.test:",
-                                    "[::1", "[::1]:4_43"])
+                                    "[::1", "[::1]:4_43",
+                                    "https://example.test:0/", "https://[::1]:0/"])
 def test_parse_target_refuses_what_it_does_not_understand(target):
     with pytest.raises(ValueError, match="not a probe target"):
         tp.parse_target(target)
@@ -120,6 +121,9 @@ def test_classify_notes_where_a_p256_key_sits_in_the_chain():
     assert tp.classify(hs, [P256, RSA])["notes"] == ["leaf-key-p256", "classical-certificate-chain"]
     assert tp.classify(hs, [RSA, P256])["notes"] == ["ca-key-p256", "classical-certificate-chain"]
     assert tp.classify(hs, [])["notes"] == []
+    # Ed25519 and RSA-PSS keys are classical too
+    for algorithm in ("ED25519", "ED448", "rsassaPss"):
+        assert tp.classify(hs, [{"key_algorithm": algorithm}])["notes"] == ["classical-certificate-chain"]
     # one post-quantum certificate in the chain, and it is no longer a classical chain
     assert tp.classify(hs, [{"key_algorithm": "ML-DSA-65"}, RSA])["notes"] == []
 

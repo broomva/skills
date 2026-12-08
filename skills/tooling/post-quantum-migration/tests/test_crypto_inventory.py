@@ -170,6 +170,9 @@ def test_rule_stays_silent(text):
     "disable_mlkem = true",
     "Groups = -X25519MLKEM768",
     "features = no-kyber",
+    # a classical group removed from a group list
+    "Groups = -X25519",
+    "Curves = -secp256r1",
 ])
 def test_a_name_that_is_switched_off_is_recorded_but_is_not_a_use(text):
     assert rules(text) == [] and switched_off(text) != []
@@ -185,6 +188,7 @@ def test_a_name_that_is_switched_off_is_recorded_but_is_not_a_use(text):
     ("jdk.tls.disabledAlgorithms=SSLv3; legacy.protocol=TLSv1.1", {"TLSv1.1"}, {"SSLv3"}),
     ("ssl_ciphers HIGH:!kRSA:ECDHE-ECDSA-AES128-GCM-SHA256;", {"ECDHE", "ECDSA"}, {"RSA"}),
     ("SSLProtocol all -SSLv3 +TLSv1.2", {"TLSv1.2"}, {"SSLv3"}),
+    ("Groups = X25519MLKEM768:-X25519:P-256", {"X25519MLKEM768", "P-256"}, {"X25519"}),
 ])
 def test_an_exemption_stops_at_the_end_of_its_item(text, uses, off):
     assert {m for _, m in rules(text)} == uses and {m for _, m in switched_off(text)} == off
@@ -340,6 +344,13 @@ def test_scan_does_not_block_on_a_named_pipe(tmp_path):
     os.mkfifo(tmp_path / "pipe")
     inv = ci.scan_tree(str(tmp_path))
     assert inv["files"] == {"a.py": "source", "pipe": "not-a-regular-file"}
+
+
+def test_scan_does_not_read_a_worktree_pointer_file(tmp_path):
+    # In a git worktree, ".git" is a file whose text is a path. A path can spell "rsa".
+    make_tree(tmp_path, {"a.py": "pass\n", ".git": "gitdir: /repos/rsa-tools/.git/worktrees/tls12\n"})
+    inv = ci.scan_tree(str(tmp_path))
+    assert inv["findings"] == [] and inv["files"][".git"] == "version-control"
 
 
 def test_scan_does_not_read_a_nested_repository(tmp_path):

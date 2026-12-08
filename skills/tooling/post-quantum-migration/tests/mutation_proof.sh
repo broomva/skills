@@ -104,13 +104,17 @@ arm "a lone hyphen switches off the v spellings" crypto_inventory.py "$OFF" \
   'return hyphen_form and bool(_LONE_HYPHEN.search(before))' 'return False'
 
 arm "a lone hyphen switches off a group name" crypto_inventory.py "$OFF" \
-  'hyphen_form = status in PROTECTED or (rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V"))' \
-  'hyphen_form = rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V")'
+  'hyphen_form = (status in PROTECTED or rid in _GROUP_RULES' \
+  'hyphen_form = (rid in _GROUP_RULES'
+
+arm "a lone hyphen switches off a classical group" crypto_inventory.py "$OFF" \
+  'hyphen_form = (status in PROTECTED or rid in _GROUP_RULES' \
+  'hyphen_form = (status in PROTECTED'
 
 arm "a lone hyphen does not switch off an openssl option" crypto_inventory.py \
   "$T::test_rule_finds" \
-  'hyphen_form = status in PROTECTED or (rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V"))' \
-  'hyphen_form = status in PROTECTED or rid in _PROTOCOL_RULES'
+  'or (rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V")))' \
+  'or rid in _PROTOCOL_RULES)'
 
 arm "a deny list ends at the next option" crypto_inventory.py \
   "$T::test_an_exemption_stops_at_the_end_of_its_item" \
@@ -146,6 +150,10 @@ arm "the binary test reads the first 8192 bytes" crypto_inventory.py \
 arm "a file of exactly the size limit is read" crypto_inventory.py \
   "$T::test_a_file_of_exactly_the_size_limit_is_read" \
   'if size is not None and size > self.max_bytes:' 'if size is not None and size >= self.max_bytes:'
+
+arm "a worktree pointer file is not read" crypto_inventory.py \
+  "$T::test_scan_does_not_read_a_worktree_pointer_file" \
+  'if name == ".git":                             # a worktree'"'"'s pointer to its repository' 'if False:'
 
 arm "a nested repository is not read" crypto_inventory.py \
   "$T::test_scan_does_not_read_a_nested_repository" \
@@ -261,6 +269,14 @@ arm "brackets must close" tls_probe.py \
 arm "one post-quantum certificate ends the classical-chain note" tls_probe.py \
   "$T::test_classify_notes_where_a_p256_key_sits_in_the_chain" \
   'if chain and all(c.get("key_algorithm")' 'if chain and any(c.get("key_algorithm")'
+
+arm "an Ed25519 or RSA-PSS certificate is classical" tls_probe.py \
+  "$T::test_classify_notes_where_a_p256_key_sits_in_the_chain" \
+  'and not _PQ_CERT_KEY.search(c["key_algorithm"]) for c in chain):' 'in ("rsaEncryption", "id-ecPublicKey") for c in chain):'
+
+arm "port 0 in a URL is refused" tls_probe.py \
+  "$T::test_parse_target_refuses_what_it_does_not_understand" \
+  '443 if url.port is None else url.port' 'url.port or 443'
 
 arm "a connection the server refused is not a verdict" tls_probe.py \
   "$T::test_probe_gives_no_verdict_when_the_server_ended_the_connection_with_an_error" \

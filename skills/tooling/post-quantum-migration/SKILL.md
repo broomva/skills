@@ -269,7 +269,8 @@ Stop and ask before any of these. Prepare the change; do not make it.
   certificate's algorithm.
 - A switch-off it does not recognise. It knows these forms: a `no`, `disable`
   or `without` prefix; `!` before an item of a cipher string; a lone `-`
-  before a protocol version or a group name; the value of
+  before a protocol version, a group or curve name, or any hybrid or
+  post-quantum name; the value of
   `disabledAlgorithms`; an OpenSSH algorithm list that starts with `-`. Each
   covers the one item or list it is attached to, on one line. Any other way
   of refusing a name, and a deny list continued on a later line, is reported

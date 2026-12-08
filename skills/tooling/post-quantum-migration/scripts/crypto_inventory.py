@@ -128,14 +128,16 @@ _COMPILED = [(rid, fam, cat, status, re.compile(pat)) for rid, fam, cat, status,
 #   "HIGH:!aNULL:!ECDHE-RSA-AES128-SHA"
 #       "!" in a cipher string: that one item, which must end at a list
 #       separator. "if (!RSA_verify(sig))" is a use.
-#   "SSLProtocol all -SSLv3", "Protocol=-TLSv1.2", "Groups = -X25519MLKEM768"
-#       a lone hyphen, for the protocol spellings with a "v" and for group
-#       names. "openssl s_client -tls1_2" and "curl --tlsv1.2" SELECT a version.
+#   "SSLProtocol all -SSLv3", "Protocol=-TLSv1.2", "Groups = X25519MLKEM768:-X25519"
+#       a lone hyphen, for the protocol spellings with a "v", for group and
+#       curve names, and for any hybrid or post-quantum name.
+#       "openssl s_client -tls1_2" and "curl --tlsv1.2" SELECT a version.
 #   "jdk.tls.disabledAlgorithms=SSLv3, RSA keySize < 2048"
 #       the value of a deny list, up to a quote, a ";" or the next option
 #   "KexAlgorithms -diffie-hellman-group1-sha1,ssh-rsa"
 #       an OpenSSH list that starts with "-": that one list
 _PROTOCOL_RULES = frozenset({"legacy-tls", "tls-1.2"})
+_GROUP_RULES = frozenset({"x25519", "named-curve"})      # names a group list removes with "-"
 _OFF_PREFIX = re.compile(r"(?i)(?<![A-Za-z0-9])(?:no|disabled?|without)[_-]$")
 _LONE_HYPHEN = re.compile(r"(?:^|[\s,:+(\"'=])-$")
 _OFF_SPANS = (
@@ -184,7 +186,8 @@ def _switched_off(rid: str, status: str, masked: str, m: re.Match, spans: list) 
     before = masked[max(0, m.start() - _WINDOW):m.start()]
     if _OFF_PREFIX.search(before):
         return True
-    hyphen_form = status in PROTECTED or (rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V"))
+    hyphen_form = (status in PROTECTED or rid in _GROUP_RULES
+                   or (rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V")))
     return hyphen_form and bool(_LONE_HYPHEN.search(before))
 
 
@@ -344,6 +347,9 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str
             rel = os.path.relpath(path, root).replace(os.sep, "/")
             if os.path.islink(path):
                 inv.skip(rel, "symlink")
+                continue
+            if name == ".git":                             # a worktree's pointer to its repository
+                inv.skip(rel, "version-control")
                 continue
             try:
                 info = os.stat(path)

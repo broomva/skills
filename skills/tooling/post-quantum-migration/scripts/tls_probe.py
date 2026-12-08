@@ -34,6 +34,7 @@ import urllib.parse
 
 SCHEMA = "post-quantum-migration/tls-probe/1"
 _PQ_GROUP = re.compile(r"(?i)mlkem|kyber")
+_PQ_CERT_KEY = re.compile(r"(?i)ml-?dsa|slh-?dsa|fn-?dsa|falcon|dilithium|sphincs|xmss|lms")
 _CERT = re.compile(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
 _NO_HANDSHAKE = {"protocol": None, "group": None, "peer_signature_type": None}
 
@@ -53,7 +54,7 @@ def parse_target(target: str) -> tuple[str, int]:
             url = urllib.parse.urlsplit(text)
             if url.scheme.lower() != "https":
                 raise ValueError("only https:// URLs name a TLS endpoint")
-            host, port = url.hostname, url.port or 443
+            host, port = url.hostname, 443 if url.port is None else url.port
         elif text.startswith("["):
             host, bracket, rest = text[1:].partition("]")
             if not bracket or (rest and not rest.startswith(":")):
@@ -134,7 +135,9 @@ def classify(handshake: dict, chain: list[dict]) -> dict:
     for position, cert in enumerate(chain):
         if cert.get("curve") in ("P-256", "prime256v1"):
             notes.append("ca-key-p256" if position else "leaf-key-p256")
-    if chain and all(c.get("key_algorithm") in ("rsaEncryption", "id-ecPublicKey") for c in chain):
+    # Classical means "no post-quantum key algorithm", not a list of classical
+    # ones: Ed25519 and RSA-PSS certificates are classical too.
+    if chain and all(c.get("key_algorithm") and not _PQ_CERT_KEY.search(c["key_algorithm"]) for c in chain):
         notes.append("classical-certificate-chain")
     # The protocol is judged first: a TLS 1.2 handshake with static RSA key
     # exchange names no group at all, and it is still a fail, not a "cannot tell".
