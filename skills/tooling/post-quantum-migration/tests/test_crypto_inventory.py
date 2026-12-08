@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -176,16 +178,21 @@ def test_a_line_that_refuses_a_name_is_listed_like_any_other(text, rule, match, 
     assert [(f["rule"], f["match"], f["status"]) for f in ci.scan_text(text)] == [(rule, match, status)]
 
 
-@pytest.mark.parametrize("text", ["x := getRsa()", 'sig = "RSAwithSHA256"', "alg: rs256", "g = MLKEM768X25519",
+@pytest.mark.parametrize("text", ["x := getRsa()", 'sig = "RSAwithSHA256"', "alg: rs256",
                                   "mlkem768x25519-sha256foo", "TLS_VERSION = '1-3'"])
 def test_spellings_the_table_is_known_to_miss(text):
-    # SKILL.md lists the first four under "What the scanner cannot see". If a
+    # SKILL.md lists the first three under "What the scanner cannot see". If a
     # rule starts to match one, this fails: take it off that list. The last two
     # are a longer word and a version that is not 1.2 or older.
     assert rules(text) == []
 
 
 # --- longer names win over the names they contain -------------------------
+
+def test_a_hybrid_named_the_other_way_round_is_read_as_its_two_parts():
+    # SKILL.md says so: the table has the hybrid group names as standardised.
+    assert rules("g = MLKEM768X25519") == [("ml-kem", "MLKEM768"), ("x25519", "X25519")]
+
 
 def test_hybrid_group_is_not_also_a_curve_or_x25519():
     assert rules("SecP256r1MLKEM768") == [("hybrid-tls-group", "SecP256r1MLKEM768")]
@@ -195,7 +202,8 @@ def test_hybrid_group_is_not_also_a_curve_or_x25519():
 @pytest.mark.parametrize("name", ["X25519MLKEM768", "MLKEM768", "MLDSA65", "SLHDSA", "Kyber768"])
 def test_a_post_quantum_name_inside_a_camel_case_word_is_read(name):
     # "CurveX25519MLKEM768" is the hybrid group, and not a use of X25519.
-    for word in ("Curve" + name, "prefer" + name):
+    # ... and "X25519MLKEM768Group" is too.
+    for word in ("Curve" + name, "prefer" + name, name + "Group", "use" + name + "Key"):
         assert [f["match"] for f in ci.scan_text(word)] == [name] and statuses(word)[name] in ci.POST_QUANTUM
 
 
@@ -349,13 +357,6 @@ def test_scan_does_not_read_a_nested_repository(tmp_path):
     assert inv["findings"] == [] and inv["files_skipped"] == {"nested-repository": 1}
 
 
-def test_an_exclude_can_name_a_path_that_holds_glob_characters(tmp_path):
-    make_tree(tmp_path, {"app/[id]/page.tsx": "RS256\n", "app/x/page.tsx": "pass\n"})
-    for pattern in ("app/[id]", "app/[id]/page.tsx"):
-        inv = ci.scan_tree(str(tmp_path), excludes=(pattern,))
-        assert inv["files"]["app/[id]/page.tsx"] == "excluded-by-pattern" and inv["excludes_unmatched"] == []
-
-
 def test_utf16_text_with_a_byte_order_mark_is_read(tmp_path):
     make_tree(tmp_path, {"Settings.ps1": "$alg = 'RS256'\n".encode("utf-16"),
                          "bom.py": b"\xef\xbb\xbfalg = 'ES384'\n"})
@@ -363,19 +364,6 @@ def test_utf16_text_with_a_byte_order_mark_is_read(tmp_path):
     assert inv["files_skipped"] == {} and inv["files"] == {"Settings.ps1": "source", "bom.py": "source"}
     assert sorted((f["path"], f["match"], f["col"]) for f in inv["findings"]) == [
         ("Settings.ps1", "RS256", 9), ("bom.py", "ES384", 8)]
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory with no permissions")
-@pytest.mark.parametrize("excludes", [("ignored",), ("ignored", "ignored/locked")])
-def test_an_unreadable_directory_under_an_exclude_is_excluded_not_a_read_failure(tmp_path, excludes):
-    # Every pattern that covers the directory counts as matched, not only the first.
-    make_tree(tmp_path, {"src/a.py": "RS256\n", "ignored/locked/b.py": "RS256\n"})
-    os.chmod(tmp_path / "ignored" / "locked", 0)
-    try:
-        inv = ci.scan_tree(str(tmp_path), excludes=excludes)
-    finally:
-        os.chmod(tmp_path / "ignored" / "locked", 0o755)
-    assert inv["files_skipped"] == {"excluded-by-pattern": 1} and inv["excludes_unmatched"] == []
 
 
 def test_scan_does_not_follow_a_symlinked_directory(tmp_path):
@@ -408,7 +396,7 @@ def test_scan_skips_and_counts_what_it_did_not_read(tmp_path):
     os.symlink(os.path.join(tmp_path, "src", "a.go"), os.path.join(tmp_path, "link.go"))
     inv = ci.scan_tree(str(tmp_path), max_bytes=1000)
     assert [f["path"] for f in inv["findings"]] == ["src/a.go"]
-    assert inv["files_skipped"] == {"binary": 1, "excluded-directory": 1, "lockfile": 1,
+    assert inv["files_skipped"] == {"binary": 1, "skipped-directory": 1, "lockfile": 1,
                                     "symlink": 1, "too-large": 1}
     # every file that was looked at is listed with what became of it; the
     # files under a skipped directory are not
@@ -442,66 +430,6 @@ def test_cli_scan_exits_3_and_still_writes_when_something_could_not_be_read(tmp_
     assert code == 3 and "could not be read" in capsys.readouterr().err
     inv = json.loads(out.read_text())
     assert inv["files_scanned"] == 1 and sum(inv["files_skipped"].values()) == 1
-
-
-def test_scan_excludes_by_pattern_and_records_the_patterns(tmp_path):
-    make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/fixtures/keys.py": "RS256\n"})
-    inv = ci.scan_tree(str(tmp_path), excludes=("tests/*",))
-    assert [f["path"] for f in inv["findings"]] == ["src/a.py"]
-    assert inv["excludes"] == ["tests/*"] and inv["files_skipped"] == {"excluded-by-pattern": 1}
-    assert ci.scan_tree(str(tmp_path))["excludes"] == []
-
-
-@pytest.mark.parametrize("pattern", ["tests", "tests/", "tests/fixtures", "tests/fixtures/keys.py",
-                                     "tests/*", "*/keys.py", "*/fixtures", "*/fixtures/", "t*s"])
-def test_an_exclude_names_a_file_a_directory_or_a_glob(tmp_path, pattern):
-    make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/fixtures/keys.py": "RS256\n",
-                         "tests_extra.py": "RS256\n"})
-    inv = ci.scan_tree(str(tmp_path), excludes=(pattern,))
-    assert inv["files"]["tests/fixtures/keys.py"] == "excluded-by-pattern"
-    assert inv["files"]["tests_extra.py"] == "source"       # a directory name is not a prefix match
-    assert inv["excludes_unmatched"] == []
-
-
-@pytest.mark.parametrize("pattern", ["/home/demo/checkout/src/fixtures", "~/checkout/fixtures", "../other",
-                                     "src/../../other", "C:\\Users\\demo\\fixtures", "\\\\host\\share"])
-def test_an_exclude_that_points_outside_the_tree_is_refused_and_not_repeated(tmp_path, capsys, pattern):
-    # The excludes are stored in the inventory, and the inventory goes into a
-    # pull request. A path on this machine must not get that far.
-    make_tree(tmp_path / "proj", {"main.py": "RS256\n"})
-    out = tmp_path / "inv.json"
-    assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(out), "--exclude", pattern]) == 2
-    printed = capsys.readouterr()
-    assert not out.exists() and "demo" not in printed.err + printed.out and "other" not in printed.err + printed.out
-
-
-def test_an_exclude_written_with_a_leading_dot_slash_means_the_same_path(tmp_path, capsys):
-    make_tree(tmp_path / "proj", {"main.py": "x = 1\n", "src/a.py": "RS256\n"})
-    out = tmp_path / "inv.json"
-    assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(out), "--exclude", "./src"]) == 0
-    inv = json.loads(out.read_text())
-    assert inv["files"]["src/a.py"] == "excluded-by-pattern" and inv["excludes"] == ["src"]
-    assert inv["excludes_unmatched"] == [] and "matched no file" not in capsys.readouterr().err
-
-
-def test_an_exclude_comes_before_every_other_reason_a_path_is_skipped(tmp_path):
-    make_tree(tmp_path, {"src/a.py": "RS256\n", "vendor/lib.py": "RS256\n", "package-lock.json": "{}\n"})
-    os.symlink(tmp_path / "src" / "a.py", tmp_path / "link.py")
-    inv = ci.scan_tree(str(tmp_path), excludes=("vendor", "package-lock.json", "link.py"))
-    assert inv["files_skipped"] == {"excluded-by-pattern": 3} and inv["excludes_unmatched"] == []
-
-
-def test_two_excludes_that_cover_the_same_file_both_count_as_matched(tmp_path):
-    make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/fixtures/keys.py": "RS256\n"})
-    inv = ci.scan_tree(str(tmp_path), excludes=("tests", "tests/fixtures"))
-    assert inv["excludes_unmatched"] == []
-
-
-def test_an_exclude_that_matches_nothing_is_reported(tmp_path, capsys):
-    make_tree(tmp_path, {"src/a.py": "RS256\n"})
-    assert ci.scan_tree(str(tmp_path), excludes=("test",))["excludes_unmatched"] == ["test"]
-    assert ci.main(["scan", str(tmp_path), "--exclude", "test"]) == 0
-    assert "--exclude 'test' matched no file" in capsys.readouterr().err
 
 
 def test_scan_is_deterministic(tmp_path):
@@ -575,6 +503,93 @@ def test_cli_scan_does_not_write_over_something_that_exists(tmp_path, capsys, ex
     assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(out)]) == 2
     assert "does not write over a file" in capsys.readouterr().err
     assert (tmp_path / "proj" / "main.py").read_text() == "RS256\n"
+
+
+def run_cli(*args, cwd=None):
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "crypto_inventory.py")
+    return subprocess.run([sys.executable, script, *args], capture_output=True, text=True, cwd=cwd, timeout=60)
+
+
+def test_nothing_the_scanner_writes_says_where_the_tree_is(tmp_path):
+    # End to end, in a real process: the inventory and everything printed go
+    # into pull requests, so none of it may name a directory on this machine.
+    home = tmp_path / "private-checkout"
+    make_tree(home / "proj", {"src/main.py": "alg = 'RS256'\n", "README.md": "We use RSA.\n"})
+    os.symlink(home / "proj", home / "link")
+    out = home / "inv.json"
+    runs = [
+        run_cli("scan", str(home / "proj"), "--out", str(out)),             # a good scan
+        run_cli("scan", str(home / "link")),                                # through a link, to stdout
+        run_cli("scan", ".", cwd=home / "proj"),                            # a relative root
+        run_cli("scan", str(home / "proj"), "--out", str(out)),             # the file exists now
+        run_cli("scan", str(home / "proj"), "--out", str(home / "no-dir" / "inv.json")),
+        run_cli("scan", str(home / "absent")),
+        run_cli("scan", str(home / "proj" / "README.md")),
+        run_cli("scan", str(home / "proj"), "--ouut", str(home / "inv2.json")),
+        run_cli("scan", str(home / "proj"), "--exclude", str(home / "proj" / "src")),
+        run_cli("scan", str(home / "proj"), "--max-bytes", "-1"),
+        run_cli("scan", str(home / "proj"), str(home / "extra")),
+        run_cli("diff", str(home / "a.json"), str(home / "b.json")),
+    ]
+    assert [r.returncode for r in runs] == [0, 0, 0] + [2] * 9
+    written = out.read_text() + "".join(r.stdout + r.stderr for r in runs)
+    assert "private-checkout" not in written and str(tmp_path) not in written
+    assert json.loads(out.read_text())["files"] == {"README.md": "docs", "src/main.py": "source"}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a file with no permissions")
+@pytest.mark.parametrize("case,code", [
+    ("unreadable-file", 3), ("unreadable-directory", 3), ("nothing-to-read", 3), ("only-skipped-files", 3),
+    ("no-such-root", 2), ("root-is-a-file", 2), ("unknown-option", 2), ("output-exists", 2),
+    ("output-directory-missing", 2), ("size-limit-of-zero", 2),
+])
+def test_a_scan_that_did_not_finish_never_exits_0(tmp_path, case, code):
+    # End to end, in a real process. A caller that checks only the exit status
+    # must never take an inventory with a hole in it, or none at all, for a scan.
+    proj = tmp_path / "proj"
+    make_tree(proj, {"src/a.py": "RS256\n", "locked/b.py": "RS256\n"})
+    args, locked = ["scan", str(proj)], None
+    if case == "unreadable-file":
+        locked = proj / "locked" / "b.py"
+    elif case == "unreadable-directory":
+        locked = proj / "locked"
+    elif case == "nothing-to-read":
+        args = ["scan", str(tmp_path / "empty")]
+        (tmp_path / "empty").mkdir()
+    elif case == "only-skipped-files":
+        make_tree(tmp_path / "locks", {"package-lock.json": "RSA\n", "blob.bin": b"\x00RSA"})
+        args = ["scan", str(tmp_path / "locks")]
+    elif case == "no-such-root":
+        args = ["scan", str(tmp_path / "absent")]
+    elif case == "root-is-a-file":
+        args = ["scan", str(proj / "src" / "a.py")]
+    elif case == "unknown-option":
+        args += ["--strict"]
+    elif case == "output-exists":
+        args += ["--out", str(proj / "src" / "a.py")]
+    elif case == "output-directory-missing":
+        args += ["--out", str(tmp_path / "no-dir" / "inv.json")]
+    elif case == "size-limit-of-zero":
+        args += ["--max-bytes", "0"]
+    if locked:
+        os.chmod(locked, 0)
+    try:
+        r = run_cli(*args)
+    finally:
+        if locked:
+            os.chmod(locked, 0o755)
+    assert r.returncode == code and "error:" in r.stderr
+    assert (proj / "src" / "a.py").read_text() == "RS256\n"
+
+
+def test_the_root_is_the_directory_the_system_opens(tmp_path):
+    # "current/../repo" where "current" is a link: the system follows the link
+    # and then goes up. Collapsing ".." in the text first names another directory.
+    make_tree(tmp_path, {"physical/repo/config.txt": "RS256\n", "lexical/repo/config.txt": "X25519MLKEM768\n"})
+    (tmp_path / "physical" / "worktrees").mkdir()
+    os.symlink(tmp_path / "physical" / "worktrees", tmp_path / "lexical" / "current")
+    inv = ci.scan_tree(str(tmp_path / "lexical" / "current" / ".." / "repo"))
+    assert [(f["path"], f["match"]) for f in inv["findings"]] == [("config.txt", "RS256")]
 
 
 def test_no_error_message_repeats_a_path(tmp_path, capsys):

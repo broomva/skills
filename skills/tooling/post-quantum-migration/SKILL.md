@@ -94,7 +94,9 @@ git worktree add --detach "<new directory>" <base commit> \
   && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
 ```
 
-The `&&` matters: if the checkout fails, there is nothing to scan.
+The `&&` matters: if the checkout fails, there is nothing to scan. Check that
+the whole line ended with exit status 0: 3 means the inventory has a hole, 2
+that there is none.
 
 Read the summary line it prints, including what it skipped. Then open the findings and **read the code at each one**. A finding
 is a lead produced by pattern matching, not a fact. For each confirmed finding
@@ -102,12 +104,9 @@ write down three things the scanner cannot know: what the cryptography
 protects, how long that must stay secret or trusted, and who owns the key or
 the peer on the other side.
 
-Test fixtures produce noise. Exclude them deliberately with `--exclude`, which
-takes a file, a directory (`--exclude tests/fixtures`) or a glob, relative to
-the scanned directory. A glob that matches a directory covers everything
-under it. An absolute path, or one with `..`, is refused. The patterns are
-stored in the inventory, and a pattern that matched nothing is reported.
-Use the same patterns for the inventory at step 5.
+Test fixtures produce noise, and the scanner has no option to leave a path
+out. Read past them, and say in the plan which directories you set aside and
+why. Every finding carries its path, so they are easy to tell apart.
 
 The rule table is a finite list; `crypto_inventory.py rules` prints it. A
 spelling it lacks is invisible, here and at step 5. So while reading the
@@ -166,10 +165,16 @@ which commit the run was on.
 ```bash
 git worktree add --detach "<new directory>" <migrated commit> \
   && python3 "<skill>/scripts/crypto_inventory.py" scan "<new directory>" --out "<new file>"
+```
+
+Check that it ended with exit status 0 before going on: 3 means the inventory
+has a hole, 2 that there is none. Then, as a separate step:
+
+```bash
 git diff <base commit> <migrated commit>
 ```
 
-Use the same `--exclude` patterns as at step 2. No tool compares the two
+No tool compares the two
 inventories for you, because a comparison of names cannot tell a fallback from
 a new use, or a deleted file from a moved one. Read the diff with the two
 inventories beside it and answer each of these in the pull request:
@@ -216,6 +221,13 @@ output.
 
 What this check leaves open:
 
+- Every lane but key exchange. It says nothing about signatures, stored data,
+  authentication or the protocol floor. For the protocol floor the same idea
+  applies with the version in place of the group: `openssl s_client -connect
+  host.example:443 -tls1_2 </dev/null` must complete against the base
+  deployment and be refused by the migrated one, and the same command with
+  `-tls1_3` must complete against the migrated one. For the other lanes, say
+  in the pull request what shows the new algorithm is used.
 - An `openssl` that cannot offer the group fails against every endpoint,
   migrated or not. That is why the first command comes first, and why the
   negative control at step 6 is required.
@@ -265,9 +277,9 @@ a real peer will. Do each of these that applies and record what happened:
   commit, which must refuse it: exit status 1 from `openssl`, 255 from `ssh`,
   with the lines step 5c gives for a refusal, and the command without the
   group or algorithm option completing against that same deployment. A check
-  that has never been seen to fail has not been shown to work, and one that
-  fails against both deployments shows only that the client cannot offer the
-  algorithm.
+  that has never been seen to fail has not been shown to work. One that fails
+  against both deployments has shown nothing: the client may be unable to
+  offer the algorithm, or something else may be ending the handshake.
 - **Interoperability.** Connect with a real client the project's users run, and
   with one that lacks post-quantum support. Whether the second connects or is
   refused must match the fallback decision the owner made.
@@ -302,8 +314,9 @@ Stop and ask before any of these. Prepare the change; do not make it.
 - What a name does at run time. A setting loaded through an `include`, an
   algorithm chosen from a variable, an environment value or a negotiation.
 - A spelling the rule table lacks. `rules` prints the table. Among the
-  spellings it does not match: `getRsa()`, `RSAwithSHA256`, a lower-case
-  `rs256`, and a hybrid named the other way round (`MLKEM768X25519`).
+  spellings it does not match: `getRsa()`, `RSAwithSHA256` and a lower-case
+  `rs256`. A hybrid named the other way round (`MLKEM768X25519`) is listed as
+  its two parts, ML-KEM and X25519, and not as a hybrid.
 - What a dependency does internally. It never reads the lockfiles named in
   `SKIP_FILES` or directories named `vendor`, `node_modules`, `build`, `dist`,
   `target`, or the other dependency, build-output and cache directories in
@@ -321,7 +334,7 @@ Stop and ask before any of these. Prepare the change; do not make it.
   a byte-order mark, are read. Anything else with a NUL byte in its first
   8192 bytes is treated as binary.
 - Random data. A base64 blob can spell `RSA` by chance and be listed. That
-  errs toward a false alarm; exclude the data file if it happens.
+  errs toward a false alarm; set the finding aside when you read it.
 - Configuration that lives outside the repository: a cloud console, a secret
   store, a device.
 - A family named only by two letters. `EC` and `DH` are read in
@@ -338,13 +351,15 @@ ending `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc`, `.asciidoc`, `.tex` or
 list). Every other text file is source, `requirements.txt` and
 `CMakeLists.txt` included. A name in a code comment is still source.
 
-Only the matched name is written to the inventory, never the rest of its line.
+Only the matched name is written to the inventory, never the rest of its
+line. Every path in it is relative to the directory scanned, and no message
+the script prints repeats an argument or a path, so neither says where the
+tree is on your machine.
 
 ## Running the skill's own tests
 
 ```bash
-python3 -m pytest tests -q          # the scanner
-./tests/mutation_proof.sh           # each named behaviour has a test that fails without it
+python3 -m pytest tests -q
 ```
 
 The handshake and the comparison are steps a reader carries out, so no test

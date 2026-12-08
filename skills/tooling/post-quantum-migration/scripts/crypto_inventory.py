@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inventory the cryptography a repository names.
 
-    crypto_inventory.py scan <root> [--out NEW_FILE] [--exclude PATTERN ...] [--max-bytes N]
+    crypto_inventory.py scan <root> [--out NEW_FILE] [--max-bytes N]
     crypto_inventory.py rules
 
 A finding is a LEAD: a place where the text of a file names an algorithm, a
@@ -27,12 +27,12 @@ Exit codes
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import json
 import os
 import re
 import stat
 import sys
+import traceback
 from collections import Counter
 
 SCHEMA = "post-quantum-migration/inventory/1"
@@ -60,24 +60,27 @@ _BL = r"(?<![A-Za-z0-9])"   # before a token that starts in lower case, or in ei
 _BC = r"(?:(?-i:(?<![A-Z0-9])(?=[A-Z]))|(?<![A-Za-z0-9]))"
 _L = r"(?![a-z])"           # not followed by a lower-case letter
 _X = r"(?![A-Za-z0-9])"     # not followed by a letter or digit
+# ... and the camelCase break after such a token ("X25519MLKEM768Group"): it
+# is not followed by a lower-case letter or a digit.
+_XC = r"(?-i:(?![a-z0-9]))"
 RULES = [
     ("hybrid-tls-group", "ML-KEM hybrid", "key-exchange", "hybrid",
      r"(?i)" + _BC + r"(?:X25519[_-]?MLKEM768|SecP256r1[_-]?MLKEM768|SecP384r1[_-]?MLKEM1024|"
      r"P256[_-]?MLKEM768|P384[_-]?MLKEM1024|X448[_-]?MLKEM1024|"
-     r"X25519[_-]?Kyber768(?:Draft00)?)" + _X),
+     r"X25519[_-]?Kyber768(?:Draft00)?)" + _XC),
     ("hybrid-ssh-kex", "ML-KEM or NTRU Prime hybrid", "key-exchange", "hybrid",
      r"(?i)" + _BL + r"(?:mlkem768x25519-sha256|mlkem768nistp256-sha256|mlkem1024nistp384-sha384|"
      r"sntrup761x25519-sha512)(?:@openssh\.com)?" + _X),
     ("hybrid-ssh-signature", "ML-DSA hybrid", "signature", "hybrid",
      r"(?i)" + _BL + r"(?:ssh-)?mldsa44-ed25519" + _X),
     ("ml-kem", "ML-KEM", "key-exchange", "post-quantum",
-     r"(?i)" + _BC + r"(?:ML[-_]?KEM(?:[-_]?(?:512|768|1024))?|Kyber(?:512|768|1024)?)" + _X),
+     r"(?i)" + _BC + r"(?:ML[-_]?KEM(?:[-_]?(?:512|768|1024))?|Kyber(?:512|768|1024)?)" + _XC),
     ("ml-dsa", "ML-DSA", "signature", "post-quantum",
-     r"(?i)" + _BC + r"(?:ML[-_]?DSA(?:[-_]?(?:44|65|87))?|Dilithium[235]?)" + _X),
+     r"(?i)" + _BC + r"(?:ML[-_]?DSA(?:[-_]?(?:44|65|87))?|Dilithium[235]?)" + _XC),
     ("slh-dsa", "SLH-DSA", "signature", "post-quantum",
-     r"(?i)" + _BC + r"(?:SLH[-_]?DSA|SPHINCS\+?)" + _X),
+     r"(?i)" + _BC + r"(?:SLH[-_]?DSA|SPHINCS\+?)" + _XC),
     ("fn-dsa", "FN-DSA", "signature", "post-quantum",
-     r"(?i)" + _BC + r"FN[-_]?DSA" + _X),
+     r"(?i)" + _BC + r"FN[-_]?DSA" + _XC),
     # Three-letter names get a strict break on both sides: in a base64 blob
     # "HQC" turns up by chance, and it must not count as a protection.
     ("xmss", "XMSS", "signature", "post-quantum",
@@ -187,29 +190,6 @@ def scan_text(text: str) -> list[dict]:
     return out
 
 
-def _matching_exclude(rel: str, excludes: tuple[str, ...]) -> str | None:
-    """The first pattern that covers this path. A pattern names a file, or a
-    directory and everything under it; one with a glob character is also
-    tried as a glob, so a literal "app/[id]" still works. A glob covers a
-    path when it matches the path or any directory above it."""
-    parts = rel.split("/")
-    paths = ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
-    for pattern in excludes:
-        prefix = pattern.rstrip("/")
-        if prefix in paths:
-            return pattern
-        if any(ch in pattern for ch in "*?[") and any(fnmatch.fnmatch(path, prefix) for path in paths):
-            return pattern
-    return None
-
-
-def _outside_the_tree(pattern: str) -> bool:
-    """An exclude is relative to the scanned directory. An absolute path or one
-    with ".." names something else, and would put a local path in the inventory."""
-    return (pattern.startswith(("/", "\\", "~")) or re.match(r"[A-Za-z]:[\\/]", pattern) is not None
-            or ".." in pattern.replace("\\", "/").split("/"))
-
-
 def surface_of(rel: str) -> str:
     """"docs" for prose, "source" for everything else."""
     name = rel.rsplit("/", 1)[-1].lower()
@@ -222,31 +202,19 @@ def surface_of(rel: str) -> str:
 class _Inventory:
     """Collects findings and what became of every path that was looked at."""
 
-    def __init__(self, excludes: tuple[str, ...], max_bytes: int):
-        self.excludes = tuple(sorted(set(excludes)))
+    def __init__(self, max_bytes: int):
         self.max_bytes = max_bytes
         self.findings: list[dict] = []
         self.skipped: Counter = Counter()
         self.files: dict[str, str] = {}
-        self.used_excludes: set[str] = set()
 
     def skip(self, rel: str | None, reason: str) -> None:
         self.skipped[reason] += 1
         if rel is not None:
             self.files[rel] = reason
 
-    def excluded(self, rel: str) -> bool:
-        """Whether the caller excluded this path. Asked before any other
-        reason, so an exclude covers a lockfile, a link or a file under a
-        skipped directory like any other path."""
-        matching = [pattern for pattern in self.excludes if _matching_exclude(rel, (pattern,))]
-        self.used_excludes.update(matching)        # every pattern that covers it, not only the first
-        return bool(matching)
-
     def skip_reason(self, rel: str, size: int | None) -> str | None:
         """Why this path will not be read, judged from its name and size."""
-        if self.excluded(rel):
-            return "excluded-by-pattern"
         if rel.rsplit("/", 1)[-1] in SKIP_FILES:
             return "lockfile"
         if size is not None and size > self.max_bytes:
@@ -278,8 +246,6 @@ class _Inventory:
         by_status = Counter(f["status"] for f in self.findings if f["surface"] == "source")
         return {
             "schema": SCHEMA,
-            "excludes": list(self.excludes),
-            "excludes_unmatched": sorted(set(self.excludes) - self.used_excludes),
             "max_bytes": self.max_bytes,
             "files_scanned": sum(1 for state in self.files.values() if state in ("source", "docs")),
             "files_skipped": dict(sorted(self.skipped.items())),
@@ -291,42 +257,37 @@ class _Inventory:
         }
 
 
-def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str, ...] = ()) -> dict:
+def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
     """Inventory of every readable text file under a directory. The directory
     itself may be a symbolic link; a link inside it is not followed.
 
-    `excludes` are recorded in the inventory. `files_skipped` counts what was not
-    read, by reason. A skipped DIRECTORY (one in SKIP_DIRS, a symlink, a
+    Every path in the inventory is relative to that directory, so nothing in it
+    says where the directory is. `files_skipped` counts what was not read, by reason. A skipped DIRECTORY (one in SKIP_DIRS, a symlink, a
     nested git repository such as a submodule) counts once whatever it holds, and
     the files under it are not listed in `files`.
     """
-    root = os.path.abspath(root)
-    inv = _Inventory(excludes, max_bytes)
+    # realpath, not abspath: "link/../repo" names what the system opens, and
+    # collapsing ".." in the text first would scan a different directory.
+    root = os.path.realpath(root)
+    inv = _Inventory(max_bytes)
 
     def unreadable_directory(err: OSError) -> None:
-        # A directory the caller excluded is not a read failure, whatever is in it.
-        rel = os.path.relpath(err.filename, root).replace(os.sep, "/") if err.filename else ""
-        inv.skip(None, "excluded-by-pattern" if rel and inv.excluded(rel) else "unreadable-directory")
+        inv.skip(None, "unreadable-directory")
 
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=unreadable_directory):
         kept = []
         for d in sorted(dirnames):
             full = os.path.join(dirpath, d)
-            not_walked = ("excluded-directory" if d in SKIP_DIRS else "symlink" if os.path.islink(full)
+            not_walked = ("skipped-directory" if d in SKIP_DIRS else "symlink" if os.path.islink(full)
                           else "nested-repository" if os.path.lexists(os.path.join(full, ".git")) else None)
             if not_walked is None:
                 kept.append(d)
-            elif inv.excluded(os.path.relpath(full, root).replace(os.sep, "/")):
-                inv.skip(None, "excluded-by-pattern")      # the caller's exclude comes first
             else:
                 inv.skip(None, not_walked)
         dirnames[:] = kept
         for name in sorted(filenames):
             path = os.path.join(dirpath, name)
             rel = os.path.relpath(path, root).replace(os.sep, "/")
-            if inv.excluded(rel):
-                inv.skip(rel, "excluded-by-pattern")
-                continue
             if os.path.islink(path):
                 inv.skip(rel, "symlink")
                 continue
@@ -351,15 +312,28 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str
     return inv.result()
 
 
+class _Parser(argparse.ArgumentParser):
+    """argparse repeats the arguments it rejects. This says only that they were rejected."""
+
+    def error(self, message):
+        print("error: bad arguments; run with --help for the usage", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def _size_limit(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
 def _main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = _Parser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("scan", help="inventory a tree")
     s.add_argument("root")
     s.add_argument("--out")
-    s.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
-                   help="skip a file, a directory, or a glob, relative to root; repeatable")
-    s.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
+    s.add_argument("--max-bytes", type=_size_limit, default=DEFAULT_MAX_BYTES)
     sub.add_parser("rules", help="print the rule table")
     args = ap.parse_args(argv)
 
@@ -377,18 +351,11 @@ def _main(argv: list[str] | None = None) -> int:
         if not os.access(args.root, os.R_OK | os.X_OK):
             print("error: the root cannot be read", file=sys.stderr)
             return 2
-        if any(_outside_the_tree(pattern) for pattern in args.exclude):
-            # The pattern is not echoed: it may be a path on this machine.
-            print("error: --exclude takes a path or a glob relative to the scanned directory, without '..'",
-                  file=sys.stderr)
-            return 2
         if args.out and os.path.lexists(args.out):
             print("error: --out names something that exists; the scanner does not write over a file",
                   file=sys.stderr)
             return 2
-        # "./src" means "src": paths in the inventory carry no "./".
-        excludes = tuple(re.sub(r"^(?:\./+)+", "", pattern) for pattern in args.exclude)
-        inv = scan_tree(args.root, args.max_bytes, excludes)
+        inv = scan_tree(args.root, args.max_bytes)
         text = json.dumps(inv, indent=2) + "\n"
         if args.out:
             with open(args.out, "x", encoding="utf-8") as fh:      # "x": never over a file
@@ -402,8 +369,6 @@ def _main(argv: list[str] | None = None) -> int:
         print(f"scanned {inv['files_scanned']} file(s); names in source: {classical} classical or legacy, "
               f"{post_quantum} hybrid or post-quantum; {inv['summary']['docs']} in docs; "
               f"skipped {inv['files_skipped'] or 'none'}", file=sys.stderr)
-        for pattern in inv["excludes_unmatched"]:
-            print(f"warning: --exclude {pattern!r} matched no file", file=sys.stderr)
         if inv["files_scanned"] == 0:
             print("error: no file was scanned, so this inventory says nothing", file=sys.stderr)
             return 3
@@ -425,10 +390,11 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = open(os.devnull, "w")         # nothing more can be written to the reader
         return 2
     except Exception as exc:  # noqa: BLE001
-        # No message of this tool repeats a path: its output is pasted into pull
-        # requests. An OSError's text names the file, so only its reason is printed.
-        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc
-        print(f"error: {type(exc).__name__}: {reason}", file=sys.stderr)
+        # No message of this tool repeats an argument or a path: what it prints
+        # is pasted into pull requests. So an exception is named, not quoted.
+        frames = traceback.extract_tb(exc.__traceback__)
+        where = f" at line {frames[-1].lineno} of {os.path.basename(frames[-1].filename)}" if frames else ""
+        print(f"error: {type(exc).__name__}{where}", file=sys.stderr)
         return 2
 
 

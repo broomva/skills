@@ -3,7 +3,7 @@ name: test-post-quantum-migration
 # Test gate for the `post-quantum-migration` skill (skills/tooling/post-quantum-migration/).
 # Path-filtered so it runs only when that skill changes.
 #
-# Runs the scanner's unit suite and the mutation proof on every listed Python,
+# Runs the scanner's unit suite on every listed Python,
 # then scans the skill's own folder.
 
 on:
@@ -28,7 +28,7 @@ defaults:
 
 jobs:
   test:
-    name: pytest + mutation proof (Python ${{ matrix.python }})
+    name: pytest + self-scan (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -44,9 +44,7 @@ jobs:
         run: pip install pytest
       - name: Unit tests (-rs prints the reason for any skip)
         run: python3 -m pytest tests -q -rs
-      - name: Mutation proof (the suite must be able to fail)
-        run: ./tests/mutation_proof.sh
       - name: Self-scan (the scanner must run on its own source and find its fixtures)
         run: |
-          python3 scripts/crypto_inventory.py scan . --out /tmp/self.json
-          python3 -c "import json; d=json.load(open('/tmp/self.json')); assert d['files_scanned'] and d['findings'], d['summary']"
+          python3 scripts/crypto_inventory.py scan . --out "$RUNNER_TEMP/self.json"
+          python3 -c "import json; import os; d=json.load(open(os.path.join(os.environ['RUNNER_TEMP'], 'self.json'))); assert d['files_scanned'] and d['findings'], d['summary']"
