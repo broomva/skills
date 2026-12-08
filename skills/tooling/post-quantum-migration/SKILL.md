@@ -1,5 +1,5 @@
 ---
-name: pqc-migrate
+name: post-quantum-migration
 tier: D
 category: tooling
 description: >-
@@ -10,22 +10,22 @@ description: >-
   re-reads both commits, runs the project's own tests and handshakes with the
   deployed endpoint. Ships three scripts: crypto_inventory.py (scan and diff),
   tls_probe.py (does a live endpoint negotiate a post-quantum key exchange) and
-  migration_verify.py (PASS, FAIL or UNVERIFIED; never a pass when nothing was
-  checked). USE WHEN asked to make a project quantum-safe or post-quantum
-  ready, to find where a codebase uses RSA, ECDSA, ECDH or X25519, to move TLS
-  or SSH to hybrid key exchange, to act on a post-quantum deadline or advisory,
-  or to check that an earlier migration still holds. NOT FOR a general security
-  review, for dependency upgrades unrelated to cryptography, for designing new
-  cryptography, or for rotating production keys and certificates, which stays
-  with the system's owner.
+  migration_verify.py (PASS, FAIL or UNVERIFIED; never a pass when something
+  was not checked). USE WHEN asked to make a project quantum-safe or
+  post-quantum ready, to find where a codebase uses RSA, ECDSA, ECDH or X25519,
+  to move TLS or SSH to hybrid key exchange, to act on a post-quantum deadline
+  or advisory, or to check that an earlier migration still holds. NOT FOR a
+  general security review, for dependency upgrades unrelated to cryptography,
+  for designing new cryptography, or for rotating production keys and
+  certificates, which stays with the system's owner.
 license: MIT
 metadata:
   author: "Broomva <carlosdavidescobar@gmail.com>"
-  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/pqc-migrate"
+  homepage: "https://github.com/broomva/skills/tree/main/skills/tooling/post-quantum-migration"
   repository: "https://github.com/broomva/skills"
 ---
 
-# pqc-migrate — move a codebase to post-quantum cryptography, and prove it moved
+# post-quantum-migration — move a codebase to post-quantum cryptography, and prove it moved
 
 ## The one rule
 
@@ -35,17 +35,21 @@ nothing was wrong but something was not checked. Neither is done.
 
 ## The scripts
 
-All three are plain Python 3 with no dependencies. `tls_probe.py` also needs an
-`openssl` that can offer a post-quantum TLS group; it checks, and says so when
+All three are plain Python 3 with no dependencies. `migration_verify.py` needs
+`git`. `tls_probe.py` needs an `openssl` that can offer a post-quantum TLS
+group, which means OpenSSL 3.5 or newer; it checks, and gives no verdict when
 the local one cannot.
 
 | Script | What it does | Exit codes |
 |---|---|---|
-| `scripts/crypto_inventory.py scan <root>` | Lists every place the tree names an algorithm, curve, protocol version or typed private key, as JSON | 0 scanned · 2 usage · 3 scanned no file |
-| `scripts/crypto_inventory.py diff <before> <after>` | Compares two inventories: introduced, resolved, protections added and removed | 0 nothing introduced · 1 introduced · 2 usage |
+| `scripts/crypto_inventory.py scan <root>` | Lists every place the tree names an algorithm, curve, protocol version or typed private key, as JSON | 0 scanned · 3 scanned no file |
+| `scripts/crypto_inventory.py diff <before> <after>` | Compares two inventories: introduced, resolved, protections added and removed | 0 nothing introduced · 1 introduced |
 | `scripts/crypto_inventory.py rules` | Prints the rule table: each rule's family, category and status | 0 |
-| `scripts/tls_probe.py probe HOST[:PORT]` | Handshakes with a live endpoint and reports protocol, key-exchange group and certificate key types | 0 post-quantum or hybrid on TLS 1.3 · 1 not · 2 could not determine |
-| `scripts/migration_verify.py --base-ref <ref> --test-cmd "<cmd>"` | Takes both inventories from git commits, runs the tests and probes itself, writes the receipt | 0 PASS · 1 FAIL · 3 UNVERIFIED · 2 usage |
+| `scripts/tls_probe.py probe <target>` | Handshakes with a live endpoint and reports protocol, key-exchange group and certificate key types. The target is `HOST`, `HOST:PORT`, `[IPV6]:PORT` or an `https://` URL | 0 post-quantum or hybrid on TLS 1.3 · 1 not · 2 could not determine |
+| `scripts/migration_verify.py --base-ref <ref> --test-cmd "<cmd>" --probe <target>` | Takes both inventories from git commits, runs the tests and probes itself, writes the receipt | 0 PASS · 1 FAIL · 3 UNVERIFIED |
+
+In all three, exit 2 means bad arguments or a failure of the tool itself. It is
+never an answer: treat it as "not run".
 
 Every finding has a `status`. `quantum-vulnerable`, `legacy-protocol` and
 `pre-pq-protocol` (TLS 1.2) are what still has to move. `hybrid` and
@@ -70,15 +74,16 @@ Every finding has a `status`. `quantum-vulnerable`, `legacy-protocol` and
 python3 scripts/crypto_inventory.py scan . --out /tmp/before.json
 ```
 
-Read the summary line it prints. Then open the findings and **read the code at
-each one**. A finding is a lead produced by pattern matching, not a fact.
-For each confirmed finding write down three things the scanner cannot know:
-what the cryptography protects, how long that must stay secret or trusted, and
-who owns the key or the peer on the other side.
+Read the summary line it prints, including what it skipped. Then open the
+findings and **read the code at each one**. A finding is a lead produced by
+pattern matching, not a fact. For each confirmed finding write down three
+things the scanner cannot know: what the cryptography protects, how long that
+must stay secret or trusted, and who owns the key or the peer on the other side.
 
-Test fixtures and vendored documents produce noise. Exclude them deliberately,
-with `--exclude 'tests/fixtures/*'`. The patterns are stored in the inventory,
-and two inventories taken with different excludes cannot be compared.
+Test fixtures produce noise. Exclude them deliberately with `--exclude`, which
+takes a file, a directory (`--exclude tests/fixtures`) or a glob. The patterns
+are stored in the inventory, two inventories taken with different excludes
+cannot be compared, and a pattern that matched nothing is reported.
 
 ### 3. Plan, one lane at a time
 
@@ -114,6 +119,8 @@ blocked item written down is a result; a silent gap is not.
 - Do not remove a classical mechanism until its replacement is in place and
   verified. The verifier fails a change that removes a `hybrid` or
   `post-quantum` use.
+- Do not rename or move a file that holds findings in the same change. The
+  verifier reads it as one file gone and a new one added, and will not pass it.
 - Commit. The receipt describes commits, not the working tree.
 
 ### 5. Verify
@@ -125,19 +132,37 @@ python3 scripts/migration_verify.py --base-ref <commit you started from> \
     --out receipt.json
 ```
 
-It scans both commits through `git archive`, so untracked files do not count
-and the caller cannot hand it an edited inventory. It runs each `--test-cmd`
-through the shell and records the exit code and the size of the output, not
-the output. It records the command text as given, so do not put a secret in a
-command. Outside git, pass `--before` and `--after` inventories instead; the
-receipt then marks them as supplied by the caller.
+It reads every tracked file of both commits from git's object store. That
+covers the whole repository whichever directory it is started in, ignores
+untracked files, and leaves the caller no inventory to edit. It runs each
+`--test-cmd` through the shell, in the current directory, and records the exit
+code and the size of the output, not the output. It records the command text
+as given, so do not put a secret in a command. Outside git, pass `--before` and
+`--after` inventories instead; the receipt then marks them as supplied by the
+caller.
 
-PASS needs all of: nothing introduced, no protection removed, at least one
-finding resolved, every test command exiting 0, every probe passing. With no
-test command, a probe that could not determine an answer, or tracked files that
-differ from the head commit, the verdict is UNVERIFIED. Use
-`--allow-no-progress` only for a step that is meant to change nothing the
-scanner can see, and say why in the pull request.
+**PASS** needs all of these:
+
+- nothing introduced, and no `hybrid` or `post-quantum` use removed;
+- progress: a finding resolved, or a protection added;
+- every resolved finding sits in a file that is still read as source. Each
+  resolved row in the receipt carries `now`, which says what became of its file;
+- both inventories read at least one file;
+- at least one test command, and every one exits 0;
+- at least one probe, and every one passes;
+- the tracked files in the working tree match the head commit, because the
+  tests ran on the working tree.
+
+Anything on that list that was not checked makes the verdict UNVERIFIED.
+
+Three options each waive one rule. The receipt records them under `waivers`,
+so state the reason in the pull request.
+
+| Option | Use it when | It never waives |
+|---|---|---|
+| `--no-probe "<reason>"` | the change has no endpoint to handshake with: a library, a signing step, a client | a probe that was given and failed |
+| `--allow-removal` | classical cryptography was removed on purpose: a file was deleted, or a use was dropped and nothing replaces it | a file moved or renamed to where the scan does not count it, or one the scan stopped reading |
+| `--allow-no-progress` | the step is meant to change nothing the scanner can see | anything introduced or removed |
 
 ### 6. Dogfood
 
@@ -173,14 +198,28 @@ Stop and ask before any of these. Prepare the change; do not make it.
 
 - An algorithm chosen at run time, from a variable, an environment value or a
   negotiation.
-- What a dependency does internally. It reads your tree, and it skips lockfiles
-  and vendored directories.
+- What a dependency does internally. It reads your tree, and it never reads
+  lockfiles or directories named `vendor`, `node_modules`, `build`, `dist`,
+  `target`, or the other dependency, build-output and cache directories in
+  `SKIP_DIRS` at the top of `scripts/crypto_inventory.py`.
+- A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
+  link, a submodule. The inventory lists every file with what became of it
+  (`files`) and counts the skipped ones by reason (`files_skipped`). Read
+  those before trusting an empty result.
 - Configuration that lives outside the repository: a cloud console, a secret
   store, a device.
 - Whether a name in a comment or a string is used. It reports text.
+- A family named only by two letters. `EC` and `DH` are read in
+  `getInstance("EC")`, `-algorithm EC` and a JWK `"kty"`, and nowhere else.
 - An untyped private key (`BEGIN PRIVATE KEY`) or a certificate's algorithm.
-- A file it skipped. The inventory counts skipped files by reason
-  (`files_skipped`); read that count before trusting an empty result.
+- A deny list that continues on a later line. Names after
+  `disabledAlgorithms=` on the same line are exempt; on a continuation line
+  they are reported as uses.
+- What a probe did not ask. `tls_probe.py` reports the key exchange. It notes a
+  classical certificate chain but does not fail on one.
+
+Findings in `.md`, `.mdx`, `.rst` and `.adoc` files are reported as `docs` and
+do not count in a diff. Every other text file, `.txt` included, is source.
 
 ## Running the skill's own tests
 
@@ -189,9 +228,10 @@ python3 -m pytest tests -q -rs      # -rs shows the reason for any skip
 ./tests/mutation_proof.sh           # each named behaviour has a test that fails without it
 ```
 
-`tests/test_integration_live_migration.py` performs real handshakes against a local
-`openssl s_server`. On an openssl that cannot offer a post-quantum group it is
-skipped, and the skip names the reason.
+`tests/test_integration_live_migration.py` performs real handshakes against a
+local `openssl s_server`. On an openssl that cannot offer a post-quantum group
+it is skipped, and the skip names the reason. Set `REQUIRE_LIVE_HANDSHAKES=1`
+to make that an error instead.
 
 ## In a Broomva workspace
 
@@ -207,7 +247,8 @@ use that project's own equivalents.
 | "The tests pass, ship it." | Tests show the old behaviour survived. The probe and the dogfood steps show the new one exists. |
 | "The probe passes on my machine." | Against which commit, deployed where? Probe the deployment of the migrated commit, and probe the base once to see it fail. |
 | "UNVERIFIED is close enough." | It means a check did not run. Run it, or state in the pull request exactly what is unverified. |
-| "I'll remove the old algorithm now and add the new one next." | The verifier fails a removed protection for this reason. Replace, verify, then remove. |
+| "One more option and it passes." | Each waiver is a claim that you checked something the tool could not. It is written into the receipt. Use one only when the claim is true, and say why. |
+| "I'll remove the old algorithm now and add the new one next." | The verifier fails a removed protection and holds back a bare removal for this reason. Replace, verify, then remove. |
 | "I know which algorithm to use." | Check the installed library and the project's profile first. Memory is the least current source here. |
 
 ## References

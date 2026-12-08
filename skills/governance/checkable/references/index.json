@@ -729,6 +729,24 @@
       "note": "progress that survives a context restart"
     },
     {
+      "name": "post-quantum-migration",
+      "kind": "skill",
+      "parts": [
+        "verifiers",
+        "evidence",
+        "flow"
+      ],
+      "rungs": [
+        "replay",
+        "measurement"
+      ],
+      "domains": [
+        "code",
+        "infrastructure"
+      ],
+      "note": "a cryptography migration judged by a receipt: both commits re-read, the tests run, the live endpoint probed"
+    },
+    {
       "name": "praxis",
       "kind": "service",
       "parts": [

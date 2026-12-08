@@ -7,6 +7,8 @@ is scripted: the verdicts come from live handshakes.
 
 Needs an openssl that can offer a post-quantum group (OpenSSL 3.5 or later).
 On an older openssl every test in this file is SKIPPED, with the reason shown.
+Set REQUIRE_LIVE_HANDSHAKES=1 to make that an error instead, which is what the
+CI job that exists to run these tests does.
 """
 import json
 import os
@@ -23,6 +25,8 @@ from test_migration_verify import commit, git
 
 OPENSSL = shutil.which("openssl")
 _ABLE, _WHY = tp.client_offers_pq(OPENSSL, 10) if OPENSSL else (False, "openssl is not installed")
+if os.environ.get("REQUIRE_LIVE_HANDSHAKES") == "1" and not _ABLE:
+    raise RuntimeError(f"REQUIRE_LIVE_HANDSHAKES=1, but the live tests cannot run: {_WHY}")
 pytestmark = pytest.mark.skipif(not _ABLE, reason=f"live handshake tests need a post-quantum openssl: {_WHY}")
 
 
@@ -42,13 +46,13 @@ class Deployment:
                         "-out", str(self.cert), "-subj", "/CN=localhost", "-days", "2"],
                        check=True, capture_output=True)
 
-    def deploy(self, commit_id):
+    def deploy(self, commit_id, *server_options):
         self.stop()
         conf = git(self.repo, "show", f"{commit_id}:tls.conf")
         groups = conf.split("groups", 1)[1].strip()
         self.proc = subprocess.Popen(
             [OPENSSL, "s_server", "-accept", f"127.0.0.1:{self.port}", "-cert", str(self.cert),
-             "-key", str(self.key), "-groups", groups, "-www"],
+             "-key", str(self.key), "-groups", groups, "-www", *server_options],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.time() + 10
         while time.time() < deadline:
@@ -92,12 +96,41 @@ def test_the_probe_tells_a_classical_deployment_from_a_hybrid_one(project):
     root, base, deployment = project
     deployment.deploy(base)
     before = tp.probe(deployment.target, "localhost", 10, OPENSSL)
-    assert before["verdict"] == "fail" and before["handshake"]["group"] == "X25519"
+    assert before["verdict"] == "fail" and "classical" in before["reason"]
+    assert before["handshake"]["group"] in ("X25519", "ECDH, prime256v1")
 
     head = commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
     deployment.deploy(head)
     after = tp.probe(deployment.target, "localhost", 10, OPENSSL)
     assert after["verdict"] == "pass" and after["handshake"]["group"] == "X25519MLKEM768"
+
+
+def test_the_probe_finds_a_hybrid_group_a_default_client_does_not_lead_with(project):
+    # The server speaks one hybrid group only, and not the common one.
+    root, _base, deployment = project
+    head = commit(root, {"tls.conf": "groups SecP384r1MLKEM1024\n"}, "the P-384 hybrid only")
+    deployment.deploy(head)
+    r = tp.probe(deployment.target, "localhost", 10, OPENSSL)
+    assert r["verdict"] == "pass" and r["handshake"]["group"] == "SecP384r1MLKEM1024"
+
+
+def test_a_server_held_to_tls_1_2_fails_whatever_groups_it_names(project):
+    root, _base, deployment = project
+    head = commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
+    deployment.deploy(head, "-tls1_2")
+    r = tp.probe(deployment.target, "localhost", 10, OPENSSL)
+    assert r["verdict"] == "fail" and r["reason"] == "negotiated TLSv1.2, not TLSv1.3"
+
+
+def test_a_finite_field_only_server_is_classical_not_indeterminate(project):
+    # The probe offers the client's classical groups after the post-quantum
+    # ones, so a server with nothing post-quantum still completes a handshake
+    # and gets a verdict.
+    root, _base, deployment = project
+    head = commit(root, {"tls.conf": "groups ffdhe2048\n"}, "finite-field only")
+    deployment.deploy(head)
+    r = tp.probe(deployment.target, "localhost", 10, OPENSSL)
+    assert r["verdict"] == "fail" and r["handshake"]["group"] == "DH"
 
 
 def test_a_migration_commit_passes_only_once_it_is_deployed(project, capsys):
@@ -113,7 +146,8 @@ def test_a_migration_commit_passes_only_once_it_is_deployed(project, capsys):
     code, receipt = verify(args, capsys)
     assert code == 0 and receipt["verdict"] == "PASS"
     assert receipt["probes"][0]["handshake"]["group"] == "X25519MLKEM768"
-    assert receipt["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256", "count": 1}]
+    assert receipt["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256",
+                                    "count": 1, "now": "source"}]
 
 
 def test_a_rollback_is_caught(project, capsys):

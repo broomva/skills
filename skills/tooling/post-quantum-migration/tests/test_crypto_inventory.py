@@ -57,6 +57,38 @@ def statuses(text):
     ("sig = ML_DSA_65", "ml-dsa", "ML_DSA_65"),
     ("SLH-DSA-SHA2-128s", "slh-dsa", "SLH-DSA"),
     ("FN-DSA-512", "fn-dsa", "FN-DSA"),
+    ("sig = fn_dsa_512", "fn-dsa", "fn_dsa"),
+    # names as real code spells them: after a lower-case letter, or in upper case
+    ("ec.generate_private_key(ec.SECP256R1())", "named-curve", "SECP256R1"),
+    ("ec.SECP384R1()", "named-curve", "SECP384R1"),
+    ("CurvePreferences: []tls.CurveID{tls.CurveP256}", "named-curve", "P256"),
+    ("curve brainpoolP256r1", "named-curve", "brainpoolP256r1"),
+    ('Signature.getInstance("SHA256withRSA")', "rsa", "RSA"),
+    ('Signature.getInstance("SHA256withECDSA")', "ecdsa", "ECDSA"),
+    ("x509.SHA256WithRSA", "rsa", "RSA"),
+    ("ssh.KeyAlgoRSA", "rsa", "RSA"),
+    ("ssh.KeyAlgoED25519", "eddsa", "ED25519"),
+    ("jwt.SigningMethodRS256", "jwt-alg", "RS256"),
+    ("alg: ES256K", "jwt-alg", "ES256K"),
+    ('KeyPairGenerator.getInstance("EC")', "key-family-name", 'getInstance("EC"'),
+    ("KeyAgreement.getInstance('DH')", "key-family-name", "getInstance('DH'"),
+    ("openssl genpkey -algorithm EC -out k.pem", "key-family-name", "-algorithm EC"),
+    ('{"kty": "EC", "crv": "P-256"}', "key-family-name", '"kty": "EC"'),
+    ("openssl genrsa -out key.pem 2048", "rsa", "genrsa"),
+    ("openssl gendsa -out key.pem params.pem", "dsa", "gendsa"),
+    ("openssl dhparam -out dh.pem 2048", "finite-field-dh", "dhparam"),
+    ("ssl_dhparam /etc/nginx/dh.pem;", "finite-field-dh", "dhparam"),
+    ("HostKey /etc/ssh/ssh_host_dsa_key", "dsa", "dsa"),
+    ("KexAlgorithms mlkem768nistp256-sha256", "hybrid-ssh-kex", "mlkem768nistp256-sha256"),
+    ("groups x25519_mlkem768", "hybrid-tls-group", "x25519_mlkem768"),
+    ("groups p256_mlkem768", "hybrid-tls-group", "p256_mlkem768"),
+    # a protocol version that is selected, not switched off
+    ("openssl s_client -tls1_2 -connect h:443", "tls-1.2", "tls1_2"),
+    ("curl --tlsv1.2 https://example.test", "tls-1.2", "tlsv1.2"),
+    ("SSLProtocol -all +TLSv1.2", "tls-1.2", "TLSv1.2"),
+    ("protocols:\n  - TLSv1.1", "legacy-tls", "TLSv1.1"),
+    # only what FOLLOWS the key of a deny list is exempt
+    ('alg = "RS256"  # see jdk.tls.disabledAlgorithms=', "jwt-alg", "RS256"),
 ])
 def test_rule_finds(text, rule, match):
     assert (rule, match) in rules(text)
@@ -70,6 +102,15 @@ def test_rule_finds(text, rule, match):
     "cipher AES-256-GCM with SHA-384",        # symmetric and hash names
     "width: 256px; height: 384px",
     "address 10.0.0.1",
+    "x = 0x448",                              # a hex literal is not X448
+    "AES256 DES256 HTTP256",                  # ES256 and P256 inside other upper-case names
+    # a protocol version that is being switched off is not a use of it
+    "SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1",
+    "ssl_ciphers HIGH:!SSLv3;",
+    "ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1",
+    "openssl s_server -no_tls1 -no_tls1_1",
+    "jdk.tls.disabledAlgorithms=SSLv3, TLSv1, TLSv1.1, RSA keySize < 2048, DH keySize < 1024",
+    'Security.setProperty("jdk.certpath.disabledAlgorithms", "DSA, RSA keySize < 2048")',
 ])
 def test_rule_stays_silent(text):
     assert rules(text) == []
@@ -80,6 +121,12 @@ def test_rule_stays_silent(text):
 def test_hybrid_group_is_not_also_a_curve_or_x25519():
     assert rules("SecP256r1MLKEM768") == [("hybrid-tls-group", "SecP256r1MLKEM768")]
     assert rules("X25519MLKEM768") == [("hybrid-tls-group", "X25519MLKEM768")]
+
+
+@pytest.mark.parametrize("name", ["x25519_mlkem768", "X25519-MLKEM768", "x25519_kyber768",
+                                  "mlkem1024nistp384-sha384", "SecP384r1MLKEM1024"])
+def test_a_hybrid_name_is_one_finding_however_it_is_spelled(name):
+    assert rules(name) == [(rules(name)[0][0], name)] and statuses(name) == {name: "hybrid"}
 
 
 def test_ecdsa_eddsa_and_ml_dsa_are_not_also_dsa():
@@ -96,6 +143,29 @@ def test_a_mixed_line_keeps_each_status():
     got = statuses("groups X25519MLKEM768:X25519:P-256")
     assert got == {"X25519MLKEM768": "hybrid", "X25519": "quantum-vulnerable",
                    "P-256": "quantum-vulnerable"}
+
+
+def test_the_fast_path_never_hides_a_finding(request):
+    # scan_text skips a line that holds none of the fragments in _CANDIDATE.
+    # Compare it with running every rule on every line, over every line this
+    # file and the scripts contain: each rule's examples are in here.
+    here = os.path.dirname(os.path.abspath(__file__))
+    corpus = []
+    for path in (__file__, os.path.join(here, "conftest.py"),
+                 os.path.join(here, "..", "scripts", "crypto_inventory.py"),
+                 os.path.join(here, "..", "scripts", "tls_probe.py")):
+        with open(path, encoding="utf-8") as fh:
+            corpus.extend(fh.read().split("\n"))
+    corpus += [RSA_KEY_HEADER, EC_KEY_HEADER, "-----BEGIN DSA " + "PRIVATE KEY-----"]
+    slow = [f for n, line in enumerate(corpus, 1) for f in ci._scan_line(line, n)]
+    assert ci.scan_text("\n".join(corpus)) == slow
+    assert {f["rule"] for f in slow} == {r[0] for r in ci.RULES}       # every rule is exercised
+
+
+@pytest.mark.parametrize("text", ["a\x0cb\nRS256", "a\u2028b\nRS256", "a\r\nRS256\r\n"])
+def test_line_numbers_count_newlines_only(text):
+    (found,) = ci.scan_text(text)
+    assert (found["line"], found["match"]) == (2, "RS256")
 
 
 def test_every_status_is_one_the_diff_knows():
@@ -122,6 +192,13 @@ def test_scan_reports_relative_paths_lines_and_surface(tmp_path):
     assert by_path["app/auth.py"]["line"] == 2 and by_path["app/auth.py"]["surface"] == "source"
     assert by_path["README.md"]["surface"] == "docs"
     assert inv["summary"] == {"source": {"quantum-vulnerable": 1}, "docs": 1}
+    assert inv["files"] == {"README.md": "docs", "app/auth.py": "source"}
+
+
+def test_a_txt_file_is_source_not_prose(tmp_path):
+    make_tree(tmp_path, {"CMakeLists.txt": "set(KEY_TYPE RSA)\n", "requirements.txt": "rsa==4.9\n"})
+    inv = ci.scan_tree(str(tmp_path))
+    assert {f["surface"] for f in inv["findings"]} == {"source"} and len(inv["findings"]) == 2
 
 
 def test_scan_never_records_the_rest_of_the_line(tmp_path):
@@ -143,6 +220,22 @@ def test_scan_skips_and_counts_what_it_did_not_read(tmp_path):
     assert [f["path"] for f in inv["findings"]] == ["src/a.go"]
     assert inv["files_skipped"] == {"binary": 1, "excluded-directory": 1, "lockfile": 1,
                                     "symlink": 1, "too-large": 1}
+    # every file that was looked at is listed with what became of it; the
+    # files under a skipped directory are not
+    assert inv["files"] == {"big.txt": "too-large", "blob.bin": "binary", "link.go": "symlink",
+                            "package-lock.json": "lockfile", "src/a.go": "source"}
+    assert inv["files_scanned"] == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory with no permissions")
+def test_scan_counts_a_directory_it_could_not_open(tmp_path):
+    make_tree(tmp_path, {"src/a.py": "RS256\n", "locked/b.py": "RS256\n"})
+    os.chmod(tmp_path / "locked", 0)
+    try:
+        inv = ci.scan_tree(str(tmp_path))
+    finally:
+        os.chmod(tmp_path / "locked", 0o755)
+    assert inv["files_skipped"] == {"unreadable-directory": 1} and inv["files_scanned"] == 1
 
 
 def test_scan_excludes_by_pattern_and_records_the_patterns(tmp_path):
@@ -151,6 +244,65 @@ def test_scan_excludes_by_pattern_and_records_the_patterns(tmp_path):
     assert [f["path"] for f in inv["findings"]] == ["src/a.py"]
     assert inv["excludes"] == ["tests/*"] and inv["files_skipped"] == {"excluded-by-pattern": 1}
     assert ci.scan_tree(str(tmp_path))["excludes"] == []
+
+
+@pytest.mark.parametrize("pattern", ["tests", "tests/", "tests/fixtures", "tests/fixtures/keys.py",
+                                     "tests/*", "*/keys.py"])
+def test_an_exclude_names_a_file_a_directory_or_a_glob(tmp_path, pattern):
+    make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/fixtures/keys.py": "RS256\n",
+                         "tests_extra.py": "RS256\n"})
+    inv = ci.scan_tree(str(tmp_path), excludes=(pattern,))
+    assert inv["files"]["tests/fixtures/keys.py"] == "excluded-by-pattern"
+    assert inv["files"]["tests_extra.py"] == "source"       # a directory name is not a prefix match
+    assert inv["excludes_unmatched"] == []
+
+
+def test_an_exclude_that_matches_nothing_is_reported(tmp_path, capsys):
+    make_tree(tmp_path, {"src/a.py": "RS256\n"})
+    assert ci.scan_tree(str(tmp_path), excludes=("test",))["excludes_unmatched"] == ["test"]
+    assert ci.main(["scan", str(tmp_path), "--exclude", "test"]) == 0
+    assert "--exclude 'test' matched no file" in capsys.readouterr().err
+
+
+# --- scanning a list of blobs (a git commit, without a checkout) -----------
+
+def test_scan_blobs_reads_only_what_the_rules_let_through():
+    store = {"k1": b"RS256\n", "k2": b"RS256\n", "k5": b"\x00RS256"}
+    asked = []
+
+    def read(keys):
+        asked.extend(keys)
+        return {k: store[k] for k in keys if k in store}
+
+    inv = ci.scan_blobs([
+        ("src/a.py", 6, "k1", "file"),
+        ("vendor/lib/b.py", 6, "k2", "file"),
+        ("link", 3, "k3", "symlink"),
+        ("sub", 0, "k4", "submodule"),
+        ("blob.bin", 6, "k5", "file"),
+        ("huge.py", 5000, "k6", "file"),
+        ("Cargo.lock", 6, "k7", "file"),
+        ("tests/t.py", 6, "k8", "file"),
+        ("gone.py", 6, "k9", "file"),
+    ], read, max_bytes=1000, excludes=("tests",))
+    assert sorted(asked) == ["k1", "k5", "k9"]
+    assert inv["files"] == {
+        "Cargo.lock": "lockfile", "blob.bin": "binary", "gone.py": "unreadable", "huge.py": "too-large",
+        "link": "symlink", "src/a.py": "source", "sub": "submodule", "tests/t.py": "excluded-by-pattern",
+        "vendor/lib/b.py": "in-excluded-directory"}
+    assert inv["files_scanned"] == 1 and [f["path"] for f in inv["findings"]] == ["src/a.py"]
+
+
+def test_scan_blobs_reads_in_batches(monkeypatch):
+    monkeypatch.setattr(ci, "_CHUNK_BYTES", 10)
+    calls = []
+
+    def read(keys):
+        calls.append(list(keys))
+        return {k: b"RS256\n" for k in keys}
+
+    inv = ci.scan_blobs([(f"f{i}.py", 6, f"k{i}", "file") for i in range(3)], read)
+    assert calls == [["k0"], ["k1"], ["k2"]] and inv["files_scanned"] == 3
 
 
 def test_diff_refuses_inventories_taken_with_different_excludes(tmp_path):
@@ -180,6 +332,19 @@ def test_cli_scan_exits_0_on_a_clean_tree_and_2_on_a_missing_root(tmp_path, caps
     assert ci.main(["scan", str(tmp_path / "missing")]) == 2
 
 
+def test_a_failure_of_the_tool_is_exit_2_never_an_answer(tmp_path, capsys):
+    # exit 1 means "introduced" and exit 3 means "nothing scanned"; an error is neither
+    make_tree(tmp_path / "proj", {"main.py": "RS256\n"})
+    assert ci.main(["scan", str(tmp_path / "proj"), "--out", str(tmp_path / "no-dir" / "inv.json")]) == 2
+    a_list = tmp_path / "list.json"
+    a_list.write_text("[]")
+    assert ci.main(["diff", str(a_list), str(a_list)]) == 2
+    not_json = tmp_path / "bad.json"
+    not_json.write_text("{")
+    assert ci.main(["diff", str(not_json), str(not_json)]) == 2
+    assert capsys.readouterr().err.count("error:") == 3
+
+
 def test_cli_scan_writes_the_inventory_to_a_file(tmp_path):
     make_tree(tmp_path / "proj", {"main.py": "RS256\n"})
     out = tmp_path / "inv.json"
@@ -200,10 +365,27 @@ def test_diff_counts_resolved_introduced_remaining_and_protections(tmp_path):
     after = inventory(tmp_path, "a", {"tls.conf": "groups X25519MLKEM768:X25519\n",
                                        "jwt.py": "RS256\n", "new.py": "ES256\n"})
     d = ci.diff_inventories(before, after)
-    assert d["counts"] == {"introduced": 1, "resolved": 1, "remaining": 2,
+    assert d["counts"] == {"introduced": 1, "resolved": 1, "resolved_file_absent": 0,
+                           "resolved_file_unread": 0, "remaining": 2,
                            "protections_added": 1, "protections_removed": 0}
     assert d["introduced"] == [{"path": "new.py", "rule": "jwt-alg", "match": "ES256", "count": 1}]
-    assert d["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256", "count": 1}]
+    assert d["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256",
+                              "count": 1, "now": "source"}]
+    assert d["coverage"] == {"before": {"files_scanned": 2, "files_skipped": {}},
+                             "after": {"files_scanned": 3, "files_skipped": {}}}
+
+
+def test_diff_says_what_became_of_the_file_a_finding_left(tmp_path):
+    # Three findings are gone. Only one was fixed in a file that is still read.
+    before = inventory(tmp_path, "b", {"fixed.py": "RS256\n", "deleted.py": "RS256\n",
+                                        "now_binary.py": "RS256\n", "now_prose.py": "RS256\n"})
+    after = inventory(tmp_path, "a", {"fixed.py": "ML-DSA-65\n", "now_binary.py": b"\x00RS256",
+                                       "now_prose.md": "RS256\n"})
+    d = ci.diff_inventories(before, after)
+    assert {r["path"]: r["now"] for r in d["resolved"]} == {
+        "fixed.py": "source", "deleted.py": "absent", "now_binary.py": "binary", "now_prose.py": "absent"}
+    c = d["counts"]
+    assert (c["resolved"], c["resolved_file_absent"], c["resolved_file_unread"]) == (4, 2, 1)
 
 
 def test_diff_is_a_multiset_so_a_second_use_in_the_same_file_counts(tmp_path):
@@ -234,8 +416,9 @@ def test_diff_treats_a_renamed_file_as_introduced(tmp_path):
 
 def test_diff_refuses_something_that_is_not_an_inventory(tmp_path):
     good = inventory(tmp_path, "g", {"x.py": "pass\n"})
-    with pytest.raises(ValueError):
-        ci.diff_inventories({"findings": []}, good)
+    for bad in ({"findings": []}, [], None, {**good, "files": None}, {**good, "schema": "other/1"}):
+        with pytest.raises(ValueError, match="not a .* inventory"):
+            ci.diff_inventories(bad, good)
 
 
 def test_cli_diff_exit_codes(tmp_path, capsys):

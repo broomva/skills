@@ -1,5 +1,5 @@
 {
-  "skill": "pqc-migrate",
+  "skill": "post-quantum-migration",
   "version": 1,
   "notes": "9 authored cases: 6 positive / 3 negative near-misses. Written with the skill on 2026-12-08 and not yet run through the eval runner, so they record intended routing, not measured routing.",
   "cases": [

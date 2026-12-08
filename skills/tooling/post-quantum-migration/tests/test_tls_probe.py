@@ -1,0 +1,228 @@
+import json
+
+import pytest
+
+import tls_probe as tp
+from conftest import (CLASSICAL_HANDSHAKE, EC_CERT_TEXT, FAILED_HANDSHAKE, HYBRID_HANDSHAKE,
+                      RSA_CERT_TEXT, TLS12_HANDSHAKE)
+
+
+# --- the target ------------------------------------------------------------
+
+@pytest.mark.parametrize("target,expected", [
+    ("example.test", ("example.test", 443)),
+    ("example.test:8443", ("example.test", 8443)),
+    (" example.test ", ("example.test", 443)),
+    ("192.0.2.7:8443", ("192.0.2.7", 8443)),
+    ("[::1]:8443", ("::1", 8443)),
+    ("[2001:db8::1]", ("2001:db8::1", 443)),
+    ("::1", ("::1", 443)),
+    ("https://example.test:8443/health?x=1", ("example.test", 8443)),
+    ("https://example.test/", ("example.test", 443)),
+    ("https://[::1]:8443/", ("::1", 8443)),
+])
+def test_parse_target(target, expected):
+    assert tp.parse_target(target) == expected
+
+
+@pytest.mark.parametrize("target", ["", ":443", "example.test:https", "example.test:0",
+                                    "example.test:70000", "-connect", "[::1]x", "[::1]:x",
+                                    "two words", "https://", "https://example.test:port/"])
+def test_parse_target_refuses_what_it_does_not_understand(target):
+    with pytest.raises(ValueError, match="not a probe target"):
+        tp.parse_target(target)
+
+
+# --- parsing ---------------------------------------------------------------
+
+def test_parse_hybrid_handshake():
+    assert tp.parse_handshake(HYBRID_HANDSHAKE) == {
+        "protocol": "TLSv1.3", "group": "X25519MLKEM768",
+        "peer_signature_type": "rsa_pss_rsae_sha256"}
+
+
+def test_parse_classical_handshake_reads_the_temp_key_line():
+    h = tp.parse_handshake(CLASSICAL_HANDSHAKE)
+    assert (h["protocol"], h["group"]) == ("TLSv1.3", "X25519")
+
+
+def test_parse_tls12_handshake_with_the_older_field_names():
+    h = tp.parse_handshake(TLS12_HANDSHAKE)
+    assert (h["protocol"], h["group"]) == ("TLSv1.2", "ECDH, P-256")
+
+
+def test_parse_handshake_keeps_the_curve_or_the_family_of_a_classical_key():
+    for line, group in [("Peer Temp Key: ECDH, prime256v1, 256 bits", "ECDH, prime256v1"),
+                        ("Peer Temp Key: DH, 2048 bits", "DH"),
+                        ("Peer Temp Key: X25519, 253 bits", "X25519")]:
+        assert tp.parse_handshake(f"{line}\nProtocol: TLSv1.3\n")["group"] == group
+
+
+def test_parse_handshake_of_a_failed_connection_is_all_none():
+    assert tp.parse_handshake("connect: Connection refused\n") == {
+        "protocol": None, "group": None, "peer_signature_type": None}
+
+
+def test_parse_handshake_reads_the_indented_protocol_line_of_the_session_block():
+    older_client = ("Server Temp Key: ECDH, X25519, 253 bits\n"
+                    "New, TLSv1/SSLv3, Cipher is AEAD-CHACHA20-POLY1305-SHA256\n"
+                    "SSL-Session:\n    Protocol  : TLSv1.3\n")
+    h = tp.parse_handshake(older_client)
+    assert (h["protocol"], h["group"]) == ("TLSv1.3", "ECDH, X25519")
+
+
+def test_a_handshake_that_did_not_complete_has_no_protocol():
+    # s_client prints "Protocol: TLSv1.3" even when nothing was negotiated.
+    assert tp.parse_handshake(FAILED_HANDSHAKE) == {
+        "protocol": None, "group": None, "peer_signature_type": None}
+
+
+def test_parse_certificate_text():
+    assert tp.parse_certificate_text(RSA_CERT_TEXT) == {
+        "key_algorithm": "rsaEncryption", "key_bits": 2048, "curve": None}
+    assert tp.parse_certificate_text(EC_CERT_TEXT) == {
+        "key_algorithm": "id-ecPublicKey", "key_bits": 256, "curve": "P-256"}
+
+
+# --- verdicts --------------------------------------------------------------
+
+RSA = {"key_algorithm": "rsaEncryption", "key_bits": 2048, "curve": None}
+P256 = {"key_algorithm": "id-ecPublicKey", "key_bits": 256, "curve": "P-256"}
+
+
+@pytest.mark.parametrize("protocol,group,verdict", [
+    ("TLSv1.3", "X25519MLKEM768", "pass"),
+    ("TLSv1.3", "SecP384r1MLKEM1024", "pass"),
+    ("TLSv1.3", "MLKEM1024", "pass"),
+    ("TLSv1.3", "X25519", "fail"),
+    ("TLSv1.3", "P-256", "fail"),
+    ("TLSv1.2", "ECDH", "fail"),
+    ("TLSv1.2", "X25519MLKEM768", "fail"),     # a post-quantum group does not excuse the protocol
+    (None, None, "indeterminate"),
+    ("TLSv1.3", None, "indeterminate"),
+])
+def test_classify_verdict(protocol, group, verdict):
+    assert tp.classify({"protocol": protocol, "group": group}, [])["verdict"] == verdict
+
+
+def test_classify_notes_where_a_p256_key_sits_in_the_chain():
+    hs = {"protocol": "TLSv1.3", "group": "X25519MLKEM768"}
+    assert tp.classify(hs, [P256, RSA])["notes"] == ["leaf-key-p256", "classical-certificate-chain"]
+    assert tp.classify(hs, [RSA, P256])["notes"] == ["ca-key-p256", "classical-certificate-chain"]
+    assert tp.classify(hs, [])["notes"] == []
+
+
+# --- the probe, against a scripted openssl ---------------------------------
+
+def test_probe_passes_on_a_hybrid_handshake_and_reads_the_chain(fake_openssl, monkeypatch):
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    r = tp.probe("example.test", None, 5, fake_openssl)
+    assert r["verdict"] == "pass" and r["target"] == "example.test:443"
+    assert [c["key_algorithm"] for c in r["chain"]] == ["rsaEncryption", "id-ecPublicKey"]
+    assert "ca-key-p256" in r["notes"]
+
+
+def test_probe_fails_on_a_classical_handshake(fake_openssl, monkeypatch):
+    monkeypatch.setenv("FAKE_SCLIENT", CLASSICAL_HANDSHAKE)
+    r = tp.probe("example.test:8443", None, 5, fake_openssl)
+    assert (r["verdict"], r["target"]) == ("fail", "example.test:8443")
+    assert "classical" in r["reason"]
+
+
+def test_probe_refuses_a_verdict_when_the_client_cannot_offer_a_pq_group(fake_openssl, monkeypatch):
+    # The server here WOULD negotiate a hybrid group; the answer must still be
+    # "cannot tell", because this client could never have asked for one.
+    monkeypatch.setenv("FAKE_GROUPS", "x25519:secp256r1\n")
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    r = tp.probe("example.test", None, 5, fake_openssl)
+    assert r["verdict"] == "indeterminate" and "no post-quantum" in r["reason"]
+    assert r["handshake"] == {}
+
+
+def test_client_groups_puts_post_quantum_first_and_hybrid_before_pure(fake_openssl, monkeypatch):
+    monkeypatch.setenv("FAKE_GROUPS", "secp256r1:x25519:MLKEM768:SecP256r1MLKEM768:X25519MLKEM768\n")
+    groups, how = tp.client_groups(fake_openssl, 5)
+    assert groups == ["SecP256r1MLKEM768", "X25519MLKEM768", "MLKEM768", "secp256r1", "x25519"]
+    assert "MLKEM768" in how
+    monkeypatch.setenv("FAKE_GROUPS", "secp256r1:x25519\n")
+    assert tp.client_groups(fake_openssl, 5) == ([], tp.client_groups(fake_openssl, 5)[1])
+    assert "OpenSSL 3.5" in tp.client_groups(fake_openssl, 5)[1]
+    monkeypatch.setenv("FAKE_GROUPS", "X25519MLKEM768\n")
+    monkeypatch.setenv("FAKE_LIST_RC", "1")           # an openssl with no `list -tls-groups`
+    assert tp.client_groups(fake_openssl, 5)[0] == []
+
+
+def test_probe_offers_every_post_quantum_group_the_client_has(fake_openssl, monkeypatch, tmp_path):
+    # A default client offers one hybrid group. A server that only speaks
+    # another one would then look classical, so the probe asks for all of them.
+    log = tmp_path / "args.log"
+    monkeypatch.setenv("FAKE_ARGS_LOG", str(log))
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    r = tp.probe("example.test", None, 5, fake_openssl)
+    assert r["offered"] == "X25519MLKEM768:MLKEM768:secp256r1:x25519"
+    s_client = [line for line in log.read_text().splitlines() if line.startswith("s_client")][0]
+    assert "-groups X25519MLKEM768:MLKEM768:secp256r1:x25519" in s_client
+    assert "-connect example.test:443 -servername example.test" in s_client
+
+
+def test_probe_connects_to_an_ipv6_address_without_a_server_name(fake_openssl, monkeypatch, tmp_path):
+    log = tmp_path / "args.log"
+    monkeypatch.setenv("FAKE_ARGS_LOG", str(log))
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    r = tp.probe("[::1]:8443", None, 5, fake_openssl)
+    assert (r["verdict"], r["target"]) == ("pass", "[::1]:8443")
+    assert "-connect [::1]:8443 -noservername" in log.read_text()
+
+
+def test_probe_survives_output_that_is_not_utf8(fake_openssl, monkeypatch):
+    # A certificate subject can hold any bytes. \udcff is how Python carries byte 0xff.
+    monkeypatch.setenv("FAKE_SCLIENT", "subject=O=caf\udcff\udcfe\n" + HYBRID_HANDSHAKE)
+    assert tp.probe("example.test", None, 5, fake_openssl)["verdict"] == "pass"
+
+
+def test_probe_is_indeterminate_for_a_target_it_does_not_understand(fake_openssl):
+    r = tp.probe("example.test:https", None, 5, fake_openssl)
+    assert r["verdict"] == "indeterminate" and "not a probe target" in r["reason"]
+
+
+def test_probe_is_indeterminate_when_the_handshake_was_refused(fake_openssl, monkeypatch):
+    monkeypatch.setenv("FAKE_SCLIENT", FAILED_HANDSHAKE)
+    monkeypatch.setenv("FAKE_SCLIENT_RC", "1")
+    r = tp.probe("example.test", None, 5, fake_openssl)
+    assert r["verdict"] == "indeterminate" and "no handshake completed" in r["reason"]
+
+
+def test_probe_is_indeterminate_when_no_handshake_completes(fake_openssl, monkeypatch):
+    monkeypatch.setenv("FAKE_SCLIENT", "connect: Connection refused\n")
+    monkeypatch.setenv("FAKE_SCLIENT_RC", "1")
+    r = tp.probe("example.test", None, 5, fake_openssl)
+    assert r["verdict"] == "indeterminate" and "s_client exit 1" in r["reason"]
+
+
+def test_probe_is_indeterminate_when_openssl_is_missing(tmp_path):
+    r = tp.probe("example.test", None, 5, str(tmp_path / "no-such-openssl"))
+    assert r["verdict"] == "indeterminate" and "could not be run" in r["reason"]
+
+
+# --- command line ----------------------------------------------------------
+
+@pytest.mark.parametrize("handshake,code", [
+    (HYBRID_HANDSHAKE, 0), (CLASSICAL_HANDSHAKE, 1), ("garbage\n", 2)])
+def test_cli_probe_exit_codes(fake_openssl, monkeypatch, capsys, handshake, code):
+    monkeypatch.setenv("FAKE_SCLIENT", handshake)
+    assert tp.main(["probe", "example.test", "--openssl", fake_openssl]) == code
+    assert json.loads(capsys.readouterr().out)["schema"] == tp.SCHEMA
+
+
+def test_cli_never_answers_1_for_its_own_failure(tmp_path, capsys, fake_openssl):
+    # exit 1 means "the endpoint is classical"
+    assert tp.main(["parse", str(tmp_path / "no-such-file.txt")]) == 2
+    assert tp.main(["probe", "example.test:https", "--openssl", fake_openssl]) == 2
+    capsys.readouterr()
+
+
+def test_cli_parse_reads_a_saved_handshake(tmp_path, capsys):
+    saved = tmp_path / "s_client.txt"
+    saved.write_text(CLASSICAL_HANDSHAKE)
+    assert tp.main(["parse", str(saved)]) == 1
+    assert json.loads(capsys.readouterr().out)["handshake"]["group"] == "X25519"

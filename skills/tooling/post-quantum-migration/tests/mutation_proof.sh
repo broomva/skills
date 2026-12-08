@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# Mutation proof for post-quantum-migration's test suite.
+#
+# Each arm removes one behaviour from a COPY of the skill and names the test
+# that must then fail. A suite that stays green with the behaviour removed does
+# not test it.
+#
+# Red has two causes: the behaviour changed, or the mutant is simply broken. So
+# every mutant must still pass a sanity probe (the three scripts import and the
+# scanner still inventories a small tree), and arm 0 is a deliberately broken
+# script that must be REJECTED by that probe, not counted as a kill.
+#
+# What this shows: each named behaviour has a test that fails without it.
+# What it does not show: that every behaviour is covered.
+set -uo pipefail
+
+SKILL="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+fail=0
+
+stage() { rm -rf "$TMP/s"; cp -R "$SKILL" "$TMP/s"; rm -rf "$TMP/s/tests/__pycache__" "$TMP/s/scripts/__pycache__"; }
+
+sane() {
+  mkdir -p "$TMP/probe" && printf 'alg = "RS256"\n' > "$TMP/probe/app.py"
+  ( cd "$TMP/s/scripts" && python3 -c "import crypto_inventory, tls_probe, migration_verify" ) >/dev/null 2>&1 || return 1
+  python3 "$TMP/s/scripts/crypto_inventory.py" scan "$TMP/probe" >"$TMP/sane.json" 2>/dev/null || return 1
+  python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d['files_scanned']==1 else 1)" "$TMP/sane.json"
+}
+
+runtest() { ( cd "$TMP/s" && python3 -m pytest "tests/$1" -q -p no:cacheprovider >"$TMP/out" 2>&1 ); echo $?; }
+
+arm() { # name, script, test node id, exact text to find, replacement
+  local name="$1" script="$2" test="$3" find="$4" repl="$5"
+  stage
+  FIND="$find" REPL="$repl" python3 - "$TMP/s/scripts/$script" <<'PY'
+import os, pathlib, sys
+p = pathlib.Path(sys.argv[1]); s = p.read_text()
+find, repl = os.environ["FIND"], os.environ["REPL"]
+assert s.count(find) == 1, "anchor must match exactly once"
+p.write_text(s.replace(find, repl))
+PY
+  if [ $? -ne 0 ]; then echo "FAIL  $name: mutation did not apply (stale anchor)"; fail=1; return; fi
+  if ! sane; then echo "FAIL  $name: the mutant does not run, so a red test proves nothing"; fail=1; return; fi
+  if [ "$(runtest "$test")" -ne 0 ]; then
+    echo "PASS  $name: $test fails without it"
+  else
+    echo "FAIL  $name: $test stayed green"; fail=1
+  fi
+}
+
+# --- control: the unmutated copy must be green, and the probe must accept it
+stage
+if sane && [ "$(runtest "")" -eq 0 ]; then echo "PASS  control: the unmutated suite is green"
+else echo "FAIL  control: the unmutated suite is red; every arm below is meaningless"; tail -5 "$TMP/out"; fail=1; fi
+
+# --- arm 0: a broken script must be rejected by the sanity probe
+stage; printf 'import sys\nsys.exit(3)\n' > "$TMP/s/scripts/crypto_inventory.py"
+if sane; then echo "FAIL  mutant0 sentinel: a broken script passed the sanity probe"; fail=1
+else echo "PASS  mutant0 sentinel: a broken script is rejected, not scored as a kill"; fi
+
+# --- the scanner -----------------------------------------------------------
+T=test_crypto_inventory.py
+
+arm "longer names mask shorter ones" crypto_inventory.py \
+  "$T::test_hybrid_group_is_not_also_a_curve_or_x25519" \
+  'masked = rx.sub(lambda m: "\x00" * len(m.group(0)), masked)' 'masked = masked'
+
+arm "only the matched token is recorded" crypto_inventory.py \
+  "$T::test_scan_never_records_the_rest_of_the_line" \
+  '"status": status, "match": m.group(0)})' '"status": status, "match": line})'
+
+arm "a name after a lower-case letter is still a name" crypto_inventory.py \
+  "$T::test_rule_finds" \
+  '_BU = r"(?<![A-Z0-9])"' '_BU = r"(?<![A-Za-z0-9])"'
+
+arm "a protocol that is switched off is not a finding" crypto_inventory.py \
+  "$T::test_rule_stays_silent" \
+  'if _SWITCHED_OFF.search(before) or (' 'if ('
+
+arm "a lone hyphen switches off the v spellings" crypto_inventory.py \
+  "$T::test_rule_stays_silent" \
+  'm.group(0)[3:4] in ("v", "V") and _LONE_HYPHEN.search(before)):' 'False and _LONE_HYPHEN.search(before)):'
+
+arm "a lone hyphen does not switch off an openssl option" crypto_inventory.py \
+  "$T::test_rule_finds" \
+  'm.group(0)[3:4] in ("v", "V") and _LONE_HYPHEN.search(before)):' '_LONE_HYPHEN.search(before)):'
+
+arm "what a deny list names is not a finding" crypto_inventory.py \
+  "$T::test_rule_stays_silent" \
+  'if deny and m.start() >= deny.end():' 'if False:'
+
+arm "a deny list exempts only what follows its key" crypto_inventory.py \
+  "$T::test_rule_finds" \
+  'if deny and m.start() >= deny.end():' 'if deny:'
+
+arm "the fast path is checked against the slow one" crypto_inventory.py \
+  "$T::test_the_fast_path_never_hides_a_finding" \
+  'r"(?i)rsa|dsa|dss|ecdh|' 'r"(?i)dsa|dss|ecdh|'
+
+arm "line numbers count newlines only" crypto_inventory.py \
+  "$T::test_line_numbers_count_newlines_only" \
+  'enumerate(text.split("\n"), start=1)' 'enumerate(text.splitlines(), start=1)'
+
+arm "a .txt file is source" crypto_inventory.py \
+  "$T::test_a_txt_file_is_source_not_prose" \
+  'DOC_SUFFIXES = (".md", ".mdx", ".rst", ".adoc")' 'DOC_SUFFIXES = (".md", ".mdx", ".rst", ".adoc", ".txt")'
+
+arm "an exclude without a glob covers a directory" crypto_inventory.py \
+  "$T::test_an_exclude_names_a_file_a_directory_or_a_glob" \
+  'if rel == prefix or rel.startswith(prefix + "/"):' 'if rel == prefix:'
+
+arm "an unreadable directory is counted" crypto_inventory.py \
+  "$T::test_scan_counts_a_directory_it_could_not_open" \
+  'onerror=lambda _err: inv.skip(None, "unreadable-directory")' 'onerror=None'
+
+arm "a commit's files under a skipped directory are not read" crypto_inventory.py \
+  "$T::test_scan_blobs_reads_only_what_the_rules_let_through" \
+  'elif any(part in SKIP_DIRS for part in rel.split("/")[:-1]):' 'elif False:'
+
+arm "scanning nothing is not a clean result" crypto_inventory.py \
+  "$T::test_cli_scan_exits_3_when_nothing_was_scanned" \
+  'if inv["files_scanned"] == 0:' 'if False:'
+
+arm "the diff reports what was introduced" crypto_inventory.py \
+  "$T::test_diff_counts_resolved_introduced_remaining_and_protections" \
+  'introduced = a_need - b_need' 'introduced = Counter()'
+
+arm "docs do not count as introduced" crypto_inventory.py \
+  "$T::test_diff_ignores_findings_in_docs" \
+  'if f["surface"] == "source" and f["status"] in statuses)' 'if f["status"] in statuses)'
+
+arm "the diff says what became of a resolved finding's file" crypto_inventory.py \
+  "$T::test_diff_says_what_became_of_the_file_a_finding_left" \
+  'row["now"] = after["files"].get(row["path"], "absent")' 'row["now"] = "source"'
+
+arm "inventories with different excludes are not compared" crypto_inventory.py \
+  "$T::test_diff_refuses_inventories_taken_with_different_excludes" \
+  'if before.get("excludes", []) != after.get("excludes", []):' 'if False:'
+
+arm "a scanner failure is exit 2" crypto_inventory.py \
+  "$T::test_a_failure_of_the_tool_is_exit_2_never_an_answer" \
+  'except Exception as exc:  # noqa: BLE001' 'except ZeroDivisionError as exc:  # noqa: BLE001'
+
+# --- the probe -------------------------------------------------------------
+T=test_tls_probe.py
+
+arm "a classical group fails the probe" tls_probe.py \
+  "$T::test_classify_verdict" \
+  'if not pq:' 'if False:'
+
+arm "a pre-1.3 protocol fails the probe" tls_probe.py \
+  "$T::test_classify_verdict" \
+  'if protocol != "TLSv1.3":' 'if False:'
+
+arm "no verdict from a client that cannot ask" tls_probe.py \
+  "$T::test_probe_refuses_a_verdict_when_the_client_cannot_offer_a_pq_group" \
+  'if not groups:' 'if False:'
+
+arm "the probe offers every post-quantum group" tls_probe.py \
+  "$T::test_probe_offers_every_post_quantum_group_the_client_has" \
+  '*sni, "-groups", result["offered"],' '*sni,'
+
+arm "a refused handshake has no protocol" tls_probe.py \
+  "$T::test_a_handshake_that_did_not_complete_has_no_protocol" \
+  'if re.search(r"^New, \(NONE\)", text, re.M):' 'if False:'
+
+arm "the session block's protocol line is read" tls_probe.py \
+  "$T::test_parse_handshake_reads_the_indented_protocol_line_of_the_session_block" \
+  'first(r"^[ \t]*Protocol\s*:\s*(\S+)") or first' 'first(r"^Protocol\s*:\s*(\S+)") or first'
+
+arm "an IPv6 target keeps its brackets" tls_probe.py \
+  "$T::test_probe_connects_to_an_ipv6_address_without_a_server_name" \
+  'connect = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"' 'connect = f"{host}:{port}"'
+
+arm "output that is not UTF-8 is survived" tls_probe.py \
+  "$T::test_probe_survives_output_that_is_not_utf8" \
+  'capture_output=True, text=True, errors="replace", timeout=timeout)' 'capture_output=True, text=True, timeout=timeout)'
+
+arm "a probe failure is exit 2" tls_probe.py \
+  "$T::test_cli_never_answers_1_for_its_own_failure" \
+  'except Exception as exc:  # noqa: BLE001' 'except ZeroDivisionError as exc:  # noqa: BLE001'
+
+# --- the receipt -----------------------------------------------------------
+T=test_migration_verify.py
+
+arm "an introduced finding fails the receipt" migration_verify.py \
+  "$T::test_git_mode_fails_a_commit_that_adds_a_classical_algorithm" \
+  'if c["introduced"]:' 'if False:'
+
+arm "a removed protection fails the receipt" migration_verify.py \
+  "$T::test_decide_fails" \
+  'if c["protections_removed"]:' 'if False:'
+
+arm "a failed test command fails the receipt" migration_verify.py \
+  "$T::test_git_mode_fails_when_the_projects_tests_fail" \
+  'if cmd["outcome"] != "passed":' 'if False:'
+
+arm "no tests means unverified" migration_verify.py \
+  "$T::test_decide_is_unverified_when_something_was_not_checked" \
+  'if not commands:' 'if False:'
+
+arm "no probe and no reason means unverified" migration_verify.py \
+  "$T::test_decide_is_unverified_when_something_was_not_checked" \
+  'if not probes and not no_probe:' 'if False:'
+
+arm "an inventory that read nothing means unverified" migration_verify.py \
+  "$T::test_git_mode_an_inventory_that_read_nothing_is_never_a_pass" \
+  'if diff["coverage"][side]["files_scanned"] == 0:' 'if False:'
+
+arm "a file the scan stopped reading means unverified" migration_verify.py \
+  "$T::test_git_mode_a_file_the_scan_stopped_reading_never_passes" \
+  'if c["resolved_file_unread"]:' 'if False:'
+
+arm "a deleted file means unverified until claimed" migration_verify.py \
+  "$T::test_git_mode_a_deleted_file_is_unverified_until_the_removal_is_claimed" \
+  'if c["resolved_file_absent"] and not allow_removal:' 'if False:'
+
+arm "a moved file never passes" migration_verify.py \
+  "$T::test_git_mode_a_file_moved_where_the_scan_does_not_count_it_never_passes" \
+  'if moved:' 'if False:'
+
+arm "a bare removal means unverified until claimed" migration_verify.py \
+  "$T::test_git_mode_removing_a_use_without_replacing_it_is_unverified_until_claimed" \
+  'if c["resolved"] and not c["protections_added"] and not allow_removal:' 'if False:'
+
+arm "uncommitted changes mean unverified" migration_verify.py \
+  "$T::test_git_mode_is_unverified_without_tests_without_a_probe_and_with_uncommitted_changes" \
+  'if tree_differs_from(top, head):' 'if False:'
+
+arm "the whole repository is read from a subdirectory" migration_verify.py \
+  "$T::test_git_mode_covers_the_whole_repository_from_a_subdirectory" \
+  'top = toplevel()' 'top = "."'
+
+arm "an empty test command is refused" migration_verify.py \
+  "$T::test_git_mode_usage_errors" \
+  'if any(not c.strip() for c in args.test_cmd):' 'if False:'
+
+arm "a bad probe target is refused" migration_verify.py \
+  "$T::test_git_mode_usage_errors" \
+  'tls_probe.parse_target(target)             # a bad target is an error, not a verdict' 'pass'
+
+arm "excludes are refused where they would be ignored" migration_verify.py \
+  "$T::test_file_mode_refuses_excludes_it_would_ignore" \
+  'if args.exclude and not from_git:' 'if False:'
+
+arm "a verifier failure is exit 2" migration_verify.py \
+  "$T::test_a_failure_of_the_tool_is_exit_2_never_a_verdict" \
+  'except Exception as exc:  # noqa: BLE001' 'except ZeroDivisionError as exc:  # noqa: BLE001'
+
+echo
+if [ "$fail" -eq 0 ]; then echo "ALL ARMS PASS: each named behaviour has a test that fails without it"
+else echo "MUTATION PROOF FAILED"; fi
+exit "$fail"

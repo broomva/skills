@@ -67,19 +67,36 @@ FAKE_OPENSSL = textwrap.dedent("""\
     #!/usr/bin/env python3
     # Stand-in for openssl, driven by environment variables, so the probe's
     # control flow can be tested without a network or a particular build.
+    # Answers are written as bytes, so a test can script output that is not
+    # valid UTF-8. With FAKE_ARGS_LOG set, each call's arguments are appended
+    # to that file, one call per line.
     import os, sys
     args = sys.argv[1:]
+    def say(name):
+        sys.stdout.buffer.write(os.fsencode(os.environ.get(name, "")))
+    if os.environ.get("FAKE_ARGS_LOG"):
+        with open(os.environ["FAKE_ARGS_LOG"], "a") as fh:
+            fh.write(" ".join(args) + "\\n")
     if args[:1] == ["list"]:
-        sys.stdout.write(os.environ.get("FAKE_GROUPS", ""))
+        say("FAKE_GROUPS")
         sys.exit(int(os.environ.get("FAKE_LIST_RC", "0")))
     if args[:1] == ["s_client"]:
-        sys.stdout.write(os.environ.get("FAKE_SCLIENT", ""))
+        say("FAKE_SCLIENT")
         sys.exit(int(os.environ.get("FAKE_SCLIENT_RC", "0")))
     if args[:1] == ["x509"]:
         pem = sys.stdin.read()
-        sys.stdout.write(os.environ.get("FAKE_EC_CERT" if "BBBB" in pem else "FAKE_RSA_CERT", ""))
+        say("FAKE_EC_CERT" if "BBBB" in pem else "FAKE_RSA_CERT")
         sys.exit(0)
     sys.exit(64)
+    """)
+
+FAILED_HANDSHAKE = textwrap.dedent("""\
+    CONNECTED(00000005)
+    ---
+    no peer certificate available
+    ---
+    New, (NONE), Cipher is (NONE)
+    Protocol: TLSv1.3
     """)
 
 
@@ -89,7 +106,7 @@ def fake_openssl(tmp_path, monkeypatch):
     path = tmp_path / "fake-openssl"
     path.write_text(FAKE_OPENSSL)
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("FAKE_GROUPS", "x25519:X25519MLKEM768\\n")
+    monkeypatch.setenv("FAKE_GROUPS", "secp256r1:x25519:MLKEM768:X25519MLKEM768\n")
     monkeypatch.setenv("FAKE_RSA_CERT", RSA_CERT_TEXT)
     monkeypatch.setenv("FAKE_EC_CERT", EC_CERT_TEXT)
     return str(path)

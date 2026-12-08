@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Ask a live TLS endpoint what it negotiates, and say whether the key exchange
+is post-quantum.
+
+    tls_probe.py probe TARGET [--servername NAME] [--timeout S] [--openssl PATH]
+    tls_probe.py parse [FILE]          # parse saved `openssl s_client` output
+
+TARGET is HOST, HOST:PORT, [IPV6]:PORT or an https:// URL. The port defaults
+to 443.
+
+`probe` drives the local `openssl s_client`. A client that does not OFFER a
+post-quantum group negotiates a classical one with every server, so the probe
+first asks the client which groups it has, refuses to give a verdict when none
+is post-quantum, and otherwise offers every one of them, post-quantum first.
+
+Exit codes
+    0  TLS 1.3 with a post-quantum or hybrid key exchange
+    1  the handshake completed without one
+    2  could not determine: no usable openssl, a client with no post-quantum
+       group (OpenSSL before 3.5), no completed handshake, a target or output
+       that was not understood, or any failure of the tool itself
+"""
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import re
+import subprocess
+import sys
+import urllib.parse
+
+SCHEMA = "post-quantum-migration/tls-probe/1"
+_PQ_GROUP = re.compile(r"(?i)mlkem|kyber|sntrup")
+_CERT = re.compile(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
+_NO_HANDSHAKE = {"protocol": None, "group": None, "peer_signature_type": None}
+
+
+def parse_target(target: str) -> tuple[str, int]:
+    """Host and port from HOST, HOST:PORT, [IPV6], [IPV6]:PORT or a URL."""
+    text = target.strip()
+    try:
+        if "://" in text:
+            url = urllib.parse.urlsplit(text)
+            host, port = url.hostname, url.port or 443
+        elif text.startswith("["):
+            host, _, rest = text[1:].partition("]")
+            port = int(rest[1:]) if rest.startswith(":") else 443 if not rest else -1
+        elif text.count(":") > 1:                 # a bare IPv6 address
+            host, port = text, 443
+        else:
+            host, _, rest = text.partition(":")
+            port = int(rest) if rest else 443
+    except ValueError:
+        host, port = None, -1
+    if not host or not re.fullmatch(r"[A-Za-z0-9._:%-]+", host) or host.startswith("-") \
+            or not 0 < port < 65536:
+        raise ValueError(f"not a probe target: {target!r} (want HOST, HOST:PORT, [IPV6]:PORT or a URL)")
+    return host, port
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.split("%")[0])
+        return True
+    except ValueError:
+        return False
+
+
+def parse_handshake(text: str) -> dict:
+    """Protocol, key-exchange group and peer signature type from s_client output.
+
+    A handshake that did not complete has none of them, even though s_client
+    still prints a protocol line for it.
+    """
+    def first(pattern):
+        m = re.search(pattern, text, re.M)
+        return m.group(1).strip() if m else None
+
+    if re.search(r"^New, \(NONE\)", text, re.M):
+        return dict(_NO_HANDSHAKE)
+    # The session block indents its "Protocol  :" line; prefer it to the "New,"
+    # line, which older clients print as "TLSv1/SSLv3" whatever was negotiated.
+    protocol = first(r"^[ \t]*Protocol\s*:\s*(\S+)") or first(r"^New, (TLSv[\d.]+|SSLv\d)")
+    group = (first(r"^Negotiated TLS1\.3 group:\s*(\S+)")
+             or first(r"^(?:Peer|Server) Temp Key:\s*(.+?)(?:,\s*\d+ bits)?\s*$"))
+    return {
+        "protocol": protocol,
+        "group": group,
+        "peer_signature_type": first(r"^Peer signature type:\s*(\S+)"),
+    }
+
+
+def parse_certificate_text(text: str) -> dict:
+    """Key algorithm, size and curve from `openssl x509 -noout -text` output."""
+    def first(pattern):
+        m = re.search(pattern, text)
+        return m.group(1).strip() if m else None
+
+    bits = first(r"Public-Key:\s*\((\d+) bit")
+    return {
+        "key_algorithm": first(r"Public Key Algorithm:\s*(\S+)"),
+        "key_bits": int(bits) if bits else None,
+        "curve": first(r"NIST CURVE:\s*(\S+)") or first(r"ASN1 OID:\s*(\S+)"),
+    }
+
+
+def classify(handshake: dict, chain: list[dict]) -> dict:
+    """Verdict and notes for a parsed handshake. Pure: no I/O."""
+    protocol, group = handshake.get("protocol"), handshake.get("group")
+    notes = []
+    if not protocol or not group:
+        return {"verdict": "indeterminate",
+                "reason": "the handshake output names no protocol or no key-exchange group",
+                "notes": notes}
+    pq = bool(_PQ_GROUP.search(group))
+    for position, cert in enumerate(chain):
+        if cert.get("curve") in ("P-256", "prime256v1"):
+            notes.append("ca-key-p256" if position else "leaf-key-p256")
+    if chain and all(c.get("key_algorithm") in ("rsaEncryption", "id-ecPublicKey") for c in chain):
+        notes.append("classical-certificate-chain")
+    if protocol != "TLSv1.3":
+        return {"verdict": "fail", "reason": f"negotiated {protocol}, not TLSv1.3", "notes": notes}
+    if not pq:
+        return {"verdict": "fail", "reason": f"key exchange {group} is classical", "notes": notes}
+    return {"verdict": "pass", "reason": f"TLSv1.3 with {group}", "notes": notes}
+
+
+def _run(argv: list[str], timeout: float, stdin: str | None = None) -> subprocess.CompletedProcess:
+    # errors="replace": a certificate can hold bytes that are not UTF-8.
+    return subprocess.run(argv, input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL,
+                          capture_output=True, text=True, errors="replace", timeout=timeout)
+
+
+def client_groups(openssl: str, timeout: float) -> tuple[list[str], str]:
+    """The TLS groups this openssl can offer, post-quantum first, and how we know.
+
+    The list is empty when none of them is post-quantum.
+    """
+    try:
+        r = _run([openssl, "list", "-tls-groups"], timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return [], f"{openssl} could not be run: {exc}"
+    names = [n for n in re.split(r"[:\s]+", r.stdout) if re.fullmatch(r"[A-Za-z0-9_.-]+", n)] \
+        if r.returncode == 0 else []
+    safe = [n for n in names if _PQ_GROUP.search(n)]
+    if not safe:
+        return [], f"`{openssl} list -tls-groups` names no post-quantum TLS group (needs OpenSSL 3.5 or newer)"
+    hybrid = [n for n in safe if not re.match(r"(?i)mlkem", n)]
+    ordered = hybrid + [n for n in safe if n not in hybrid] + [n for n in names if n not in safe]
+    return ordered, f"`{openssl} list -tls-groups` names {', '.join(safe)}"
+
+
+def client_offers_pq(openssl: str, timeout: float) -> tuple[bool, str]:
+    groups, how = client_groups(openssl, timeout)
+    return bool(groups), how
+
+
+def probe(target: str, servername: str | None, timeout: float, openssl: str) -> dict:
+    result = {"schema": SCHEMA, "target": target, "handshake": {}, "chain": []}
+    try:
+        host, port = parse_target(target)
+    except ValueError as exc:
+        result.update(verdict="indeterminate", reason=str(exc), notes=[])
+        return result
+    connect = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    result["target"] = connect
+
+    groups, how = client_groups(openssl, timeout)
+    result["client"] = how
+    if not groups:
+        result.update(verdict="indeterminate", reason=how, notes=[])
+        return result
+    result["offered"] = ":".join(groups)
+    sni = ["-servername", servername] if servername else \
+        ["-noservername"] if _is_ip(host) else ["-servername", host]
+    try:
+        r = _run([openssl, "s_client", "-connect", connect, *sni, "-groups", result["offered"],
+                  "-showcerts"], timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        result.update(verdict="indeterminate", reason=f"s_client did not finish: {exc}", notes=[])
+        return result
+
+    result["handshake"] = parse_handshake(r.stdout)
+    if not result["handshake"]["protocol"]:
+        result.update(verdict="indeterminate", notes=[],
+                      reason=f"no handshake completed (s_client exit {r.returncode})")
+        return result
+    for pem in _CERT.findall(r.stdout):
+        try:
+            x = _run([openssl, "x509", "-noout", "-text"], timeout, stdin=pem)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if x.returncode == 0:
+            result["chain"].append(parse_certificate_text(x.stdout))
+    result.update(classify(result["handshake"], result["chain"]))
+    return result
+
+
+EXIT = {"pass": 0, "fail": 1, "indeterminate": 2}
+
+
+def _main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("probe", help="handshake with a live endpoint")
+    p.add_argument("target", help="HOST, HOST:PORT, [IPV6]:PORT or an https:// URL")
+    p.add_argument("--servername")
+    p.add_argument("--timeout", type=float, default=20.0)
+    p.add_argument("--openssl", default="openssl")
+    q = sub.add_parser("parse", help="parse saved s_client output")
+    q.add_argument("file", nargs="?", default="-")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "probe":
+        result = probe(args.target, args.servername, args.timeout, args.openssl)
+    else:
+        if args.file == "-":
+            text = sys.stdin.read()
+        else:
+            with open(args.file, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        handshake = parse_handshake(text)
+        result = {"schema": SCHEMA, "handshake": handshake, "chain": [], **classify(handshake, [])}
+    json.dump(result, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return EXIT[result["verdict"]]
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Exit 1 means "classical", so a failure of the tool itself must not be 1.
+    try:
+        return _main(argv)
+    except Exception as exc:  # noqa: BLE001
+        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

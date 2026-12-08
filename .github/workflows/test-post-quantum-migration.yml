@@ -1,0 +1,84 @@
+name: test-post-quantum-migration
+
+# Test gate for the `post-quantum-migration` skill (skills/tooling/post-quantum-migration/).
+# Path-filtered so it runs only when that skill changes.
+#
+# `test` runs the unit suite and the mutation proof on every listed Python. The
+# hosted runner's system openssl cannot offer a post-quantum TLS group, so on
+# that job the live handshake tests are skipped, and `-rs` prints the reason.
+#
+# `live` exists so those tests are not skipped everywhere: it runs in a
+# container whose openssl is 3.5 or newer and sets REQUIRE_LIVE_HANDSHAKES=1,
+# which turns "cannot run" into an error instead of a skip.
+
+on:
+  pull_request:
+    paths:
+      - 'skills/tooling/post-quantum-migration/**'
+      - '.github/workflows/test-post-quantum-migration.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/tooling/post-quantum-migration/**'
+      - '.github/workflows/test-post-quantum-migration.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: test-post-quantum-migration-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: skills/tooling/post-quantum-migration
+
+jobs:
+  test:
+    name: pytest + mutation proof (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pytest
+        run: pip install pytest
+      - name: Which openssl, and can it offer a post-quantum group
+        run: |
+          openssl version
+          python3 scripts/tls_probe.py probe 127.0.0.1:9 > /tmp/probe.json || true
+          python3 -c "import json; print(json.load(open('/tmp/probe.json'))['client'])"
+      - name: Unit and live tests (-rs prints the reason for any skip)
+        run: python3 -m pytest tests -q -rs
+      - name: Mutation proof (the suite must be able to fail)
+        run: ./tests/mutation_proof.sh
+      - name: Self-scan (the scanner must run on its own source and find its fixtures)
+        run: |
+          python3 scripts/crypto_inventory.py scan . --out /tmp/self.json
+          python3 -c "import json; d=json.load(open('/tmp/self.json')); assert d['files_scanned'] and d['findings'], d['summary']"
+
+  live:
+    name: live handshakes (OpenSSL 3.5 or newer)
+    runs-on: ubuntu-latest
+    container: alpine:3.22
+    env:
+      REQUIRE_LIVE_HANDSHAKES: "1"
+    defaults:
+      run:
+        shell: sh
+        working-directory: skills/tooling/post-quantum-migration
+    steps:
+      - name: Install git, python, pytest and openssl
+        working-directory: /
+        run: apk add --no-cache git python3 py3-pytest openssl bash
+      - uses: actions/checkout@v4
+      - name: Which openssl, and which groups it offers
+        run: |
+          openssl version
+          openssl list -tls-groups
+      - name: All tests, live handshakes required
+        run: python3 -m pytest tests -q -rs
