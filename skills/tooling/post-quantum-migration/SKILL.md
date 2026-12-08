@@ -125,7 +125,7 @@ git, and say so in the pull request.
 ### 2. Inventory
 
 ```bash
-python3 "<skill>/scripts/crypto_inventory.py" scan "<repository>" --commit <base commit> --out "<new file>"
+python3 "<skill>/scripts/crypto_inventory.py" scan "<repository>" --commit "<base commit>" --out "<new file>"
 ```
 
 Check that it ended with exit status 0: 3 means the inventory has a hole, 2
@@ -197,14 +197,14 @@ which commit the run was on.
 **b. The inventory, before and after, read against the change.**
 
 ```bash
-python3 "<skill>/scripts/crypto_inventory.py" scan "<repository>" --commit <migrated commit> --out "<new file>"
+python3 "<skill>/scripts/crypto_inventory.py" scan "<repository>" --commit "<migrated commit>" --out "<new file>"
 ```
 
 Check that it ended with exit status 0 before going on: 3 means the inventory
 has a hole, 2 that there is none. Then, as a separate step:
 
 ```bash
-git diff <base commit> <migrated commit>
+git diff "<base commit>" "<migrated commit>"
 ```
 
 No tool compares the two
@@ -217,8 +217,8 @@ inventories beside it and answer each of these in the pull request:
 | Does every classical name the plan said would go still appear? Where? | The findings for each file the plan named, in both inventories |
 | Is a classical name on a line the change added or edited? A fallback kept on purpose, or a new use? | `git diff`. The counts in `summary` cannot tell: one use replacing another leaves them unchanged |
 | Is each hybrid or post-quantum name in the second inventory code or configuration in use, and not a note or a comment? | The line each new finding points to |
-| Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git diff --stat -M <base commit> <migrated commit>`, and `files` in both inventories |
-| Did the change touch a file the scanner did not read? What is in it? | `git diff --name-only <base commit> <migrated commit>`, against `files` in the second inventory, which lists every path of the commit and gives the reason for each one not read |
+| Did a name disappear because its file was deleted, moved or renamed? Is it still used from where it went? | `git diff --stat -M "<base commit>" "<migrated commit>"`, and `files` in both inventories |
+| Did the change touch a file the scanner did not read? What is in it? | `git diff --name-only "<base commit>" "<migrated commit>"`, against `files` in the second inventory, which lists every path of the commit and gives the reason for each one not read |
 | Did anything stop being read between the two inventories, or start? | `files_skipped` and `files` in both |
 
 The most common first step keeps the classical group as a fallback on the line
@@ -273,7 +273,7 @@ ran. This needs an OpenSSH client that has the algorithm:
 
 ```bash
 ssh -Q kex                      # must name the algorithm, here mlkem768x25519-sha256
-ssh -o ControlMaster=no -o ControlPath=none -o KexAlgorithms=mlkem768x25519-sha256 -v <host> exit 2> "<new file>"; echo "ssh exit status: $?"
+ssh -o ControlMaster=no -o ControlPath=none -o KexAlgorithms=mlkem768x25519-sha256 -v "<host>" exit 2> "<new file>"; echo "ssh exit status: $?"
 grep -e 'kex: algorithm' -e 'no matching key exchange' "<that file>"
 ```
 

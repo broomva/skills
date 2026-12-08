@@ -329,7 +329,7 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
 
 
 _GIT_TIMEOUT = 600
-_BATCH_BYTES = 32_000_000
+_BATCH_BYTES = 32_000_000     # of file content per `git cat-file` call; one file larger than this is a batch of its own
 
 
 class GitError(Exception):
@@ -385,8 +385,9 @@ def _read_blobs(repo: str, oids: list[str]) -> dict:
         size = int(header[2])
         if out[pos + size:pos + size + 1] != b"\n":
             raise GitError("cat-file")
-        if header[1] == b"blob":
-            blobs[oid] = out[pos:pos + size]
+        if header[1] != b"blob":                      # only file contents were asked for
+            raise GitError("cat-file")
+        blobs[oid] = out[pos:pos + size]
         pos += size + 1
     if pos != len(out):
         raise GitError("cat-file")
@@ -412,6 +413,30 @@ def _resolve_commit(repo: str, name: str) -> str:
     return sha
 
 
+_FILE_MODES = (b"100644", b"100755", b"100664", b"120000")       # a file, an executable, an old group-writable file, a link
+_OBJECT_ID = re.compile(rb"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def _tree_record(record: bytes) -> tuple:
+    """One record of `git ls-tree -r -l -z`: "<mode> <type> <id> <size>\\t<path>".
+
+    A file or a link is a blob with a size, or "BAD" where its content is not
+    in the object store. A submodule is a commit with mode 160000 and "-" for
+    a size. Anything else is not a record git writes, and reading on would
+    file a real path under the wrong heading.
+    """
+    meta, tab, path = record.partition(b"\t")
+    fields = meta.split()
+    if not tab or not path or len(fields) != 4:
+        raise GitError("ls-tree")
+    mode, otype, oid, size = fields
+    is_file = otype == b"blob" and mode in _FILE_MODES and (size.isdigit() or size == b"BAD")
+    is_submodule = otype == b"commit" and mode == b"160000" and size == b"-"
+    if not _OBJECT_ID.fullmatch(oid) or not (is_file or is_submodule):
+        raise GitError("ls-tree")
+    return mode, otype, oid, size, path
+
+
 def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
     """Inventory of one commit, read from git's object store.
 
@@ -429,21 +454,19 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
     """
     sha = _resolve_commit(repo, commit)
     inv = _Inventory(max_bytes)
-    wanted = []
+    wanted, seen = [], set()
     # --full-tree: the whole commit, whichever directory of the repository was named.
     listing = _git(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", sha)
     if listing and not listing.endswith(b"\x00"):         # every record ends with a NUL: this one was cut short
         raise GitError("ls-tree")
-    for record in listing.split(b"\x00"):
-        if not record:
-            continue
-        meta, tab, path = record.partition(b"\t")
-        if not tab or not path or len(meta.split()) != 4:
-            raise GitError("ls-tree")
-        mode, otype, oid, size = meta.split()
+    for record in listing.split(b"\x00")[:-1]:
+        mode, otype, oid, size, path = _tree_record(record)
         # surrogateescape keeps two paths apart that differ only in bytes
         # that are not UTF-8; "replace" would give both the same name.
         rel = path.decode("utf-8", errors="surrogateescape")
+        if rel in seen:                               # a tree names each path once
+            raise GitError("ls-tree")
+        seen.add(rel)
         if mode == b"120000":
             inv.skip(rel, "symlink")
         elif otype != b"blob":
@@ -458,7 +481,7 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
             if reason:
                 inv.skip(rel, reason)
             else:
-                wanted.append((rel, length, oid.decode()))
+                wanted.append((rel, length, oid.decode(), size.isdigit()))
     start = 0
     while start < len(wanted):
         end, total = start, 0
@@ -466,12 +489,14 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
             total += wanted[end][1]
             end += 1
         batch, start = wanted[start:end], end
-        contents = _read_blobs(repo, sorted({oid for _, _, oid in batch}))
-        for rel, _, oid in batch:
-            if oid in contents:
-                inv.add(rel, contents[oid])
-            else:
+        contents = _read_blobs(repo, sorted({oid for _, _, oid, _ in batch}))
+        for rel, length, oid, sized in batch:
+            if oid not in contents:
                 inv.skip(rel, "unreadable")        # not in this object store, e.g. a partial clone
+            elif sized and len(contents[oid]) != length:
+                raise GitError("cat-file")         # the listing and the content disagree about this file
+            else:
+                inv.add(rel, contents[oid])
     return dict(inv.result(), commit=sha)
 
 
@@ -552,8 +577,15 @@ def _main(argv: list[str] | None = None) -> int:
                         pass
                 raise
         else:
-            sys.stdout.write(text)
-            sys.stdout.flush()                     # a reader that went away is an error, found here
+            try:
+                sys.stdout.write(text)
+                sys.stdout.flush()                 # a reader that went away is an error, found here
+            except OSError:
+                # Python would try the write again on its way out and exit
+                # with a status of its own. Nothing more goes to this stream.
+                sys.stdout = open(os.devnull, "w")
+                print("error: the inventory could not be written to standard output", file=sys.stderr)
+                return 2
         src = inv["summary"]["source"]
         classical = sum(src.get(k, 0) for k in CLASSICAL)
         post_quantum = sum(src.get(k, 0) for k in POST_QUANTUM)

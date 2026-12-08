@@ -444,6 +444,62 @@ def test_a_tree_listing_that_is_not_whole_is_an_error_not_a_shorter_tree(repo, m
         ci.scan_commit(str(root), head)
 
 
+@pytest.mark.parametrize("change", [
+    lambda out: out.replace(b" blob ", b" bogus ", 1),                 # a type git does not write
+    lambda out: out.replace(b" blob ", b" commit ", 1),                # a file's mode with a submodule's type
+    lambda out: out.replace(b" blob ", b" tree ", 1),
+    lambda out: out.replace(b"100644 ", b"160000 ", 1),                # a submodule's mode with a file's type
+    lambda out: out.replace(b"100644 ", b"100000 ", 1),                # a mode git does not write
+    lambda out: __import__("re").sub(rb" +\d+\t", b" bogus\t", out, count=1),    # a size that is not one
+    lambda out: __import__("re").sub(rb" +\d+\t", b" -\t", out, count=1),        # a submodule's size on a file
+    lambda out: __import__("re").sub(rb" [0-9a-f]{40} ", b" " + b"z" * 40 + b" ", out, count=1),   # not an id
+    lambda out: out + out,                                             # every path twice
+], ids=["bogus-type", "file-as-commit", "file-as-tree", "submodule-mode", "bogus-mode", "bogus-size",
+        "dash-size", "bad-id", "duplicate-paths"])
+def test_a_tree_record_git_does_not_write_is_an_error_not_a_skipped_file(repo, monkeypatch, change):
+    # Read loosely, a record with the wrong type files a real path under
+    # "submodule", and its names never reach the inventory.
+    root, head = repo
+    cut_git(monkeypatch, "ls-tree", change)
+    with pytest.raises(ci.GitError):
+        ci.scan_commit(str(root), head)
+
+
+def test_a_content_answer_of_the_wrong_kind_is_an_error(repo, monkeypatch):
+    root, head = repo
+    cut_git(monkeypatch, "cat-file", lambda out: out.replace(b" blob ", b" tree ", 1))
+    with pytest.raises(ci.GitError):
+        ci.scan_commit(str(root), head)
+
+
+def test_a_content_that_is_not_the_length_the_listing_gave_is_an_error(repo, monkeypatch):
+    # A reply that is whole in itself, for a file the listing said was longer.
+    root, head = repo
+    real = ci._git
+
+    def fake(repo_, *args, stdin=None):
+        out = real(repo_, *args, stdin=stdin)
+        if args[0] != "cat-file":
+            return out
+        header, _, rest = out.partition(b"\n")
+        oid, kind, size = header.split()
+        return oid + b" " + kind + b" " + str(int(size) - 1).encode() + b"\n" + rest[:int(size) - 1] + rest[int(size):]
+    monkeypatch.setattr(ci, "_git", fake)
+    with pytest.raises(ci.GitError):
+        ci.scan_commit(str(root), head)
+
+
+def test_a_file_larger_than_a_batch_is_read_on_its_own(repo, monkeypatch):
+    root, _ = repo
+    head = commit(root, {"big.py": "RS256\n" * 20, "small.py": "ES384\n"})
+    calls = []
+    real = ci._read_blobs
+    monkeypatch.setattr(ci, "_read_blobs", lambda repo_, oids: calls.append(len(oids)) or real(repo_, oids))
+    monkeypatch.setattr(ci, "_BATCH_BYTES", 10)
+    inv = ci.scan_commit(str(root), head)
+    assert calls and set(calls) == {1} and inv["files"]["big.py"] == "source"
+
+
 def test_cli_exits_2_and_writes_nothing_when_gits_answer_is_cut_short(repo, tmp_path, monkeypatch, capsys):
     root, head = repo
     cut_git(monkeypatch, "cat-file", lambda out: out[:out.index(b"\n") + 1])

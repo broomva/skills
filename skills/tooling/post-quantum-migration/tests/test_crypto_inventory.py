@@ -616,6 +616,18 @@ def test_no_error_message_repeats_a_path(tmp_path, capsys):
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs a file-size limit on the child process")
+def test_an_inventory_that_standard_output_could_not_take_is_exit_2(tmp_path):
+    import resource
+    make_tree(tmp_path / "proj", {"main.py": "RS256\n" * 50})
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "crypto_inventory.py")
+    with open(tmp_path / "stdout.json", "wb") as sink:
+        r = subprocess.run([sys.executable, "-B", script, "scan", str(tmp_path / "proj")], stdout=sink,
+                           stderr=subprocess.PIPE, text=True, timeout=60,
+                           preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (100, 100)))
+    assert r.returncode == 2 and r.stderr.count("error:") == 1 and "standard output" in r.stderr
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs a file-size limit on the child process")
 def test_an_inventory_that_could_not_be_written_in_full_is_removed(tmp_path):
     # Half an inventory at the path would be taken for one, and would block a retry.
     import resource
