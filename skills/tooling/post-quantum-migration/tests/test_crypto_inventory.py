@@ -105,9 +105,13 @@ def statuses(text):
     ("KeySpec: ECC_SECG_P256K1", "named-curve", "P256K1"),
     ("import java.security.interfaces.DSAPublicKey;", "dsa", "DSA"),
     ("key = paramiko.DSSKey.from_private_key_file(p)", "dsa", "DSS"),
-    # a use that only looks switched off
+    # a use that only looks switched off: "!" is boolean negation here, not a cipher string
     ("if (!RSA_verify(NID_sha256, m, len, sig, siglen, rsa)) {", "rsa", "RSA"),
     ("ok = !ecdsa.Verify(pub, hash, r, s)", "ecdsa", "ecdsa"),
+    ("if !rsaEnabled {", "rsa", "rsa"),
+    ("ok := !RSAKeyUsed;", "rsa", "RSA"),
+    ("while !x25519Ready:", "x25519", "x25519"),
+    ("SSLCipherSuite !RSA", "rsa", "RSA"),          # reported: not after ":" or a quote
     # the groups a setting lists are uses, though the setting's own name is not
     ("ssl_ecdh_curve X25519:prime256v1;", "x25519", "X25519"),
     ("XMSS-SHA2_10_256", "xmss", "XMSS"),
@@ -157,6 +161,8 @@ def test_rule_stays_silent(text):
     "ssl_ciphers HIGH:!aNULL:!kRSA:!aDSS:!DHE:!aRSA;",
     "ssl_ciphers HIGH:!ECDHE-RSA-AES128-SHA;",
     "ssl_ciphers HIGH:!SSLv3;",
+    'ciphers = "!RSA:HIGH"',
+    "SSLCipherSuite HIGH:!aNULL:!kRSA   ",
     "PubkeyAcceptedAlgorithms -ssh-rsa,ssh-dss",
     "HostKeyAlgorithms=-ssh-rsa",
     "KexAlgorithms -diffie-hellman-group1-sha1,diffie-hellman-group14-sha1",
@@ -557,7 +563,7 @@ def test_diff_counts_resolved_introduced_remaining_and_protections(tmp_path):
                            "resolved_file_unread": 0, "remaining": 2,
                            "protections_added": 1, "protections_removed": 0,
                            "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0,
-                           "files_too_large": 0}
+                           "files_too_large": 0, "files_newly_read": 0}
     assert d["introduced"] == [{"path": "new.py", "rule": "jwt-alg", "match": "ES256", "count": 1}]
     assert d["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256",
                               "count": 1, "now": "source"}]
@@ -623,6 +629,29 @@ def test_diff_reports_a_directory_that_could_not_be_opened(tmp_path):
     assert d["files_unreadable"] == ["after: 1 directory(ies) that could not be opened"]
 
 
+def test_diff_does_not_count_names_in_a_file_that_only_became_readable(tmp_path):
+    # big.conf held the same text on both sides. Only its size changed, so the
+    # scan reads it now. Its names are newly visible, not newly written.
+    make_tree(tmp_path / "b", {"a.py": "RS256\n", "big.conf": "signature=ML-DSA-65\nold=ES384\n" + "#" * 2000})
+    make_tree(tmp_path / "a", {"a.py": "RS256\n", "big.conf": "signature=ML-DSA-65\nold=ES384\n"})
+    before, after = (ci.scan_tree(str(tmp_path / side), max_bytes=1000) for side in "ba")
+    d = ci.diff_inventories(before, after)
+    assert d["files_newly_read"] == ["big.conf"] and d["counts"]["files_newly_read"] == 1
+    assert (d["counts"]["protections_added"], d["counts"]["introduced"]) == (0, 0)
+    assert any("skipped at the base" in gap for gap in ci.coverage_gaps(d))
+    # a file that is simply new is compared as usual
+    make_tree(tmp_path / "a", {"new.conf": "signature=ML-DSA-65\n"})
+    d = ci.diff_inventories(before, ci.scan_tree(str(tmp_path / "a"), max_bytes=1000))
+    assert d["counts"]["protections_added"] == 1
+
+
+def test_diff_refuses_inventories_taken_with_different_size_limits(tmp_path):
+    make_tree(tmp_path, {"a.py": "RS256\n"})
+    small, large = ci.scan_tree(str(tmp_path), max_bytes=1000), ci.scan_tree(str(tmp_path), max_bytes=2000)
+    with pytest.raises(ValueError, match="different size limits"):
+        ci.diff_inventories(small, large)
+
+
 def test_diff_reports_a_file_that_is_newly_too_large_to_read(tmp_path):
     make_tree(tmp_path / "b", {"tls.conf": "groups X25519\n", "grown.py": "pass\n", "always_big.py": "#" * 2000})
     make_tree(tmp_path / "a", {"tls.conf": "groups X25519MLKEM768\n", "grown.py": "RS256\n" + "#" * 2000,
@@ -680,6 +709,25 @@ def test_cli_diff_exit_codes(tmp_path, capsys):
     assert ci.main(["diff", str(hardened), str(clean)]) == 1  # a switch-off removed
     assert ci.main(["diff", str(clean), str(tmp_path / "missing.json")]) == 2
     capsys.readouterr()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a file with no permissions")
+def test_cli_diff_exits_3_when_the_comparison_is_incomplete(tmp_path, capsys):
+    # Nothing got worse that the scan could see, and one file could not be
+    # read at all. That is not "nothing got worse".
+    make_tree(tmp_path / "b", {"tls.conf": "groups X25519\n", "sign.conf": "plain\n"})
+    make_tree(tmp_path / "a", {"tls.conf": "groups X25519\n", "sign.conf": "signature=RS256\n"})
+    before = ci.scan_tree(str(tmp_path / "b"))
+    os.chmod(tmp_path / "a" / "sign.conf", 0)
+    try:
+        after = ci.scan_tree(str(tmp_path / "a"))
+    finally:
+        os.chmod(tmp_path / "a" / "sign.conf", 0o644)
+    (tmp_path / "b.json").write_text(json.dumps(before))
+    (tmp_path / "a.json").write_text(json.dumps(after))
+    assert ci.main(["diff", str(tmp_path / "b.json"), str(tmp_path / "a.json")]) == 3
+    assert "incomplete:" in capsys.readouterr().err
+    assert ci.main(["diff", str(tmp_path / "b.json"), str(tmp_path / "b.json")]) == 0
 
 
 def test_cli_rules_lists_every_rule(capsys):

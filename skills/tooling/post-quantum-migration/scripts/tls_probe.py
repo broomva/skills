@@ -3,7 +3,7 @@
 is post-quantum.
 
     tls_probe.py probe TARGET [--servername NAME] [--timeout S] [--openssl PATH]
-    tls_probe.py parse [FILE]          # parse saved `openssl s_client` output
+    tls_probe.py parse [FILE]          # judge saved `openssl s_client ... 2>&1` output
 
 TARGET is HOST, HOST:PORT, [IPV6]:PORT or an https:// URL. The port defaults
 to 443.
@@ -182,12 +182,47 @@ def _handshake(argv: list[str], timeout: float, linger: float = 1.0) -> subproce
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
-def _rejection(r: subprocess.CompletedProcess) -> str | None:
-    """Why this s_client run does not count as a completed connection."""
-    alert = re.search(r"(?i)\b(?:tlsv1\d?|sslv3) alert [a-z ]+", r.stderr or "")
-    if r.returncode != 0 or alert:
-        return f"s_client exit {r.returncode} ({alert.group(0).strip() if alert else 'no alert text'})"
+_ALERT = re.compile(r"(?i)\b(?:tlsv1\d?|sslv3) alert [a-z ]+")
+
+
+def rejection(text: str, returncode: int | None) -> str | None:
+    """Why an s_client transcript does not count as a completed connection.
+
+    One rule for a live run and for saved output. A live run also has an exit
+    status; saved output has only its text, so `returncode` is None there.
+    """
+    alert = _ALERT.search(text or "")
+    if alert or returncode not in (0, None):
+        status = "saved output" if returncode is None else f"s_client exit {returncode}"
+        return f"{status} ({alert.group(0).strip() if alert else 'no alert text'})"
     return None
+
+
+def judge(stdout: str, stderr: str, returncode: int | None, chain: list[dict]) -> dict:
+    """Handshake, verdict, reason and notes for one s_client transcript.
+
+    `probe` and `parse` both end here, so they cannot give different answers
+    for the same transcript.
+    """
+    handshake = parse_handshake(stdout)
+    if not handshake["protocol"]:
+        return {"handshake": handshake, "verdict": "indeterminate", "notes": [],
+                "reason": "no handshake completed"
+                          + ("" if returncode is None else f" (s_client exit {returncode})")}
+    rejected = rejection(stdout + "\n" + (stderr or ""), returncode)
+    if rejected:
+        # s_client prints the group it negotiated even when the server then
+        # refuses the connection. A refused connection is not a pass, and it
+        # is not evidence of a classical endpoint either.
+        return {"handshake": handshake, "verdict": "indeterminate", "notes": [],
+                "reason": f"the server ended the connection with an error: {rejected}. An endpoint "
+                          "that requires a client certificate cannot be probed without one"}
+    result = {"handshake": handshake, **classify(handshake, chain)}
+    # The probe judges the key exchange, not who the peer is. Say so when
+    # openssl did not verify the certificate, so a pass is not read as more.
+    if "Verify return code: 0 (ok)" not in stdout:
+        result["notes"].append("certificate-not-verified")
+    return result
 
 
 def client_groups(openssl: str, timeout: float) -> tuple[list[str], str]:
@@ -240,20 +275,6 @@ def probe(target: str, servername: str | None, timeout: float, openssl: str) -> 
         result.update(verdict="indeterminate", reason=f"s_client did not finish: {exc}", notes=[])
         return result
 
-    result["handshake"] = parse_handshake(r.stdout)
-    if not result["handshake"]["protocol"]:
-        result.update(verdict="indeterminate", notes=[],
-                      reason=f"no handshake completed (s_client exit {r.returncode})")
-        return result
-    rejected = _rejection(r)
-    if rejected:
-        # s_client prints the group it negotiated even when the server then
-        # refuses the connection. A refused connection is not a pass, and it
-        # is not evidence of a classical endpoint either.
-        result.update(verdict="indeterminate", notes=[],
-                      reason=f"the server ended the connection with an error: {rejected}. An endpoint "
-                             "that requires a client certificate cannot be probed without one")
-        return result
     for pem in _CERT.findall(r.stdout):
         try:
             x = _run([openssl, "x509", "-noout", "-text"], timeout, stdin=pem)
@@ -261,11 +282,7 @@ def probe(target: str, servername: str | None, timeout: float, openssl: str) -> 
             continue
         if x.returncode == 0:
             result["chain"].append(parse_certificate_text(x.stdout))
-    result.update(classify(result["handshake"], result["chain"]))
-    # The probe judges the key exchange, not who the peer is. Say so when
-    # openssl did not verify the certificate, so a pass is not read as more.
-    if "Verify return code: 0 (ok)" not in r.stdout:
-        result["notes"].append("certificate-not-verified")
+    result.update(judge(r.stdout, r.stderr, r.returncode, result["chain"]))
     return result
 
 
@@ -292,8 +309,10 @@ def _main(argv: list[str] | None = None) -> int:
         else:
             with open(args.file, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
-        handshake = parse_handshake(text)
-        result = {"schema": SCHEMA, "handshake": handshake, "chain": [], **classify(handshake, [])}
+        # Saved output is judged by the same rule as a live run. It carries
+        # no exit status, so a rejection is recognised from its text alone:
+        # save s_client's stderr along with its stdout (`2>&1`).
+        result = {"schema": SCHEMA, "source": "saved output", "chain": [], **judge(text, "", None, [])}
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return EXIT[result["verdict"]]

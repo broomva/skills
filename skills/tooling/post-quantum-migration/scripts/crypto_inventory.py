@@ -17,8 +17,10 @@ happens to share a line with an algorithm name does not reach the output.
 Exit codes
     scan   0 scanned at least one file
            3 scanned no file (nothing was checked, which is not "nothing found")
-    diff   0 nothing got worse           1 a finding introduced, or a protection
-                                           or a switch-off removed
+    diff   0 nothing got worse, and the two inventories read the same files
+           1 a finding introduced, or a protection or a switch-off removed
+           3 nothing got worse, but the comparison is incomplete: a file was
+             read on one side only, could not be read, or is too large
     any    2 bad usage, unreadable input, or any failure of the tool itself
 """
 from __future__ import annotations
@@ -126,8 +128,9 @@ _COMPILED = [(rid, fam, cat, status, re.compile(pat)) for rid, fam, cat, status,
 #   "ssl.OP_NO_TLSv1_1", "-no_tls1", "no-sslv3", "disable_mlkem"
 #       a no / disable / without prefix, on the name it is attached to
 #   "HIGH:!aNULL:!ECDHE-RSA-AES128-SHA"
-#       "!" in a cipher string: that one item, which must end at a list
-#       separator. "if (!RSA_verify(sig))" is a use.
+#       "!" in a cipher string: that one item. It must follow ":" or a quote
+#       and end at a list separator, which is where a cipher string puts it.
+#       "if (!RSA_verify(sig))" and "ok := !rsaEnabled;" are uses.
 #   "SSLProtocol all -SSLv3", "Protocol=-TLSv1.2", "Groups = X25519MLKEM768:-X25519"
 #       a lone hyphen, for the protocol spellings with a "v", for group and
 #       curve names, and for any hybrid or post-quantum name.
@@ -141,7 +144,7 @@ _GROUP_RULES = frozenset({"x25519", "named-curve"})      # names a group list re
 _OFF_PREFIX = re.compile(r"(?i)(?<![A-Za-z0-9])(?:no|disabled?|without)[_-]$")
 _LONE_HYPHEN = re.compile(r"(?:^|[\s,:+(\"'=])-$")
 _OFF_SPANS = (
-    re.compile(r"(?:^|(?<=[\s:\"',=]))!(?P<off>[A-Za-z0-9_+@-]+)(?=$|[:\s\"';,])"),
+    re.compile(r"(?<=[:\"'])!(?P<off>[A-Za-z0-9_+@-]+)(?=\s*$|[:\"';,])"),
     re.compile(r"(?i)disabled?Algorithms[\"']?\s*[=:,]\s*[\"']?(?P<off>.*?)(?=$|[\"';)]|\s--?[A-Za-z])"),
     re.compile(r"(?i)(?<![A-Za-z])(?:KexAlgorithms|HostKeyAlgorithms|PubkeyAccepted(?:Algorithms|KeyTypes)|"
                r"HostbasedAccepted(?:Algorithms|KeyTypes)|CASignatureAlgorithms)[ \t=]+(?P<off>-[^\s\"']*)"),
@@ -307,6 +310,7 @@ class _Inventory:
             "schema": SCHEMA,
             "excludes": list(self.excludes),
             "excludes_unmatched": sorted(set(self.excludes) - self.used_excludes),
+            "max_bytes": self.max_bytes,
             "files_scanned": sum(1 for state in self.files.values() if state in ("source", "docs")),
             "files_skipped": dict(sorted(self.skipped.items())),
             "summary": {"source": dict(sorted(by_status.items())), "switched_off": switched_off,
@@ -418,7 +422,7 @@ def _key(f: dict) -> tuple:
 def check_inventory(inv, name: str) -> None:
     ok = (isinstance(inv, dict) and inv.get("schema") == SCHEMA
           and isinstance(inv.get("findings"), list) and isinstance(inv.get("files"), dict)
-          and isinstance(inv.get("files_scanned"), int))
+          and isinstance(inv.get("files_scanned"), int) and isinstance(inv.get("max_bytes"), int))
     if not ok:
         raise ValueError(f"{name}: not a {SCHEMA} inventory")
 
@@ -436,13 +440,22 @@ def diff_inventories(before: dict, after: dict) -> dict:
     check_inventory(after, "after")
     if before.get("excludes", []) != after.get("excludes", []):
         raise ValueError("the two inventories were taken with different excludes")
+    if before["max_bytes"] != after["max_bytes"]:
+        raise ValueError("the two inventories were taken with different size limits (--max-bytes)")
+    # A file the earlier inventory listed but did not read (too large, binary)
+    # and the later one did read. Its names are newly VISIBLE, not newly
+    # written, so they count as neither introduced nor added.
+    newly_read = sorted(path for path, state in after["files"].items()
+                        if state in ("source", "docs")
+                        and before["files"].get(path, state) not in ("source", "docs"))
+    not_comparable = frozenset(newly_read)
 
     spelled = {}          # key -> the spelling to show for it
 
     def bag(inv, wanted):
         counter = Counter()
         for f in inv["findings"]:
-            if f["surface"] == "source" and wanted(f):
+            if f["surface"] == "source" and wanted(f) and f["path"] not in not_comparable:
                 counter[_key(f)] += 1
                 spelled.setdefault(_key(f), f["match"])
         return counter
@@ -500,6 +513,7 @@ def diff_inventories(before: dict, after: dict) -> dict:
             "protections_removed": sum((b_prot - a_prot).values()),
             "switch_offs_removed": sum((b_off - a_off).values()),
             "files_no_longer_read": len(no_longer_read),
+            "files_newly_read": len(newly_read),
             "files_unreadable": len(unreadable),
             "files_too_large": len(too_large),
         },
@@ -512,9 +526,38 @@ def diff_inventories(before: dict, after: dict) -> dict:
         "protections_removed": rows(b_prot - a_prot),
         "switch_offs_removed": rows(b_off - a_off),
         "files_no_longer_read": no_longer_read,
+        "files_newly_read": newly_read,
         "files_unreadable": unreadable,
         "files_too_large": too_large,
     }
+
+
+def coverage_gaps(diff: dict) -> list[str]:
+    """Reasons a diff does not compare like with like.
+
+    One list, used by `crypto_inventory.py diff` and by the verifier, so the
+    two cannot disagree about when a comparison is complete.
+    """
+    c, gaps = diff["counts"], []
+    for side in ("before", "after"):
+        if diff["coverage"][side]["files_scanned"] == 0:
+            gaps.append(f"the {side} inventory read no file, so the comparison says nothing")
+    if c["resolved_file_unread"]:
+        gaps.append(f"{c['resolved_file_unread']} finding(s) are gone only because their file is "
+                    "no longer read as source; see `now` on each resolved row")
+    if c["files_no_longer_read"]:
+        gaps.append(f"{c['files_no_longer_read']} file(s) that were read at the base are not read at "
+                    "the head (see `files_no_longer_read`), so what they hold now was not checked")
+    if c["files_newly_read"]:
+        gaps.append(f"{c['files_newly_read']} file(s) are read at the head that were skipped at the "
+                    "base (see `files_newly_read`), so what they hold cannot be compared")
+    if c["files_unreadable"]:
+        gaps.append(f"{c['files_unreadable']} file(s) or directory(ies) could not be read "
+                    "(see `files_unreadable`)")
+    if c["files_too_large"]:
+        gaps.append(f"{c['files_too_large']} file(s) added or changed here are too large to read "
+                    "(see `files_too_large`); exclude them or raise --max-bytes")
+    return gaps
 
 
 def _load(path: str) -> dict:
@@ -572,7 +615,12 @@ def _main(argv: list[str] | None = None) -> int:
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     c = result["counts"]
-    return 1 if c["introduced"] or c["protections_removed"] or c["switch_offs_removed"] else 0
+    gaps = coverage_gaps(result)
+    for gap in gaps:
+        print(f"incomplete: {gap}", file=sys.stderr)
+    if c["introduced"] or c["protections_removed"] or c["switch_offs_removed"]:
+        return 1
+    return 3 if gaps else 0
 
 
 def main(argv: list[str] | None = None) -> int:

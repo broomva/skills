@@ -120,9 +120,9 @@ arm "a deny list ends at the next option" crypto_inventory.py \
   "$T::test_an_exemption_stops_at_the_end_of_its_item" \
   '|\s--?[A-Za-z])")' ')")'
 
-arm "a ! item must end at a list separator" crypto_inventory.py \
+arm "a ! counts only after a colon or a quote" crypto_inventory.py \
   "$T::test_rule_finds" \
-  '(?P<off>[A-Za-z0-9_+@-]+)(?=$|[:\s\"'"'"';,])"),' '(?P<off>[A-Za-z0-9_+@-]+)"),'
+  're.compile(r"(?<=[:\"'"'"'])!(?P<off>' 're.compile(r"(?<=[:\"'"'"' ])!(?P<off>'
 
 arm "random data does not spell a protection" crypto_inventory.py \
   "$T::test_random_data_does_not_spell_a_protection" \
@@ -213,7 +213,7 @@ arm "the diff reports what was introduced" crypto_inventory.py \
 
 arm "docs do not count as introduced" crypto_inventory.py \
   "$T::test_diff_ignores_findings_in_docs" \
-  'if f["surface"] == "source" and wanted(f):' 'if wanted(f):'
+  'if f["surface"] == "source" and wanted(f) and' 'if wanted(f) and'
 
 arm "the diff says what became of a resolved finding's file" crypto_inventory.py \
   "$T::test_diff_says_what_became_of_the_file_a_finding_left" \
@@ -229,7 +229,23 @@ arm "a file newly too large to read is reported" crypto_inventory.py \
 
 arm "the diff exits 1 when a protection is removed" crypto_inventory.py \
   "$T::test_cli_diff_exit_codes" \
-  'return 1 if c["introduced"] or c["protections_removed"] or c["switch_offs_removed"] else 0' 'return 1 if c["introduced"] else 0'
+  'if c["introduced"] or c["protections_removed"] or c["switch_offs_removed"]:' 'if c["introduced"]:'
+
+arm "a file that only became readable is not compared" crypto_inventory.py \
+  "$T::test_diff_does_not_count_names_in_a_file_that_only_became_readable" \
+  'and wanted(f) and f["path"] not in not_comparable:' 'and wanted(f):'
+
+arm "a file that only became readable blocks the comparison" crypto_inventory.py \
+  "$T::test_diff_does_not_count_names_in_a_file_that_only_became_readable" \
+  'if c["files_newly_read"]:' 'if False:'
+
+arm "inventories with different size limits are not compared" crypto_inventory.py \
+  "$T::test_diff_refuses_inventories_taken_with_different_size_limits" \
+  'if before["max_bytes"] != after["max_bytes"]:' 'if False:'
+
+arm "the diff exits 3 when the comparison is incomplete" crypto_inventory.py \
+  "$T::test_cli_diff_exits_3_when_the_comparison_is_incomplete" \
+  'return 3 if gaps else 0' 'return 0'
 
 arm "inventories with different excludes are not compared" crypto_inventory.py \
   "$T::test_diff_refuses_inventories_taken_with_different_excludes" \
@@ -284,11 +300,15 @@ arm "a connection the server refused is not a verdict" tls_probe.py \
 
 arm "an alert counts even when s_client exits 0" tls_probe.py \
   "$T::test_probe_gives_no_verdict_when_the_server_ended_the_connection_with_an_error" \
-  'if r.returncode != 0 or alert:' 'if r.returncode != 0:'
+  'if alert or returncode not in (0, None):' 'if returncode not in (0, None):'
 
 arm "an unverified certificate is noted" tls_probe.py \
   "$T::test_probe_passes_on_a_hybrid_handshake_and_reads_the_chain" \
-  'if "Verify return code: 0 (ok)" not in r.stdout:' 'if False:'
+  'if "Verify return code: 0 (ok)" not in stdout:' 'if False:'
+
+arm "saved output gets the same judgement as a live probe" tls_probe.py \
+  "$T::test_cli_parse_gives_saved_output_the_same_judgement_as_a_live_probe" \
+  '**judge(text, "", None, [])}' '"handshake": parse_handshake(text), **classify(parse_handshake(text), [])}'
 
 arm "no verdict from a client that cannot ask" tls_probe.py \
   "$T::test_probe_refuses_a_verdict_when_the_client_cannot_offer_a_pq_group" \
@@ -345,11 +365,11 @@ arm "a removed switch-off means unverified until claimed" migration_verify.py \
   "$T::test_git_mode_a_removed_switch_off_is_unverified_until_claimed" \
   'if c["switch_offs_removed"] and not allow_removal:' 'if False:'
 
-arm "a file no longer read means unverified" migration_verify.py \
+arm "a file no longer read means unverified" crypto_inventory.py \
   "$T::test_git_mode_a_file_that_turned_binary_blocks_a_pass_even_with_no_finding_in_it" \
   'if c["files_no_longer_read"]:' 'if False:'
 
-arm "an unreadable file means unverified" migration_verify.py \
+arm "an unreadable file means unverified" crypto_inventory.py \
   "$T::test_decide_is_unverified_when_something_was_not_checked" \
   'if c["files_unreadable"]:' 'if False:'
 
@@ -363,11 +383,31 @@ arm "a failed probe is not live evidence" migration_verify.py \
 
 arm "the size limit applies to the base commit too" migration_verify.py \
   "$T::test_git_mode_the_size_limit_applies_to_both_commits" \
-  'before, base_oids = inventory_at(top, base, excludes, args.max_bytes)' 'before, base_oids = inventory_at(top, base, excludes)'
+  'before, base_oids, _ = inventory_at(top, base, excludes, args.max_bytes)' 'before, base_oids, _ = inventory_at(top, base, excludes)'
 
-arm "the working tree is checked" migration_verify.py \
-  "$T::test_git_mode_a_test_command_that_changes_the_tree_is_caught" \
-  'gaps += working_tree_gaps(top, head)' 'pass'
+arm "the tests run in the clean checkout" migration_verify.py \
+  "$T::test_the_tests_run_on_the_committed_files_not_on_what_is_in_the_working_tree" \
+  'commands = [run_command(c, args.timeout, cwd, env) for c in args.test_cmd]' 'commands = [run_command(c, args.timeout) for c in args.test_cmd]'
+
+arm "the clean checkout gets the pinned submodules" migration_verify.py \
+  "$T::test_the_tests_see_the_submodule_revision_the_head_commit_pins" \
+  'if submodules:' 'if False:'
+
+arm "a submodule that cannot be checked out means unverified" migration_verify.py \
+  "$T::test_a_submodule_that_cannot_be_checked_out_means_unverified" \
+  'yield path, gaps' 'yield path, []'
+
+arm "the tests start in the same subdirectory of the checkout" migration_verify.py \
+  "$T::test_git_mode_covers_the_whole_repository_from_a_subdirectory" \
+  'cwd = os.path.join(tree, subdirectory)' 'cwd = tree'
+
+arm "the original checkout is reachable only by name" migration_verify.py \
+  "$T::test_a_command_can_reach_the_callers_checkout_only_by_naming_it" \
+  'env = {**os.environ, "MIGRATION_VERIFY_ORIGIN": top}' 'env = dict(os.environ)'
+
+arm "uncommitted changes are reported" migration_verify.py \
+  "$T::test_git_mode_an_uncommitted_change_is_reported_and_is_not_in_the_receipt" \
+  'if _git(top, "status", "--porcelain", "--untracked-files=no").stdout.strip():' 'if False:'
 
 arm "no tests means unverified" migration_verify.py \
   "$T::test_decide_is_unverified_when_something_was_not_checked" \
@@ -377,11 +417,11 @@ arm "no probe and no reason means unverified" migration_verify.py \
   "$T::test_decide_is_unverified_when_something_was_not_checked" \
   'if not probes and not no_probe:' 'if False:'
 
-arm "an inventory that read nothing means unverified" migration_verify.py \
+arm "an inventory that read nothing means unverified" crypto_inventory.py \
   "$T::test_git_mode_an_inventory_that_read_nothing_is_never_a_pass" \
   'if diff["coverage"][side]["files_scanned"] == 0:' 'if False:'
 
-arm "a file the scan stopped reading means unverified" migration_verify.py \
+arm "a file the scan stopped reading means unverified" crypto_inventory.py \
   "$T::test_git_mode_a_file_the_scan_stopped_reading_never_passes" \
   'if c["resolved_file_unread"]:' 'if False:'
 
@@ -397,49 +437,29 @@ arm "a bare removal means unverified until claimed" migration_verify.py \
   "$T::test_git_mode_removing_a_use_without_replacing_it_is_unverified_until_claimed" \
   'if c["resolved"] and not c["protections_added"] and not allow_removal:' 'if False:'
 
-arm "uncommitted changes mean unverified" migration_verify.py \
-  "$T::test_git_mode_is_unverified_without_tests_without_a_probe_and_with_uncommitted_changes" \
-  'if code == 1:' 'if False:'
-
-arm "a file git was told not to watch means unverified" migration_verify.py \
-  "$T::test_git_mode_a_file_git_was_told_not_to_watch_means_unverified" \
-  'if unwatched:' 'if False:'
-
 arm "the comparison starts from the merge base" migration_verify.py \
   "$T::test_git_mode_compares_from_the_merge_base_when_the_base_branch_moved_on" \
   'base = merge_base(top, named_base, head)' 'base = named_base'
 
 arm "a classical name on a changed line must be claimed" migration_verify.py \
   "$T::test_git_mode_a_use_that_replaces_another_in_the_same_file_does_not_pass_unseen" \
-  'elif kept and not allow_kept_classical:' 'elif False:'
+  'if c["classical_on_changed_lines"] and not allow_kept_classical:' 'if False:'
 
 arm "only changed lines are listed" migration_verify.py \
   "$T::test_git_mode_a_classical_name_on_an_untouched_line_is_not_listed" \
   'for f in findings if ranges is None or any(f["line"] in r for r in ranges)]' 'for f in findings]'
 
-arm "supplied inventories cannot vouch for changed lines" migration_verify.py \
-  "$T::test_file_mode_marks_the_inventories_as_supplied_by_the_caller" \
-  'if kept is None and not allow_kept_classical:' 'if False:'
-
 arm "a moved and edited file is still a move" migration_verify.py \
   "$T::test_git_mode_a_file_moved_and_edited_is_still_recognised_as_moved" \
   'if path in renamed:' 'if False:'
 
-arm "a new file too large to read means unverified" migration_verify.py \
+arm "a new file too large to read means unverified" crypto_inventory.py \
   "$T::test_git_mode_a_new_file_too_large_to_read_means_unverified" \
   'if c["files_too_large"]:' 'if False:'
 
 arm "a file that was too large and changed is listed" migration_verify.py \
   "$T::test_git_mode_a_file_that_was_too_large_and_then_changed_means_unverified" \
   '| set(changed_while_too_large(after, base_oids, head_oids)))' ')'
-
-arm "supplied inventories cannot vouch for a file that stayed too large" migration_verify.py \
-  "$T::test_file_mode_a_file_too_large_in_both_inventories_is_never_a_pass" \
-  'if state == "too-large")' 'if False)'
-
-arm "a submodule is compared even when told to be ignored" migration_verify.py \
-  "$T::test_git_mode_a_submodule_at_another_revision_than_the_head_pins_is_caught" \
-  '"--quiet", "--ignore-submodules=untracked", commit' '"--quiet", commit'
 
 arm "a command is not held up by a background process" migration_verify.py \
   "$T::test_run_command_does_not_wait_for_a_background_process_the_command_left_behind" \
@@ -460,10 +480,6 @@ arm "an empty test command is refused" migration_verify.py \
 arm "a bad probe target is refused" migration_verify.py \
   "$T::test_git_mode_usage_errors" \
   'tls_probe.parse_target(target)             # a bad target is an error, not a verdict' 'pass'
-
-arm "excludes are refused where they would be ignored" migration_verify.py \
-  "$T::test_file_mode_refuses_excludes_it_would_ignore" \
-  'if args.exclude and not from_git:' 'if False:'
 
 arm "a verifier failure is exit 2" migration_verify.py \
   "$T::test_a_failure_of_the_tool_is_exit_2_never_a_verdict" \

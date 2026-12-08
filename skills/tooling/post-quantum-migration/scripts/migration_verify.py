@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
 """Write the receipt that says whether a migration step is verified.
 
-    # in a git repository: both inventories are taken from commits
     migration_verify.py --base-ref origin/main [--head-ref HEAD] \\
         --test-cmd "make test" [--test-cmd ...] \\
         (--probe HOST[:PORT] ... | --no-probe "why there is no endpoint") \\
         [--exclude PATTERN ...] [--max-bytes N] [--openssl PATH] [--out receipt.json] \\
         [--allow-kept-classical] [--allow-removal] [--allow-no-progress]
 
-    # anywhere else: inventories written earlier by crypto_inventory.py
-    migration_verify.py --before before.json --after after.json --test-cmd ... --no-probe ...
+Run it inside a git repository. The tool does every check itself and records
+what it observed:
 
-The tool runs every test command and every probe itself and records what it
-observed. With --base-ref it also takes both inventories itself, reading every
-tracked file of the two commits from the object store, whatever directory it
-is started in. The comparison starts from the merge base of the two refs, so a
-base branch that has moved on gives the branch no credit for changes it never
-made. With --before/--after it reads inventories the caller supplies, and the
-receipt says so under `inventory_source`.
+- Both inventories are taken from the two commits, reading every tracked file
+  from the object store, whatever directory the tool is started in. The
+  comparison starts from the merge base of the two refs, so a base branch
+  that has moved on gives the branch no credit for changes it never made.
+- Every test command runs in a CLEAN CHECKOUT of the head commit that the tool
+  creates and removes. What is in the caller's working tree (an uncommitted
+  edit, a file git was told to ignore, a submodule at another revision) cannot
+  reach the tests, so the receipt's tests are the head commit's tests.
+- Every probe is a handshake with the endpoint named.
 
 Verdicts and exit codes
     PASS (0)        none of the failures below, and nothing left unchecked
@@ -25,9 +26,9 @@ Verdicts and exit codes
                     a protection removed, no progress, a test command that
                     failed, a probe that negotiated something classical
     UNVERIFIED (3)  nothing failed, but something was not checked: a test that
-                    timed out, a probe with no answer, a file no longer read,
-                    a claim below that was not made. Not a pass.
-    error (2)       bad arguments, an unknown ref, an unreadable inventory, or
+                    timed out, a probe with no answer, a file read on one side
+                    only, a claim below that was not made. Not a pass.
+    error (2)       bad arguments, an unknown ref, not a git repository, or
                     any failure of the tool itself. Never a verdict.
 
 Four options each make one claim the tool cannot check, and the receipt
@@ -44,11 +45,13 @@ records them:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -136,8 +139,9 @@ def read_blobs(top: str, oids: list[str]) -> dict:
 
 
 def inventory_at(top: str, commit: str, excludes: tuple[str, ...] = (),
-                 max_bytes: int = crypto_inventory.DEFAULT_MAX_BYTES) -> tuple[dict, dict]:
-    """Inventory of one commit, and the object id of each of its paths.
+                 max_bytes: int = crypto_inventory.DEFAULT_MAX_BYTES) -> tuple[dict, dict, list]:
+    """Inventory of one commit, the object id of each of its paths, and the
+    paths of its submodules.
 
     Read from the object store, not from `git archive`, so an `export-ignore`
     attribute cannot hide a file and nothing is written to disk.
@@ -145,35 +149,38 @@ def inventory_at(top: str, commit: str, excludes: tuple[str, ...] = (),
     entries = tree_entries(top, commit)
     inventory = crypto_inventory.scan_blobs(entries, lambda oids: read_blobs(top, oids),
                                             max_bytes=max_bytes, excludes=excludes)
-    return inventory, {path: oid for path, _, oid, _ in entries}
+    return (inventory, {path: oid for path, _, oid, _ in entries},
+            sorted(path for path, _, _, kind in entries if kind == "submodule"))
 
 
-def working_tree_gaps(top: str, commit: str) -> list[str]:
-    """Reasons the working tree may not be `commit`.
+@contextlib.contextmanager
+def clean_checkout(top: str, commit: str, submodules: list[str]):
+    """A fresh checkout of `commit`, yielded as (path, gaps), removed afterwards.
 
-    The test commands run on the working tree, so the receipt is only about
-    `commit` when the two are the same.
+    The test commands run here and nowhere else. Checking that the caller's
+    working tree "matches" the commit means listing every way it can differ,
+    and the list is never complete (an edit the test restores, a file marked
+    skip-worktree, a submodule told to be ignored or never initialised). A
+    checkout the tool makes itself has none of those to begin with.
     """
-    gaps = []
-    # --ignore-submodules is given explicitly: a submodule marked "ignore = all"
-    # in .gitmodules would otherwise hide that a different revision of it is
-    # checked out than the one the head commit pins. Untracked files inside a
-    # submodule are left out, as they are in the repository itself.
-    code = _git(top, "diff", "--quiet", "--ignore-submodules=untracked", commit, "--").returncode
-    if code not in (0, 1):
-        raise ValueError(f"git diff failed for {commit}")
-    if code == 1:
-        gaps.append("tracked files differ from the head commit, so the tests ran on something else")
-    # git does not compare a file it was told to assume unchanged or to leave
-    # out of the working tree, so for those it cannot answer the question above.
-    r = _git(top, "ls-files", "-v", "-z")
+    parent = tempfile.mkdtemp(prefix="post-quantum-migration-")
+    path = os.path.join(parent, "tree")
+    r = _git(top, "worktree", "add", "--detach", "--force", path, commit)
     if r.returncode != 0:
-        raise ValueError("git ls-files failed")
-    unwatched = sum(1 for entry in r.stdout.split(b"\x00") if entry[:1].islower() or entry[:1] == b"S")
-    if unwatched:
-        gaps.append(f"{unwatched} tracked file(s) are marked assume-unchanged or skip-worktree, so git "
-                    "cannot say whether the tests ran on the head commit")
-    return gaps
+        shutil.rmtree(parent, ignore_errors=True)
+        raise ValueError(f"could not check out {commit}: {r.stderr.decode(errors='replace').strip()}")
+    try:
+        gaps = []
+        if submodules:
+            r = _git(path, "submodule", "update", "--init", "--recursive")
+            if r.returncode != 0:
+                gaps.append(f"the head commit's submodule(s) ({', '.join(submodules[:5])}) could not be "
+                            "checked out in the clean copy, so the tests ran without them")
+        yield path, gaps
+    finally:
+        _git(top, "worktree", "remove", "--force", path)
+        shutil.rmtree(parent, ignore_errors=True)
+        _git(top, "worktree", "prune")
 
 
 def renames(top: str, base: str, head: str) -> dict:
@@ -258,7 +265,7 @@ def changed_while_too_large(after: dict, base_oids: dict, head_oids: dict) -> li
                   if state == "too-large" and base_oids.get(path) != head_oids.get(path))
 
 
-def run_command(cmd: str, timeout: float) -> dict:
+def run_command(cmd: str, timeout: float, cwd: str | None = None, env: dict | None = None) -> dict:
     """Run one test command through the shell and record only its outcome.
 
     The command gets no input: one that waits on the caller's stdin would
@@ -270,7 +277,7 @@ def run_command(cmd: str, timeout: float) -> dict:
     with tempfile.TemporaryFile() as sink:
         try:
             r = subprocess.run(cmd, shell=True, stdout=sink, stderr=sink, timeout=timeout,
-                               stdin=subprocess.DEVNULL)
+                               stdin=subprocess.DEVNULL, cwd=cwd, env=env)
         except subprocess.TimeoutExpired:
             return {"command": cmd, "exit_code": None, "outcome": "timed out"}
         return {"command": cmd, "exit_code": r.returncode,
@@ -285,8 +292,6 @@ def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progre
 
     A failure is something observed to be wrong. A gap is something that was
     not checked. Any failure is FAIL; otherwise any gap is UNVERIFIED.
-    `diff["counts"]["classical_on_changed_lines"]` is None when nobody could
-    say which lines changed.
     """
     c = diff["counts"]
     failures, gaps = [], list(extra_gaps or [])
@@ -307,12 +312,7 @@ def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progre
         elif p["verdict"] != "pass":
             gaps.append(f"probe could not determine: {p['target']}: {p['reason']}")
 
-    for side in ("before", "after"):
-        if diff["coverage"][side]["files_scanned"] == 0:
-            gaps.append(f"the {side} inventory read no file, so the comparison says nothing")
-    if c["resolved_file_unread"]:
-        gaps.append(f"{c['resolved_file_unread']} finding(s) are gone only because their file is "
-                    "no longer read as source; see `now` on each resolved row")
+    gaps += crypto_inventory.coverage_gaps(diff)
     if c["resolved_file_absent"] and not allow_removal:
         gaps.append(f"{c['resolved_file_absent']} finding(s) went away with their file, which was "
                     "deleted, renamed or moved out of the scan; --allow-removal if it was meant to go")
@@ -323,24 +323,10 @@ def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progre
         gaps.append(f"{c['switch_offs_removed']} switch-off(s) of a classical name or an old protocol "
                     "are gone (see `switch_offs_removed`); --allow-removal if what replaces them "
                     "is at least as strict")
-    if c["files_no_longer_read"]:
-        gaps.append(f"{c['files_no_longer_read']} file(s) that were read at the base are not read at "
-                    "the head (see `files_no_longer_read`), so what they hold now was not checked")
-    if c["files_unreadable"]:
-        gaps.append(f"{c['files_unreadable']} file(s) or directory(ies) could not be read "
-                    "(see `files_unreadable`)")
-    if c["files_too_large"]:
-        gaps.append(f"{c['files_too_large']} file(s) added or changed here are too large to read "
-                    "(see `files_too_large`); exclude them or raise --max-bytes")
-    kept = c["classical_on_changed_lines"]
-    if kept is None and not allow_kept_classical:
-        gaps.append("supplied inventories do not say which lines changed, so a classical use that "
-                    "replaced another in the same file would not show; --allow-kept-classical once "
-                    "you have read the change")
-    elif kept and not allow_kept_classical:
-        gaps.append(f"{kept} classical name(s) sit on lines this change added or edited (see "
-                    "`classical_on_changed_lines`): a fallback kept on purpose, or a new use. "
-                    "--allow-kept-classical once the pull request accounts for each")
+    if c["classical_on_changed_lines"] and not allow_kept_classical:
+        gaps.append(f"{c['classical_on_changed_lines']} classical name(s) sit on lines this change added "
+                    "or edited (see `classical_on_changed_lines`): a fallback kept on purpose, or a new "
+                    "use. --allow-kept-classical once the pull request accounts for each")
     if not commands:
         gaps.append("no test command was run")
     if not probes and not no_probe:
@@ -364,18 +350,16 @@ def _usage(message: str) -> int:
 
 def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--base-ref", help="commit the migration started from")
+    ap.add_argument("--base-ref", help="commit or branch the migration started from")
     ap.add_argument("--head-ref", default="HEAD", help="migrated commit (default HEAD)")
-    ap.add_argument("--before", help="inventory file, when not using --base-ref")
-    ap.add_argument("--after", help="inventory file, when not using --base-ref")
     ap.add_argument("--test-cmd", action="append", default=[])
     ap.add_argument("--probe", action="append", default=[], metavar="HOST[:PORT]")
     ap.add_argument("--no-probe", metavar="REASON",
                     help="why the change has no endpoint to probe; recorded in the receipt")
     ap.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
-                    help="with --base-ref: skip a file, a directory or a glob in both inventories")
+                    help="skip a file, a directory or a glob in both inventories")
     ap.add_argument("--max-bytes", type=int, default=crypto_inventory.DEFAULT_MAX_BYTES,
-                    help="with --base-ref: the largest file the scan reads")
+                    help="the largest file the scan reads")
     ap.add_argument("--allow-kept-classical", action="store_true")
     ap.add_argument("--allow-removal", action="store_true")
     ap.add_argument("--allow-no-progress", action="store_true")
@@ -385,16 +369,12 @@ def _main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out")
     args = ap.parse_args(argv)
 
-    from_git = bool(args.base_ref)
-    if from_git == bool(args.before or args.after) or (not from_git and not (args.before and args.after)):
-        return _usage("give either --base-ref, or both --before and --after")
+    if not args.base_ref:
+        return _usage("--base-ref is required: the commit or branch the migration started from")
     if any(not c.strip() for c in args.test_cmd):
         return _usage("--test-cmd is empty; an empty command proves nothing")
     if args.no_probe is not None and (args.probe or not args.no_probe.strip()):
         return _usage("--no-probe needs a reason, and cannot be combined with --probe")
-    if args.exclude and not from_git:
-        return _usage("--exclude applies with --base-ref; with --before/--after the excludes "
-                      "are already part of the inventories")
     if args.timeout <= 0 or args.probe_timeout <= 0:
         return _usage("--timeout and --probe-timeout must be greater than zero")
     for target in args.probe:
@@ -402,49 +382,46 @@ def _main(argv: list[str] | None = None) -> int:
 
     gaps: list[str] = []
     warnings: list[str] = []
-    kept = None
-    if from_git:
-        top = toplevel()
-        named_base, head = resolve_ref(top, args.base_ref), resolve_ref(top, args.head_ref)
-        base = merge_base(top, named_base, head)
-        if base != named_base:
-            warnings.append(f"{args.base_ref} is not an ancestor of the head commit; compared from "
-                            f"their merge base {base[:12]}")
-        excludes = tuple(args.exclude)
-        before, base_oids = inventory_at(top, base, excludes, args.max_bytes)
-        after, head_oids = inventory_at(top, head, excludes, args.max_bytes)
-        source = {"kind": "git", "base": base, "head": head, "excludes": sorted(set(excludes)),
-                  "tests_ran_in": os.path.relpath(os.getcwd(), top)}
-        warnings += [f"--exclude {p!r} matched no file in either commit"
-                     for p in after["excludes_unmatched"] if p in before["excludes_unmatched"]]
-    else:
-        with open(args.before, encoding="utf-8") as fh:
-            before = json.load(fh)
-        with open(args.after, encoding="utf-8") as fh:
-            after = json.load(fh)
-        source = {"kind": "supplied by caller"}
-    diff = crypto_inventory.diff_inventories(before, after)
-    if from_git:
-        moved = moved_out_of_the_scan(diff["resolved"], base_oids, head_oids, after["files"],
-                                      renames(top, base, head))
-        if moved:
-            gaps.append("moved, not removed: " + "; ".join(moved))
-        diff["files_too_large"] = sorted(set(diff["files_too_large"])
-                                         | set(changed_while_too_large(after, base_oids, head_oids)))
-        diff["counts"]["files_too_large"] = len(diff["files_too_large"])
-        kept = classical_on_changed_lines(top, after, base_oids, head_oids)
-    else:
-        # Supplied inventories cannot say whether a file that was too large
-        # before has changed since, so every one of them is unchecked.
-        diff["files_too_large"] = sorted(path for path, state in after["files"].items()
-                                         if state == "too-large")
-        diff["counts"]["files_too_large"] = len(diff["files_too_large"])
-    diff["counts"]["classical_on_changed_lines"] = None if kept is None else len(kept)
+    top = toplevel()
+    subdirectory = os.path.relpath(os.getcwd(), top)
+    named_base, head = resolve_ref(top, args.base_ref), resolve_ref(top, args.head_ref)
+    base = merge_base(top, named_base, head)
+    if base != named_base:
+        warnings.append(f"{args.base_ref} is not an ancestor of the head commit; compared from "
+                        f"their merge base {base[:12]}")
+    excludes = tuple(args.exclude)
+    before, base_oids, _ = inventory_at(top, base, excludes, args.max_bytes)
+    after, head_oids, submodules = inventory_at(top, head, excludes, args.max_bytes)
+    warnings += [f"--exclude {p!r} matched no file in either commit"
+                 for p in after["excludes_unmatched"] if p in before["excludes_unmatched"]]
+    if _git(top, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+        warnings.append("the working tree has uncommitted changes; they are not in the head commit, "
+                        "so they are not in this receipt")
 
-    commands = [run_command(c, args.timeout) for c in args.test_cmd]
-    if from_git:
-        # Checked after the tests, not before: a test command can change the tree.
-        gaps += working_tree_gaps(top, head)
+    diff = crypto_inventory.diff_inventories(before, after)
+    moved = moved_out_of_the_scan(diff["resolved"], base_oids, head_oids, after["files"],
+                                  renames(top, base, head))
+    if moved:
+        gaps.append("moved, not removed: " + "; ".join(moved))
+    diff["files_too_large"] = sorted(set(diff["files_too_large"])
+                                     | set(changed_while_too_large(after, base_oids, head_oids)))
+    diff["counts"]["files_too_large"] = len(diff["files_too_large"])
+    kept = classical_on_changed_lines(top, after, base_oids, head_oids)
+    diff["counts"]["classical_on_changed_lines"] = len(kept)
+
+    commands = []
+    if args.test_cmd:
+        with clean_checkout(top, head, submodules) as (tree, checkout_gaps):
+            gaps += checkout_gaps
+            cwd = os.path.join(tree, subdirectory)
+            if not os.path.isdir(cwd):
+                warnings.append(f"{subdirectory} does not exist in the head commit; the tests ran at its root")
+                cwd = tree
+            # The caller's checkout is named, not used: a command that needs
+            # something from it (an installed dependency directory, a local
+            # settings file) has to fetch it in so many words.
+            env = {**os.environ, "MIGRATION_VERIFY_ORIGIN": top}
+            commands = [run_command(c, args.timeout, cwd, env) for c in args.test_cmd]
     probes = [tls_probe.probe(t, None, args.probe_timeout, args.openssl) for t in args.probe]
     verdict, reasons = decide(diff, commands, probes, args.allow_no_progress, gaps,
                               args.allow_removal, args.no_probe, args.allow_kept_classical)
@@ -458,7 +435,9 @@ def _main(argv: list[str] | None = None) -> int:
         "reasons": reasons,
         "warnings": warnings,
         "written_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "inventory_source": source,
+        "inventory_source": {"kind": "git", "base": base, "head": head,
+                             "excludes": sorted(set(excludes)), "max_bytes": args.max_bytes},
+        "tests_ran_in": {"checkout": "a clean checkout of the head commit", "subdirectory": subdirectory},
         "inventories": {"before": _digest(before), "after": _digest(after)},
         "coverage": diff["coverage"],
         "waivers": {"no_probe": args.no_probe, "allow_kept_classical": args.allow_kept_classical,
@@ -470,6 +449,7 @@ def _main(argv: list[str] | None = None) -> int:
         "protections_removed": diff["protections_removed"],
         "switch_offs_removed": diff["switch_offs_removed"],
         "files_no_longer_read": diff["files_no_longer_read"],
+        "files_newly_read": diff["files_newly_read"],
         "files_unreadable": diff["files_unreadable"],
         "files_too_large": diff["files_too_large"],
         "classical_on_changed_lines": kept,

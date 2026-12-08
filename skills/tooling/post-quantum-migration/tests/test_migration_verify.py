@@ -11,6 +11,7 @@ from conftest import CLASSICAL_HANDSHAKE, HYBRID_HANDSHAKE
 CLEAN = {"introduced": 0, "resolved": 1, "resolved_file_absent": 0, "resolved_file_unread": 0,
          "remaining": 0, "protections_added": 1, "protections_removed": 0,
          "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0, "files_too_large": 0,
+         "files_newly_read": 0,
          "classical_on_changed_lines": 0}
 OK_CMD = {"command": "true", "exit_code": 0, "outcome": "passed"}
 PASS_PROBE = {"target": "h:443", "verdict": "pass", "reason": "TLSv1.3 with X25519MLKEM768"}
@@ -64,7 +65,7 @@ def test_decide_fails(diff, commands, probes, needle):
     (counts(resolved_file_absent=1), [OK_CMD], [PASS_PROBE], "went away with their file"),
     (counts(protections_added=0), [OK_CMD], [PASS_PROBE], "nothing hybrid or post-quantum was added"),
     (counts(classical_on_changed_lines=2), [OK_CMD], [PASS_PROBE], "2 classical name(s) sit on lines"),
-    (counts(classical_on_changed_lines=None), [OK_CMD], [PASS_PROBE], "do not say which lines changed"),
+    (counts(files_newly_read=1), [OK_CMD], [PASS_PROBE], "skipped at the base"),
 ])
 def test_decide_is_unverified_when_something_was_not_checked(diff, commands, probes, needle):
     verdict, reasons = mv.decide(diff, commands, probes)
@@ -103,6 +104,7 @@ def test_decide_allow_removal_waives_a_deleted_file_and_a_bare_removal_and_nothi
     assert verdict(files_no_longer_read=1) == "UNVERIFIED"
     assert verdict(files_unreadable=1) == "UNVERIFIED"
     assert verdict(files_too_large=1) == "UNVERIFIED"
+    assert verdict(files_newly_read=1) == "UNVERIFIED"
     assert verdict(protections_removed=1) == "FAIL"
 
 
@@ -111,7 +113,6 @@ def test_decide_allow_kept_classical_waives_names_on_changed_lines_and_nothing_e
         return mv.decide(counts(**over), [OK_CMD], [PASS_PROBE], allow_kept_classical=True)[0]
 
     assert verdict(classical_on_changed_lines=2) == "PASS"
-    assert verdict(classical_on_changed_lines=None) == "PASS"
     assert verdict(classical_on_changed_lines=2, introduced=1) == "FAIL"
     assert verdict(resolved_file_absent=1) == "UNVERIFIED"
 
@@ -195,7 +196,8 @@ def test_git_mode_passes_a_real_migration_commit(repo, capsys):
     code, receipt = verify(base, capsys)
     assert code == 0 and receipt["verdict"] == "PASS" and receipt["reasons"] == []
     assert receipt["inventory_source"] == {"kind": "git", "base": base, "head": head, "excludes": [],
-                                           "tests_ran_in": "."}
+                                           "max_bytes": ci.DEFAULT_MAX_BYTES}
+    assert receipt["tests_ran_in"] == {"checkout": "a clean checkout of the head commit", "subdirectory": "."}
     assert receipt["diff"]["resolved"] == 1 and receipt["diff"]["protections_added"] == 1
     assert receipt["resolved"][0]["now"] == "source"
     assert receipt["coverage"]["after"] == {"files_scanned": 3, "files_skipped": {}}
@@ -287,14 +289,52 @@ def test_git_mode_a_blob_that_cannot_be_read_blocks_a_pass(repo, capsys):
         assert receipt["files_unreadable"] == ["after: new.conf"]
 
 
-def test_git_mode_a_test_command_that_changes_the_tree_is_caught(repo, capsys):
+# The tests run in a clean checkout of the head commit that the tool makes.
+
+def test_the_tests_run_on_the_committed_files_not_on_what_is_in_the_working_tree(repo, capsys):
+    # The head commit's check fails. An uncommitted edit makes it pass, and the
+    # test command even restores the file afterwards so the tree looks clean.
+    # None of that reaches a checkout the tool made itself.
+    root, base = repo
+    commit(root, {**HYBRID, "config.ini": "test_mode=broken\n"}, "hybrid, and a setting the check rejects")
+    (root / "config.ini").write_text("test_mode=working\n")
+    command = "grep -qx 'test_mode=working' config.ini && git restore config.ini"
+    code, receipt = run(["--base-ref", base, "--test-cmd", command, *NO_PROBE, *KEPT], capsys)
+    assert code == 1 and "test command failed" in receipt["reasons"][0]
+    assert "uncommitted changes" in receipt["warnings"][0]
+    assert (root / "config.ini").read_text() == "test_mode=working\n"      # the caller's file was not touched
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+def test_a_file_git_was_told_not_to_watch_cannot_stand_in_for_the_committed_one(repo, capsys, flag):
+    root, base = repo
+    commit(root, {**HYBRID, "config.ini": "test_mode=broken\n"}, "hybrid, and a setting the check rejects")
+    git(root, "update-index", flag, "config.ini")
+    (root / "config.ini").write_text("test_mode=working\n")
+    code, _ = run(["--base-ref", base, "--test-cmd", "grep -qx 'test_mode=working' config.ini",
+                   *NO_PROBE, *KEPT], capsys)
+    assert code == 1
+
+
+def test_a_test_command_cannot_change_the_callers_tree_and_the_checkout_is_removed(repo, capsys):
     root, base = repo
     commit(root, HYBRID, "hybrid")
-    code, receipt = run(["--base-ref", base, "--test-cmd", "echo 'groups X25519' > tls.conf", *NO_PROBE, *KEPT],
-                        capsys)
-    assert code == 3 and "tracked files differ" in receipt["reasons"][0]
+    code, receipt = run(["--base-ref", base, "--test-cmd", "pwd > where.txt; echo 'groups X25519' > tls.conf",
+                         *NO_PROBE, *KEPT], capsys)
+    assert code == 0 and receipt["warnings"] == []
+    assert (root / "tls.conf").read_text() == HYBRID["tls.conf"] and not (root / "where.txt").exists()
+    assert git(root, "status", "--porcelain") == ""
+    assert len(git(root, "worktree", "list").splitlines()) == 1
 
 
+def test_a_command_can_reach_the_callers_checkout_only_by_naming_it(repo, capsys):
+    root, base = repo
+    commit(root, {**HYBRID, ".gitignore": "local.env\n"}, "hybrid")
+    (root / "local.env").write_text("TOKEN=placeholder\n")
+    assert run(["--base-ref", base, "--test-cmd", "test -f local.env", *NO_PROBE, *KEPT], capsys)[0] == 1
+    code, receipt = run(["--base-ref", base, "--test-cmd", 'test -f "$MIGRATION_VERIFY_ORIGIN/local.env"',
+                         *NO_PROBE, *KEPT], capsys)
+    assert code == 0 and "MIGRATION_VERIFY_ORIGIN" in receipt["commands"][0]["command"]
 def test_git_mode_a_file_that_was_too_large_and_then_changed_means_unverified(repo, capsys):
     root, base = repo
     base = commit(root, {"big.py": "alg = 'pass'\n" + "#" * 2000}, "a file over the limit used below")
@@ -303,24 +343,49 @@ def test_git_mode_a_file_that_was_too_large_and_then_changed_means_unverified(re
     assert code == 3 and receipt["files_too_large"] == ["big.py"]
 
 
-def test_git_mode_a_submodule_at_another_revision_than_the_head_pins_is_caught(repo, capsys, tmp_path):
-    # .gitmodules says "ignore = all", which makes a plain `git diff` silent
-    # about the submodule. The tests would then run against a dependency the
-    # head commit does not pin.
+@pytest.fixture
+def with_submodule(repo, tmp_path, monkeypatch):
+    """The repo fixture plus a head commit that pins a submodule at "one"."""
     root, base = repo
+    # git refuses to clone a submodule from a local path unless told otherwise
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "always")
     dep = tmp_path / "dep"
     dep.mkdir()
     git(dep, "init", "-q")
     commit(dep, {"lib.txt": "one\n"}, "first")
-    git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(dep), "dep")
+    git(root, "submodule", "add", "-q", str(dep), "dep")
     git(root, "config", "-f", ".gitmodules", "submodule.dep.ignore", "all")
     commit(root, HYBRID, "hybrid, with a pinned dependency")
-    assert verify(base, capsys)[0] == 0
+    return root, base, dep
+
+
+def test_the_tests_see_the_submodule_revision_the_head_commit_pins(with_submodule, capsys):
+    # In the caller's tree the dependency has moved on, and .gitmodules says
+    # "ignore = all", so git reports nothing. The tests still get the pinned one.
+    root, base, _dep = with_submodule
     commit(root / "dep", {"lib.txt": "two\n"}, "the dependency moves on in the working tree")
-    code, receipt = verify(base, capsys)
-    assert code == 3 and "tracked files differ" in receipt["reasons"][0]
+    pinned = ["--base-ref", base, "--test-cmd", "grep -qx one dep/lib.txt", *NO_PROBE, *KEPT]
+    assert run(pinned, capsys)[0] == 0
+    moved_on = ["--base-ref", base, "--test-cmd", "grep -qx two dep/lib.txt", *NO_PROBE, *KEPT]
+    assert run(moved_on, capsys)[0] == 1
 
 
+def test_the_tests_get_a_submodule_the_caller_never_initialised(with_submodule, capsys, tmp_path, monkeypatch):
+    root, base, _dep = with_submodule
+    clone = tmp_path / "plain-clone"
+    git(tmp_path, "clone", "-q", str(root), str(clone))
+    assert git(clone, "submodule", "status").startswith("-")              # not initialised here
+    monkeypatch.chdir(clone)
+    assert run(["--base-ref", base, "--test-cmd", "grep -qx one dep/lib.txt", *NO_PROBE, *KEPT], capsys)[0] == 0
+
+
+def test_a_submodule_that_cannot_be_checked_out_means_unverified(with_submodule, capsys, monkeypatch):
+    root, base, dep = with_submodule
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "never")                      # the clone of the submodule now fails
+    code, receipt = run(["--base-ref", base, "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
+    assert code == 3 and "submodule(s) (dep) could not be checked out" in receipt["reasons"][0]
 def test_git_mode_the_size_limit_applies_to_both_commits(repo, capsys):
     root, base = repo
     base = commit(root, {"big.py": "alg = 'RS256'\n" + "#" * 2000}, "a file over the limit used below")
@@ -333,6 +398,17 @@ def test_git_mode_the_size_limit_applies_to_both_commits(repo, capsys):
 
 # The base is where the branch started, not wherever the base branch is now.
 
+def test_git_mode_a_file_that_only_became_readable_is_not_a_protection_added(repo, capsys):
+    # sign.conf already said ML-DSA-65 at the base, in a file over the size
+    # limit. The head trims a comment, the file is now read, and the setting
+    # is newly VISIBLE. That is not migration progress.
+    root, base = repo
+    base = commit(root, {"sign.conf": "signature=ML-DSA-65\n" + "#" * 2000}, "already post-quantum, in a big file")
+    commit(root, {"sign.conf": "signature=ML-DSA-65\n"}, "only a comment trimmed")
+    code, receipt = verify(base, capsys, "--max-bytes", "1000")
+    assert code == 1 and receipt["diff"]["protections_added"] == 0       # no progress
+    assert receipt["files_newly_read"] == ["sign.conf"]
+    assert any("skipped at the base" in r for r in receipt["reasons"])
 def test_git_mode_compares_from_the_merge_base_when_the_base_branch_moved_on(repo, capsys):
     root, start = repo
     git(root, "checkout", "-q", "-b", "feature")
@@ -379,27 +455,33 @@ def test_git_mode_fails_when_the_projects_tests_fail(repo, capsys):
     assert code == 1 and "test command failed" in receipt["reasons"][0]
 
 
-def test_git_mode_is_unverified_without_tests_without_a_probe_and_with_uncommitted_changes(repo, capsys):
+def test_git_mode_is_unverified_without_tests_and_without_a_probe(repo, capsys):
     root, base = repo
     commit(root, HYBRID, "hybrid")
     code, receipt = run(["--base-ref", base, *NO_PROBE, *KEPT], capsys)
     assert code == 3 and receipt["reasons"] == ["no test command was run"]
     code, receipt = run(["--base-ref", base, "--test-cmd", "true", *KEPT], capsys)
     assert code == 3 and "no endpoint was probed" in receipt["reasons"][0]
-    (root / "app.py").write_text("print('edited after the commit')\n")
-    code, receipt = verify(base, capsys)
-    assert code == 3 and "tracked files differ" in receipt["reasons"][0]
 
 
-def test_git_mode_is_unverified_when_the_head_ref_is_not_what_is_checked_out(repo, capsys):
-    # The tests run on the working tree. Judging an older commit by them proves nothing.
+def test_git_mode_an_uncommitted_change_is_reported_and_is_not_in_the_receipt(repo, capsys):
     root, base = repo
-    hybrid = commit(root, HYBRID, "hybrid")
-    commit(root, {"app.py": "print('a later, unrelated change')\n"}, "later")
-    code, receipt = verify(base, capsys, "--head-ref", hybrid)
-    assert code == 3 and "tracked files differ" in receipt["reasons"][0]
-
-
+    commit(root, HYBRID, "hybrid")
+    (root / "app.py").write_text("alg = 'ES384'  # edited after the commit\n")
+    code, receipt = verify(base, capsys)
+    assert code == 0 and receipt["diff"]["introduced"] == 0
+    assert receipt["warnings"] == ["the working tree has uncommitted changes; they are not in the head "
+                                   "commit, so they are not in this receipt"]
+def test_git_mode_a_head_ref_that_is_not_checked_out_gets_its_own_tests(repo, capsys):
+    # The receipt is for --head-ref. Its tests run on that commit, not on the
+    # later one that happens to be checked out.
+    root, base = repo
+    hybrid = commit(root, {**HYBRID, "check.sh": "grep -q MLKEM tls.conf\n"}, "hybrid")
+    commit(root, {"tls.conf": "groups X25519:P-256\n"}, "a later commit that undoes it")
+    assert run(["--base-ref", base, "--head-ref", hybrid, "--test-cmd", "sh check.sh", *NO_PROBE, *KEPT],
+               capsys)[0] == 0
+    assert run(["--base-ref", base, "--test-cmd", "sh check.sh", *NO_PROBE, "--allow-no-progress"],
+               capsys)[0] == 1
 def test_git_mode_reads_commits_not_the_working_tree(repo, capsys):
     # An untracked file with a classical algorithm must not count: the receipt
     # describes the head commit.
@@ -416,7 +498,11 @@ def test_git_mode_covers_the_whole_repository_from_a_subdirectory(repo, capsys, 
     monkeypatch.chdir(root / "docs")
     code, receipt = verify(base, capsys)
     assert code == 1 and receipt["introduced"][0]["path"] == "jwt.py"
-    assert receipt["inventory_source"]["tests_ran_in"] == "docs"
+    assert receipt["tests_ran_in"]["subdirectory"] == "docs"
+    # the tests start in the same subdirectory of the clean checkout
+    code, receipt = run(["--base-ref", base, "--test-cmd", "test -f notes.cfg && test -f ../jwt.py",
+                         *NO_PROBE, *KEPT], capsys)
+    assert receipt["commands"][0]["outcome"] == "passed"
     assert receipt["coverage"]["after"]["files_scanned"] == 5
 
 
@@ -463,18 +549,6 @@ def test_git_mode_a_file_moved_and_edited_is_still_recognised_as_moved(repo, cap
     code, receipt = verify(base, capsys, "--allow-removal")
     assert code == 3
     assert "moved, not removed: legacy.py -> vendor/legacy.py (in-excluded-directory)" in receipt["reasons"]
-
-
-@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
-def test_git_mode_a_file_git_was_told_not_to_watch_means_unverified(repo, capsys, flag):
-    # With either flag set, `git diff` reports no difference even though the
-    # file on disk is not the committed one, so the tests ran on something else.
-    root, base = repo
-    commit(root, HYBRID, "hybrid")
-    git(root, "update-index", flag, "tls.conf")
-    (root / "tls.conf").write_text("groups X25519:P-256\n")
-    code, receipt = verify(base, capsys)
-    assert code == 3 and "marked assume-unchanged or skip-worktree" in receipt["reasons"][0]
 
 
 def test_git_mode_a_new_file_too_large_to_read_means_unverified(repo, capsys):
@@ -613,102 +687,6 @@ def test_the_receipt_cannot_be_written_is_an_error(repo, capsys):
     assert capsys.readouterr().out == ""
 
 
-# --- file mode -------------------------------------------------------------
-
-def write_inventory(path, root, files, **scan):
-    root.mkdir()
-    for rel, content in files.items():
-        (root / rel).write_text(content)
-    path.write_text(json.dumps(ci.scan_tree(str(root), **scan)))
-
-
-@pytest.fixture
-def inventories(tmp_path):
-    write_inventory(tmp_path / "b.json", tmp_path / "b", {"x.py": "RS256\n"})
-    write_inventory(tmp_path / "a.json", tmp_path / "a", {"x.py": "ML-DSA-65\n"})
-    return ["--before", str(tmp_path / "b.json"), "--after", str(tmp_path / "a.json")]
-
-
-def test_file_mode_marks_the_inventories_as_supplied_by_the_caller(inventories, tmp_path, capsys):
-    out = tmp_path / "receipt.json"
-    code = mv.main([*inventories, "--test-cmd", "true", *NO_PROBE, "--out", str(out)])
-    capsys.readouterr()
-    receipt = json.loads(out.read_text())
-    # Supplied inventories cannot say which lines changed, so that is a gap
-    # until the caller claims to have read the change.
-    assert code == 3 and "do not say which lines changed" in receipt["reasons"][0]
-    assert receipt["classical_on_changed_lines"] is None
-    code = mv.main([*inventories, "--test-cmd", "true", *NO_PROBE, *KEPT, "--out", str(out)])
-    capsys.readouterr()
-    receipt = json.loads(out.read_text())
-    assert code == 0 and receipt["inventory_source"] == {"kind": "supplied by caller"}
-
-
-def test_file_mode_an_empty_after_inventory_is_never_a_pass(tmp_path, capsys):
-    write_inventory(tmp_path / "b.json", tmp_path / "b", {"x.py": "RS256\n"})
-    write_inventory(tmp_path / "a.json", tmp_path / "a", {})
-    code, receipt = run(["--before", str(tmp_path / "b.json"), "--after", str(tmp_path / "a.json"),
-                         "--test-cmd", "true", *NO_PROBE, *KEPT, "--allow-removal"], capsys)
-    assert code == 3 and "the after inventory read no file" in receipt["reasons"][0]
-
-
-def test_file_mode_a_new_file_too_large_to_read_is_never_a_pass(tmp_path, capsys):
-    write_inventory(tmp_path / "b.json", tmp_path / "b", {"tls.conf": "groups X25519\n"}, max_bytes=1000)
-    write_inventory(tmp_path / "a.json", tmp_path / "a",
-                    {"tls.conf": "groups X25519MLKEM768\n", "generated.conf": "signature=RS256\n" + "#" * 2000},
-                    max_bytes=1000)
-    code, receipt = run(["--before", str(tmp_path / "b.json"), "--after", str(tmp_path / "a.json"),
-                         "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
-    assert code == 3 and "too large to read" in receipt["reasons"][0]
-    assert receipt["files_too_large"] == ["generated.conf"]
-
-
-def test_file_mode_a_file_too_large_in_both_inventories_is_never_a_pass(tmp_path, capsys):
-    # It may have changed between the two scans; supplied inventories cannot say.
-    big = "signature=RS256\n" + "#" * 2000
-    write_inventory(tmp_path / "b.json", tmp_path / "b", {"tls.conf": "groups X25519\n", "big.conf": big},
-                    max_bytes=1000)
-    write_inventory(tmp_path / "a.json", tmp_path / "a", {"tls.conf": "groups X25519MLKEM768\n", "big.conf": big},
-                    max_bytes=1000)
-    code, receipt = run(["--before", str(tmp_path / "b.json"), "--after", str(tmp_path / "a.json"),
-                         "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
-    assert code == 3 and receipt["files_too_large"] == ["big.conf"]
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory with no permissions")
-def test_file_mode_a_directory_that_could_not_be_opened_is_never_a_pass(tmp_path, capsys):
-    write_inventory(tmp_path / "b.json", tmp_path / "b", {"tls.conf": "groups X25519\n"})
-    after = tmp_path / "a"
-    (after / "config").mkdir(parents=True)
-    (after / "tls.conf").write_text("groups X25519MLKEM768\n")
-    (after / "config" / "app.conf").write_text("signature=RS256\n")
-    os.chmod(after / "config", 0)
-    try:
-        (tmp_path / "a.json").write_text(json.dumps(ci.scan_tree(str(after))))
-    finally:
-        os.chmod(after / "config", 0o755)
-    code, receipt = run(["--before", str(tmp_path / "b.json"), "--after", str(tmp_path / "a.json"),
-                         "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
-    assert code == 3 and "could not be read" in receipt["reasons"][0]
-    assert receipt["files_unreadable"] == ["after: 1 directory(ies) that could not be opened"]
-
-
-def test_file_mode_refuses_excludes_it_would_ignore(inventories, capsys):
-    assert mv.main([*inventories, "--test-cmd", "true", "--exclude", "tests"]) == 2
-    assert "--exclude applies with --base-ref" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("args", [
-    [], ["--before", "b.json"], ["--base-ref", "HEAD", "--before", "b.json", "--after", "a.json"]])
-def test_usage_errors(args, capsys):
-    assert mv.main(args + ["--test-cmd", "true"]) == 2
-    capsys.readouterr()
-
-
-@pytest.mark.parametrize("content", [None, "[]", "{", '{"schema": "other/1"}'])
-def test_an_unreadable_inventory_is_an_error(inventories, tmp_path, capsys, content):
-    bad = tmp_path / "bad.json"
-    if content is not None:
-        bad.write_text(content)
-    assert mv.main(["--before", inventories[1], "--after", str(bad), "--test-cmd", "true"]) == 2
-    capsys.readouterr()
+def test_the_base_ref_is_required(repo, capsys):
+    assert mv.main(["--test-cmd", "true"]) == 2
+    assert "--base-ref is required" in capsys.readouterr().err

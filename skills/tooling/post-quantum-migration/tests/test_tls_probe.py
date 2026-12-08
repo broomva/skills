@@ -265,6 +265,22 @@ def test_cli_never_answers_1_for_its_own_failure(tmp_path, capsys, fake_openssl)
     capsys.readouterr()
 
 
+def test_cli_parse_gives_saved_output_the_same_judgement_as_a_live_probe(tmp_path, capsys):
+    # A transcript saved with `2>&1` from a server that negotiated a hybrid
+    # group and then refused the client. It is not a pass.
+    saved = tmp_path / "rejected.txt"
+    saved.write_text(HYBRID_HANDSHAKE + ALERT)
+    assert tp.main(["parse", str(saved)]) == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out["verdict"] == "indeterminate" and "tlsv13 alert certificate required" in out["reason"]
+    assert out["source"] == "saved output" and out["handshake"]["group"] == "X25519MLKEM768"
+    saved.write_text(FAILED_HANDSHAKE)
+    assert tp.main(["parse", str(saved)]) == 2
+    saved.write_text(HYBRID_HANDSHAKE)
+    assert tp.main(["parse", str(saved)]) == 0
+    assert "certificate-not-verified" in json.loads(capsys.readouterr().out.split("\n}\n")[-2] + "\n}")["notes"]
+
+
 def test_cli_parse_reads_a_saved_handshake(tmp_path, capsys):
     saved = tmp_path / "s_client.txt"
     saved.write_text(CLASSICAL_HANDSHAKE)

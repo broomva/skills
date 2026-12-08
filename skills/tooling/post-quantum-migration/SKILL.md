@@ -40,8 +40,9 @@ and nothing was seen on the wire.
 
 ## The scripts
 
-All three are plain Python 3 with no dependencies. `migration_verify.py` needs
-`git`. `tls_probe.py` needs an `openssl` that can offer a post-quantum TLS
+All three are plain Python 3 with no dependencies. `migration_verify.py` works
+only inside a `git` repository; for a tree that is not one, `git init` it and
+commit the state before and the state after. `tls_probe.py` needs an `openssl` that can offer a post-quantum TLS
 group, which means OpenSSL 3.5 or newer; it checks, and gives no verdict when
 the local one cannot. If the first `openssl` on the path is older, pass
 `--openssl /path/to/a/newer/one` to either script.
@@ -49,10 +50,11 @@ the local one cannot. If the first `openssl` on the path is older, pass
 | Script | What it does | Exit codes |
 |---|---|---|
 | `scripts/crypto_inventory.py scan <root>` | Lists every place the tree names an algorithm, curve, protocol version or typed private key, as JSON | 0 scanned · 3 scanned no file |
-| `scripts/crypto_inventory.py diff <before> <after>` | Compares two inventories: introduced, resolved, protections added and removed | 0 nothing got worse · 1 a finding introduced, or a protection or a switch-off removed |
+| `scripts/crypto_inventory.py diff <before> <after>` | Compares two inventories: introduced, resolved, protections added and removed | 0 nothing got worse · 1 a finding introduced, or a protection or a switch-off removed · 3 nothing got worse, but a file was read on one side only, was unreadable or was too large |
 | `scripts/crypto_inventory.py rules` | Prints the rule table: each rule's family, category and status | 0 |
 | `scripts/tls_probe.py probe <target>` | Handshakes with a live endpoint and reports protocol, key-exchange group and certificate key types. The target is `HOST`, `HOST:PORT`, `[IPV6]:PORT` or an `https://` URL | 0 post-quantum or hybrid on TLS 1.3 · 1 not · 2 could not determine |
-| `scripts/migration_verify.py --base-ref <ref> --test-cmd "<cmd>" --probe <target>` | Takes both inventories from git commits, runs the tests and probes itself, writes the receipt | 0 PASS · 1 FAIL · 3 UNVERIFIED |
+| `scripts/tls_probe.py parse <file>` | Gives saved `openssl s_client ... 2>&1` output the same judgement as a live probe | as `probe` |
+| `scripts/migration_verify.py --base-ref <ref> --test-cmd "<cmd>" --probe <target>` | Takes both inventories from git commits, runs the tests in a clean checkout of the migrated commit, probes, writes the receipt | 0 PASS · 1 FAIL · 3 UNVERIFIED |
 
 In all three, exit 2 means bad arguments or a failure of the tool itself. It is
 never an answer: treat it as "not run".
@@ -153,12 +155,26 @@ starts from the merge base of the two refs, so a base branch that has moved on
 does not earn the branch credit for changes it never made; the receipt records
 the commit actually compared from.
 
-It runs each `--test-cmd` through the shell, in the current directory, and
-records the exit code and the size of the output, not the output. It records
-the command text as given, so do not put a secret in a command. `--timeout`
-bounds each test command (default 1800 s) and `--probe-timeout` each probe
-(default 20 s). Outside git, pass `--before` and `--after` inventories
-instead; the receipt then marks them as supplied by the caller.
+It runs each `--test-cmd` through the shell in a **clean checkout of the head
+commit** that it creates and removes, starting in the same subdirectory you
+ran it from. Nothing in your working tree reaches the tests: not an
+uncommitted edit, not an ignored file, not a submodule at another revision.
+The checkout gets the submodules the head commit pins. So the command has to
+do its own setup, as it would in CI:
+
+```bash
+--test-cmd "npm ci && npm test"
+--test-cmd 'ln -s "$MIGRATION_VERIFY_ORIGIN/node_modules" . && npm test'
+```
+
+`MIGRATION_VERIFY_ORIGIN` is the path of your checkout. A command that needs
+something from it (an installed dependency directory, a local settings file)
+has to fetch it by name, and the receipt records the command text as given.
+For the same reason, do not put a secret in a command. The receipt records the
+exit code and the size of the output, not the output. `--timeout` bounds each
+test command (default 1800 s) and `--probe-timeout` each probe (default 20 s).
+
+Uncommitted changes are reported as a warning and are not part of the receipt.
 
 **PASS** needs all of these:
 
@@ -170,18 +186,19 @@ instead; the receipt then marks them as supplied by the caller.
   them under `classical_on_changed_lines`;
 - no switch-off of a classical name or an old protocol removed
   (`switch_offs_removed`);
-- both inventories read at least one file; every file that was read at the
-  base is still read at the head (`files_no_longer_read`); no file or
-  directory was unreadable (`files_unreadable`); and no text file added or
-  changed in the range was too large to read (`files_too_large`; the limit is
-  `--max-bytes`, default 1 MB);
-- at least one test command, and every one exits 0. One that times out showed
-  nothing, so it gives UNVERIFIED, not FAIL;
-- at least one probe, and every one passes;
-- after the tests have run, the tracked files in the working tree match the
-  head commit, because the tests ran on the working tree. A file marked
-  assume-unchanged or skip-worktree makes that unknowable, so it also blocks
-  a PASS.
+- the two inventories compare like with like: both read at least one file;
+  every file read at the base is still read at the head
+  (`files_no_longer_read`); no file is read at the head that was skipped at
+  the base (`files_newly_read`), because its names are then newly visible, not
+  newly written; no file or directory was unreadable (`files_unreadable`); and
+  no text file added or changed in the range was too large to read
+  (`files_too_large`; the limit is `--max-bytes`, default 1 MB);
+- at least one test command, and every one exits 0 in the clean checkout. One
+  that times out showed nothing, so it gives UNVERIFIED, not FAIL. If the head
+  commit's submodules cannot be checked out there, that is UNVERIFIED too;
+- at least one probe, and every one passes. The probe shows what the endpoint
+  you name negotiates. Nothing ties that endpoint to the head commit, so
+  deploy the head commit first (step 6).
 
 Anything on that list that was not checked makes the verdict UNVERIFIED.
 
@@ -268,7 +285,8 @@ Stop and ask before any of these. Prepare the change; do not make it.
   `BEGIN ENCRYPTED PRIVATE KEY`, `BEGIN OPENSSH PRIVATE KEY`), or a
   certificate's algorithm.
 - A switch-off it does not recognise. It knows these forms: a `no`, `disable`
-  or `without` prefix; `!` before an item of a cipher string; a lone `-`
+  or `without` prefix; `!` before an item of a cipher string, where it follows
+  a `:` or a quote (`!rsaEnabled` in code is a use); a lone `-`
   before a protocol version, a group or curve name, or any hybrid or
   post-quantum name; the value of
   `disabledAlgorithms`; an OpenSSH algorithm list that starts with `-`. Each
