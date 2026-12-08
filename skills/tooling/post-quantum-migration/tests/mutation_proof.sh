@@ -389,6 +389,22 @@ arm "the tests run in the clean checkout" migration_verify.py \
   "$T::test_the_tests_run_on_the_committed_files_not_on_what_is_in_the_working_tree" \
   'commands = [run_command(c, args.timeout, cwd, env) for c in args.test_cmd]' 'commands = [run_command(c, args.timeout) for c in args.test_cmd]'
 
+arm "no checkout hook runs in the clean checkout" migration_verify.py \
+  "$T::test_a_checkout_hook_of_the_callers_repository_does_not_run_in_the_clean_checkout" \
+  'r = _git(top, *no_hooks, "worktree", "add",' 'r = _git(top, "worktree", "add",'
+
+arm "git location variables do not reach git or the tests" migration_verify.py \
+  "$T::test_git_location_variables_from_the_caller_do_not_reach_the_tool_or_the_tests" \
+  'return {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}' 'return dict(os.environ)'
+
+arm "the clean checkout is made complete" migration_verify.py \
+  "$T::test_the_clean_checkout_is_complete_even_when_the_callers_is_sparse" \
+  '_git(path, *no_hooks, "sparse-checkout", "disable")' 'pass'
+
+arm "a clean checkout that stays incomplete means unverified" migration_verify.py \
+  "$T::test_a_clean_checkout_that_stays_incomplete_means_unverified" \
+  'gaps.append("the clean checkout does not hold every tracked file, so the tests ran "' 'str("the clean checkout does not hold every tracked file, so the tests ran "'
+
 arm "the clean checkout gets the pinned submodules" migration_verify.py \
   "$T::test_the_tests_see_the_submodule_revision_the_head_commit_pins" \
   'if submodules:' 'if False:'
@@ -403,7 +419,7 @@ arm "the tests start in the same subdirectory of the checkout" migration_verify.
 
 arm "the original checkout is reachable only by name" migration_verify.py \
   "$T::test_a_command_can_reach_the_callers_checkout_only_by_naming_it" \
-  'env = {**os.environ, "MIGRATION_VERIFY_ORIGIN": top}' 'env = dict(os.environ)'
+  'env = {**_environment(), "MIGRATION_VERIFY_ORIGIN": top}' 'env = _environment()'
 
 arm "uncommitted changes are reported" migration_verify.py \
   "$T::test_git_mode_an_uncommitted_change_is_reported_and_is_not_in_the_receipt" \

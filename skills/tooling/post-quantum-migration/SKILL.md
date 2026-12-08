@@ -174,6 +174,12 @@ For the same reason, do not put a secret in a command. The receipt records the
 exit code and the size of the output, not the output. `--timeout` bounds each
 test command (default 1800 s) and `--probe-timeout` each probe (default 20 s).
 
+The checkout is made without running the repository's git hooks, and git's
+location variables (`GIT_DIR` and the like) are not passed on. In a
+repository configured for a sparse checkout, the clean checkout is made
+complete anyway; if it still does not hold every tracked file, the verdict is
+UNVERIFIED.
+
 Uncommitted changes are reported as a warning and are not part of the receipt.
 
 **PASS** needs all of these:
@@ -293,6 +299,9 @@ Stop and ask before any of these. Prepare the change; do not make it.
   covers the one item or list it is attached to, on one line. Any other way
   of refusing a name, and a deny list continued on a later line, is reported
   as a use.
+- What a git filter writes on checkout. The scanner reads files as git stores
+  them. Where a filter (Git LFS, a smudge filter) rewrites content on
+  checkout, the tests see the rewritten file and the scanner the stored one.
 - What a probe did not ask. `tls_probe.py` reports the key exchange. It notes a
   classical certificate chain but does not fail on one, and it does not
   authenticate the peer: when openssl did not verify the certificate the

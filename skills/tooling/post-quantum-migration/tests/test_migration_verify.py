@@ -327,6 +327,57 @@ def test_a_test_command_cannot_change_the_callers_tree_and_the_checkout_is_remov
     assert len(git(root, "worktree", "list").splitlines()) == 1
 
 
+def test_a_checkout_hook_of_the_callers_repository_does_not_run_in_the_clean_checkout(repo, capsys, tmp_path):
+    root, base = repo
+    commit(root, HYBRID, "hybrid")
+    # The repository names its own hooks directory, so the test does not
+    # depend on where this machine's git looks for hooks by default.
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    hook = hooks / "post-checkout"
+    hook.write_text("#!/bin/sh\necho planted > planted.txt\n")
+    hook.chmod(0o755)
+    git(root, "config", "core.hooksPath", str(hooks))
+    code, receipt = run(["--base-ref", base, "--test-cmd", "test ! -e planted.txt", *NO_PROBE, *KEPT], capsys)
+    assert code == 0 and receipt["commands"][0]["outcome"] == "passed"
+
+
+def test_git_location_variables_from_the_caller_do_not_reach_the_tool_or_the_tests(repo, capsys, monkeypatch,
+                                                                                  tmp_path):
+    # A git hook sets these. Left in place they would point git somewhere else.
+    root, base = repo
+    commit(root, HYBRID, "hybrid")
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "no-such-index"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path))
+    code, receipt = run(["--base-ref", base, "--test-cmd", "git diff --quiet HEAD && test -z \"$GIT_WORK_TREE\"",
+                         *NO_PROBE, *KEPT], capsys)
+    assert code == 0 and receipt["commands"][0]["outcome"] == "passed"
+
+
+def test_the_clean_checkout_is_complete_even_when_the_callers_is_sparse(repo, capsys):
+    # A new worktree inherits the repository's sparse settings. The tests must
+    # still get every tracked file, and the caller's checkout must stay sparse.
+    root, base = repo
+    commit(root, {**HYBRID, "src/kept.py": "pass\n", "other/dropped.py": "pass\n"}, "hybrid")
+    git(root, "sparse-checkout", "set", "--no-cone", "/*", "!/other/")
+    assert not (root / "other").exists()
+    code, receipt = run(["--base-ref", base, "--test-cmd", "test -f other/dropped.py && test -f src/kept.py",
+                         *NO_PROBE, *KEPT], capsys)
+    assert code == 0 and receipt["reasons"] == []
+    assert not (root / "other").exists() and git(root, "status", "--porcelain") == ""
+
+
+def test_a_clean_checkout_that_stays_incomplete_means_unverified(repo, capsys, monkeypatch):
+    root, base = repo
+    commit(root, {**HYBRID, "other/dropped.py": "pass\n"}, "hybrid")
+    git(root, "sparse-checkout", "set", "--no-cone", "/*", "!/other/")
+    real = mv._git
+    monkeypatch.setattr(mv, "_git", lambda top, *a, **k: real(top, "version") if "disable" in a
+                        else real(top, *a, **k))                         # switching sparseness off has no effect
+    code, receipt = run(["--base-ref", base, "--test-cmd", "true", *NO_PROBE, *KEPT], capsys)
+    assert code == 3 and "does not hold every tracked file" in receipt["reasons"][0]
+
+
 def test_a_command_can_reach_the_callers_checkout_only_by_naming_it(repo, capsys):
     root, base = repo
     commit(root, {**HYBRID, ".gitignore": "local.env\n"}, "hybrid")

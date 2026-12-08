@@ -66,9 +66,20 @@ EXIT = {"PASS": 0, "FAIL": 1, "UNVERIFIED": 3}
 GIT_TIMEOUT = 600
 
 
+# Variables that tell git WHERE the repository, its index or its objects are.
+# Inherited from the caller (a hook sets several), they would point the tool,
+# or a test command, at something other than the repository it was started in.
+_GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                      "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
+
+
+def _environment() -> dict:
+    return {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}
+
+
 def _git(top: str, *args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", top, *args], capture_output=True, input=stdin,
-                          timeout=GIT_TIMEOUT)
+                          timeout=GIT_TIMEOUT, env=_environment())
 
 
 def toplevel() -> str:
@@ -165,14 +176,30 @@ def clean_checkout(top: str, commit: str, submodules: list[str]):
     """
     parent = tempfile.mkdtemp(prefix="post-quantum-migration-")
     path = os.path.join(parent, "tree")
-    r = _git(top, "worktree", "add", "--detach", "--force", path, commit)
+    # No hooks: a post-checkout hook of the caller's repository would run in
+    # the new checkout and could put anything there.
+    no_hooks = ("-c", f"core.hooksPath={os.devnull}")
+    r = _git(top, *no_hooks, "worktree", "add", "--detach", "--force", path, commit)
     if r.returncode != 0:
         shutil.rmtree(parent, ignore_errors=True)
         raise ValueError(f"could not check out {commit}: {r.stderr.decode(errors='replace').strip()}")
     try:
         gaps = []
+        # A repository set up for a sparse checkout hands its settings to a
+        # new worktree, which would give the tests only part of the commit.
+        # Sparseness is switched off for this worktree alone, and then checked:
+        # "S" marks a tracked file that was not written.
+        def sparse() -> bool:
+            listed = _git(path, "ls-files", "-t", "-z")
+            return listed.returncode != 0 or any(e[:1] == b"S" for e in listed.stdout.split(b"\x00"))
+
+        if sparse():
+            _git(path, *no_hooks, "sparse-checkout", "disable")
+            if sparse():
+                gaps.append("the clean checkout does not hold every tracked file, so the tests ran "
+                            "on part of the head commit")
         if submodules:
-            r = _git(path, "submodule", "update", "--init", "--recursive")
+            r = _git(path, *no_hooks, "submodule", "update", "--init", "--recursive")
             if r.returncode != 0:
                 gaps.append(f"the head commit's submodule(s) ({', '.join(submodules[:5])}) could not be "
                             "checked out in the clean copy, so the tests ran without them")
@@ -420,7 +447,7 @@ def _main(argv: list[str] | None = None) -> int:
             # The caller's checkout is named, not used: a command that needs
             # something from it (an installed dependency directory, a local
             # settings file) has to fetch it in so many words.
-            env = {**os.environ, "MIGRATION_VERIFY_ORIGIN": top}
+            env = {**_environment(), "MIGRATION_VERIFY_ORIGIN": top}
             commands = [run_command(c, args.timeout, cwd, env) for c in args.test_cmd]
     probes = [tls_probe.probe(t, None, args.probe_timeout, args.openssl) for t in args.probe]
     verdict, reasons = decide(diff, commands, probes, args.allow_no_progress, gaps,
