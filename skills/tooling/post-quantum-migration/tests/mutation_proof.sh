@@ -239,7 +239,11 @@ arm "a classical name added is reported" crypto_inventory.py \
 
 arm "a file read on one side only is left out" crypto_inventory.py \
   "$T::test_compare_leaves_out_a_file_read_on_one_side_only" \
-  'if (b in _READ) != (a in _READ) or "unreadable" in (b, a):' 'if False:'
+  'if "unreadable" not in (b, a) and (b in _READ) != (a in _READ):' 'if False:'
+
+arm "an unreadable file names every side it could not be read on" crypto_inventory.py \
+  "$T::test_compare_names_every_side_a_file_could_not_be_read_on" \
+  'if files.get(path) == "unreadable"]' 'if files.get(path) == "unreadable"][:1]'
 
 arm "names in a file that is left out are not scored" crypto_inventory.py \
   "$T::test_compare_leaves_out_a_file_read_on_one_side_only" \
@@ -354,6 +358,10 @@ arm "the wait for a refusal starts when the handshake is done" tls_probe.py \
   "$T::test_the_wait_for_a_refusal_starts_when_the_handshake_is_done" \
   'if through_at is None and _HANDSHAKE_DONE.search("".join(out)):' 'if through_at is None:'
 
+arm "the wait for a refusal takes at most half the time allowed" tls_probe.py \
+  "$T::test_a_short_timeout_still_answers_for_a_healthy_endpoint" \
+  'linger = min(linger, timeout / 2)' 'linger = linger'
+
 arm "a probe that runs out of time gets no verdict" tls_probe.py \
   "$T::test_a_probe_that_runs_out_of_time_gets_no_verdict" \
   'if now >= deadline:' 'if False:'
@@ -430,6 +438,10 @@ arm "an exclude comes before every other reason in a commit" crypto_inventory.py
   "$T::test_an_exclude_covers_a_lockfile_a_link_and_a_skipped_directory_too" \
   $'        if inv.excluded(rel):\n            inv.skip(rel, "excluded-by-pattern")           # before' \
   $'        if False:\n            inv.skip(rel, "excluded-by-pattern")           # before'
+
+arm "without file contents only exact renames are looked for" inventory_delta.py \
+  "$T::test_a_partial_clone_with_a_file_deleted_and_another_added_still_gets_a_report" \
+  'r, similar = _git(top, "diff", "--name-status", "-M100%", "-z", base, head), False' 'similar = False'
 
 arm "the comparison starts from the merge base" inventory_delta.py \
   "$T::test_compares_from_the_merge_base_when_the_base_branch_moved_on" \

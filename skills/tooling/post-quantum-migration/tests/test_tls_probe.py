@@ -252,6 +252,15 @@ def test_the_wait_for_a_refusal_starts_when_the_handshake_is_done(fake_openssl, 
     assert r["verdict"] == "indeterminate" and "tlsv13 alert certificate required" in r["reason"]
 
 
+def test_a_short_timeout_still_answers_for_a_healthy_endpoint(fake_openssl, monkeypatch):
+    # The wait for a refusal is part of the time allowed. It must not take all of it.
+    monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
+    monkeypatch.setenv("FAKE_LATE_REFUSAL", "30")          # the server never refuses; it waits for the client
+    monkeypatch.setenv("FAKE_LATE_ALERT", ALERT)
+    r = tp.probe("example.test", None, 1, fake_openssl)
+    assert r["verdict"] == "pass"
+
+
 def test_a_probe_that_runs_out_of_time_gets_no_verdict(fake_openssl, monkeypatch):
     monkeypatch.setenv("FAKE_SCLIENT", HYBRID_HANDSHAKE)
     monkeypatch.setenv("FAKE_SLOW_START", "5")

@@ -8,9 +8,9 @@ TARGET is HOST, HOST:PORT, [IPV6]:PORT or an https:// URL. The port defaults
 to 443. --timeout bounds each step (asking openssl for its groups, the
 handshake, reading each certificate), not the whole run.
 
-Once s_client reports the handshake done, the probe waits one more second for
-the server to refuse the connection, which a server that requires a client
-certificate does. A refusal that arrives later than that is not seen, and the
+Once s_client reports the handshake done, the probe waits one more second (or
+half of --timeout, if that is shorter) for the server to refuse the
+connection, which a server that requires a client certificate does. A refusal that arrives later than that is not seen, and the
 probe then reports the group that was negotiated.
 
 `probe` drives the local `openssl s_client`. A client that does not OFFER a
@@ -183,6 +183,9 @@ def _handshake(argv: list[str], timeout: float, linger: float = 1.0) -> subproce
     s_client has printed its handshake summary; a slow start does not eat into
     that wait. If the alert arrives, s_client exits non-zero by itself.
     """
+    # The wait is part of the time allowed, so it takes at most half of it:
+    # with a short --timeout a healthy endpoint must still get an answer.
+    linger = min(linger, timeout / 2)
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, errors="replace")
     out, err = [], []

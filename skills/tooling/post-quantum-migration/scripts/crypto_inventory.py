@@ -485,13 +485,13 @@ def compare(before: dict, after: dict, renamed: dict | None = None) -> dict:
     skip = {}
     for path in sorted(set(bf) & set(af)):
         b, a = bf[path], af[path]
-        if (b in _READ) != (a in _READ) or "unreadable" in (b, a):
-            skip.setdefault(path, {"before": b, "after": a, "why": "read on one side only"})
-    for side, files in (("before", bf), ("after", af)):
-        for path, state in files.items():
-            if state == "unreadable":
-                skip.setdefault(path, {"before": bf.get(path, "absent"), "after": af.get(path, "absent"),
-                                       "why": f"could not be read ({side})"})
+        if "unreadable" not in (b, a) and (b in _READ) != (a in _READ):
+            skip[path] = {"before": b, "after": a, "why": "read on one side only"}
+    for path in sorted(set(bf) | set(af)):
+        sides = [side for side, files in (("before", bf), ("after", af)) if files.get(path) == "unreadable"]
+        if sides:
+            skip[path] = {"before": bf.get(path, "absent"), "after": af.get(path, "absent"),
+                          "why": f"could not be read ({' and '.join(sides)})"}
 
     spelled = {}          # key -> the spelling to show for it
 

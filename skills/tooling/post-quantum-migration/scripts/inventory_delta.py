@@ -143,9 +143,17 @@ def inventory_at(top: str, commit: str, excludes: tuple[str, ...] = (),
     return inventory, {path: oid for path, _, oid, _ in entries}, modes
 
 
-def renames(top: str, base: str, head: str) -> dict:
-    """old path -> new path, for every file git recognises as renamed."""
-    r = _git(top, "diff", "--name-status", "-M", "-z", base, head)
+def renames(top: str, base: str, head: str) -> tuple[dict, bool]:
+    """(old path -> new path for every file git recognises as renamed, and
+    whether renames with edits could be looked for).
+
+    Finding a rename that was also edited means reading both files. Where
+    their contents are not present, as in a partial clone, git cannot, and
+    only exact renames (same content, new path) are recognised.
+    """
+    r, similar = _git(top, "diff", "--name-status", "-M", "-z", base, head), True
+    if r.returncode != 0:
+        r, similar = _git(top, "diff", "--name-status", "-M100%", "-z", base, head), False
     if r.returncode != 0:
         raise ValueError("git diff --name-status failed")
     fields = [f.decode("utf-8", errors="surrogateescape") for f in r.stdout.split(b"\x00") if f]
@@ -157,7 +165,7 @@ def renames(top: str, base: str, head: str) -> dict:
             i += 3
         else:                                      # status, path
             i += 2
-    return moved
+    return moved, similar
 
 
 _READ = ("source", "docs")
@@ -266,7 +274,11 @@ def _main(argv: list[str] | None = None) -> int:
     warnings += [f"--exclude {p!r} matched no file in either commit"
                  for p in after["excludes_unmatched"] if p in before["excludes_unmatched"]]
 
-    same_file = same_files(before, after, renames(top, base, head))
+    renamed, looked_for_edited_renames = renames(top, base, head)
+    if not looked_for_edited_renames:
+        warnings.append("file contents are not all present here, so only exact renames were recognised; "
+                        "a file renamed and edited shows as one file gone and one added")
+    same_file = same_files(before, after, renamed)
     comparison = crypto_inventory.compare(before, after, same_file)
     skipped = {row["path"] for row in comparison["review"]["not_comparable"]}
     comparison["review"]["changed_but_not_read"] = changed_but_not_read(

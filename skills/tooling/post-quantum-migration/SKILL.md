@@ -199,7 +199,8 @@ added. Say so in the pull request if that is what happened.
 
 In a partial clone the tool does not fetch what is missing (git 2.45 or
 newer); a file whose content is not present locally is listed under
-`not_comparable`.
+`not_comparable`. Without the contents git can recognise only exact renames,
+and the report carries a warning that says so.
 
 **c. The handshake.** For anything that listens:
 
@@ -316,7 +317,8 @@ Stop and ask before any of these. Prepare the change; do not make it.
   not decode keeps its place in `chain` with nothing known about it, and the
   result carries the note `certificate-not-read`.
 - A connection the server refuses late. Once the handshake is done the probe
-  waits one more second for the server to refuse the connection, which is
+  waits one more second (half of `--timeout`, if that is shorter) for the
+  server to refuse the connection, which is
   what one that requires a client certificate does; it then gives no answer
   (exit 2). A refusal that arrives later than that is not seen, and the probe
   reports the group that was negotiated. `--timeout` bounds each step of a

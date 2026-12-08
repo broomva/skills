@@ -451,6 +451,21 @@ def test_a_partial_clone_is_not_made_to_fetch(repo, capsys, tmp_path, monkeypatc
     code, report = run(base, capsys)
     assert sorted((clone / ".git" / "objects" / "pack").glob("*.pack")) == packs
     assert code == 3 and review(report, "not_comparable")
+    assert review(report, "not_comparable")[0]["why"] == "could not be read (before and after)"
+
+
+def test_a_partial_clone_with_a_file_deleted_and_another_added_still_gets_a_report(repo, capsys, tmp_path,
+                                                                                   monkeypatch):
+    # Looking for a rename that was also edited means reading both files, and
+    # here they are not present. The tool settles for exact renames and says so.
+    root, base = repo
+    commit(root, {"renamed.py": "alg = 'RS256'\n# and edited\n"}, "renamed and edited", delete=["legacy.py"])
+    git(root, "config", "uploadpack.allowFilter", "true")
+    clone = tmp_path / "partial"
+    git(tmp_path, "clone", "-q", "--filter=blob:none", "--no-checkout", f"file://{root}", str(clone))
+    monkeypatch.chdir(clone)
+    code, report = run(base, capsys)
+    assert code == 3 and any("only exact renames were recognised" in w for w in report["warnings"])
 
 
 def test_git_location_variables_from_the_caller_do_not_reach_git(repo, capsys, monkeypatch, tmp_path):

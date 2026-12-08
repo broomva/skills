@@ -680,6 +680,16 @@ def test_compare_a_renamed_file_is_compared_with_itself_when_the_caller_says_so(
     assert told["info"]["classical_remaining"] == 1 and ci.verdict_of(told) == "CLEAN"
 
 
+def test_compare_names_every_side_a_file_could_not_be_read_on(tmp_path):
+    def inv(states):
+        return dict(inventory(tmp_path, "empty", {}), files=states)
+    c = ci.compare(inv({"both.py": "unreadable", "first.py": "unreadable", "gone.py": "unreadable"}),
+                   inv({"both.py": "unreadable", "first.py": "source", "new.py": "unreadable"}))
+    assert {r["path"]: r["why"] for r in c["review"]["not_comparable"]} == {
+        "both.py": "could not be read (before and after)", "first.py": "could not be read (before)",
+        "gone.py": "could not be read (before)", "new.py": "could not be read (after)"}
+
+
 def test_compare_leaves_out_a_file_read_on_one_side_only(tmp_path):
     # Three files changed what the scan could READ, not what was written.
     before = inventory(tmp_path, "b", {"now_binary.py": "RS256\n", "now_read.conf": b"\x00signature=ML-DSA-65\n",
