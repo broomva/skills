@@ -364,8 +364,12 @@ def test_a_full_id_that_is_not_a_commit_is_refused(repo):
 
 
 @pytest.mark.parametrize("pad", [lambda h: b" " + h, lambda h: h + b" ", lambda h: h.replace(b" ", b"  ", 1),
-                                 lambda h: h.replace(b" ", b"\t", 1), lambda h: h + b"\r"],
-                         ids=["leading-space", "trailing-space", "two-spaces", "tab", "carriage-return"])
+                                 lambda h: h.replace(b" ", b"\t", 1), lambda h: h + b"\r",
+                                 lambda h: h.rsplit(b" ", 1)[0] + b" 0" + h.rsplit(b" ", 1)[1],
+                                 lambda h: h.rsplit(b" ", 1)[0] + b" +" + h.rsplit(b" ", 1)[1],
+                                 lambda h: h.upper()],
+                         ids=["leading-space", "trailing-space", "two-spaces", "tab", "carriage-return",
+                              "leading-zero", "plus-sign", "upper-case"])
 def test_a_reply_header_that_is_not_byte_for_byte_what_git_writes_is_an_error(repo, monkeypatch, pad):
     root, head = repo
     real = ci._git

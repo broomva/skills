@@ -380,6 +380,7 @@ def _object_id(kind: bytes, content: bytes, hex_length: int) -> str:
 
 
 _KINDS = (b"commit", b"tree", b"blob", b"tag")
+_LENGTH = re.compile(rb"0|[1-9][0-9]*")           # a length as git writes it: decimal, no sign, no leading zero
 
 
 def _read_any(repo: str, oids: list[str]) -> dict:
@@ -403,7 +404,7 @@ def _read_any(repo: str, oids: list[str]) -> dict:
             continue
         fields = header.split(b" ")
         if (len(fields) != 3 or fields[0] != oid.encode() or fields[1] not in _KINDS
-                or not fields[2].isdigit() or header != b" ".join(fields)):
+                or not _LENGTH.fullmatch(fields[2])):
             raise GitError("cat-file")
         size = int(fields[2])
         content = out[pos:pos + size]
@@ -442,7 +443,8 @@ def _blob_sizes(repo: str, oids: list[str]) -> dict:
         if line == oid.encode() + b" missing":
             continue
         fields = line.split(b" ")
-        if len(fields) != 3 or fields[0] != oid.encode() or fields[1] != b"blob" or not fields[2].isdigit():
+        if (len(fields) != 3 or fields[0] != oid.encode() or fields[1] != b"blob"
+                or not _LENGTH.fullmatch(fields[2])):
             raise GitError("cat-file")
         sizes[oid] = int(fields[2])
     return sizes
