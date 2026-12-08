@@ -5,7 +5,13 @@ is post-quantum.
     tls_probe.py probe TARGET [--servername NAME] [--timeout S] [--openssl PATH]
 
 TARGET is HOST, HOST:PORT, [IPV6]:PORT or an https:// URL. The port defaults
-to 443.
+to 443. --timeout bounds each step (asking openssl for its groups, the
+handshake, reading each certificate), not the whole run.
+
+After the handshake the probe waits one second for the server to refuse the
+connection, which a server that requires a client certificate does. A refusal
+that arrives later than that is not seen, and the probe then reports the group
+that was negotiated.
 
 `probe` drives the local `openssl s_client`. A client that does not OFFER a
 post-quantum group negotiates a classical one with every server, so the probe
@@ -220,17 +226,6 @@ def judge(stdout: str, stderr: str, returncode: int, chain: list[dict]) -> dict:
     return result
 
 
-def require_runnable(openssl: str) -> None:
-    """Refuse an openssl that was named by path and is not there to run.
-
-    A bare name that is not on PATH is "no usable openssl", which the probe
-    reports as "could not determine". A path the caller typed and got wrong
-    is a mistake in the command, and it gets an error instead of a verdict.
-    """
-    if os.sep in openssl and not (os.path.isfile(openssl) and os.access(openssl, os.X_OK)):
-        raise ValueError(f"--openssl {openssl!r} is not an executable file")
-
-
 def client_groups(openssl: str, timeout: float) -> tuple[list[str], str]:
     """The TLS groups this openssl can offer, post-quantum first, and how we know.
 
@@ -238,7 +233,14 @@ def client_groups(openssl: str, timeout: float) -> tuple[list[str], str]:
     """
     try:
         r = _run([openssl, "list", "-tls-groups"], timeout)
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except OSError as exc:
+        # A bare name that is not on PATH is "no usable openssl": could not
+        # determine. A path the caller typed that will not start is a mistake
+        # in the command, and gets an error instead of a verdict.
+        if os.sep in openssl:
+            raise ValueError(f"--openssl {openssl!r} could not be started: {exc}") from None
+        return [], f"{openssl} could not be run: {exc}"
+    except subprocess.TimeoutExpired as exc:
         return [], f"{openssl} could not be run: {exc}"
     names = [n for n in re.split(r"[:\s]+", r.stdout) if re.fullmatch(r"[A-Za-z0-9_.-]+", n)] \
         if r.returncode == 0 else []
@@ -305,10 +307,10 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("--openssl", default="openssl")
     args = ap.parse_args(argv)
 
-    require_runnable(args.openssl)
     result = probe(args.target, args.servername, args.timeout, args.openssl)
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
+    sys.stdout.flush()
     return EXIT[result["verdict"]]
 
 
@@ -316,6 +318,9 @@ def main(argv: list[str] | None = None) -> int:
     # Exit 1 means "classical", so a failure of the tool itself must not be 1.
     try:
         return _main(argv)
+    except BrokenPipeError:
+        sys.stdout = open(os.devnull, "w")         # nothing more can be written to the reader
+        return 2
     except Exception as exc:  # noqa: BLE001
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2

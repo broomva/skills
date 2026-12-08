@@ -120,6 +120,8 @@ def statuses(text):
     ("openssl gendsa -out key.pem params.pem", "dsa", "gendsa"),
     ("openssl dhparam -out dh.pem 2048", "finite-field-dh", "dhparam"),
     ("ssl_dhparam /etc/nginx/dh.pem;", "finite-field-dh", "dhparam"),
+    ("openssl s_server -dhparam dh.pem", "finite-field-dh", "dhparam"),      # an option, not a removal
+    ("const config = {disabledAlgorithms: [], algorithm: RSA};", "rsa", "RSA"),   # outside the empty list
     ("HostKey /etc/ssh/ssh_host_dsa_key", "dsa", "dsa"),
     ("KexAlgorithms mlkem768nistp256-sha256", "hybrid-ssh-kex", "mlkem768nistp256-sha256"),
     ("groups x25519_mlkem768", "hybrid-tls-group", "x25519_mlkem768"),
@@ -181,6 +183,11 @@ def test_rule_stays_silent(text):
     # a classical group removed from a group list
     "Groups = -X25519",
     "Curves = -secp256r1",
+    "Groups = -ffdhe2048",
+    # each prefix that switches a name off
+    "without_rsa = 1",
+    "disable-tlsv1.1",
+    "disabled_ecdsa = true",
 ])
 def test_a_name_that_is_switched_off_is_recorded_but_is_not_a_use(text):
     assert rules(text) == [] and switched_off(text) != []
@@ -317,13 +324,6 @@ def test_scan_reports_relative_paths_lines_and_surface(tmp_path):
 ])
 def test_prose_files_are_docs_and_everything_else_is_source(name, surface):
     assert ci.surface_of(name) == surface
-
-
-def test_a_protection_named_only_in_a_changelog_does_not_count(tmp_path):
-    before = inventory(tmp_path, "b", {"a.py": "k = rsa.generate_private_key()\n"})
-    after = inventory(tmp_path, "a", {"a.py": "k = rsa.generate_private_key()\n",
-                                       "CHANGELOG": "Added ML-KEM-768 support\n"})
-    assert ci.diff_inventories(before, after)["counts"]["protections_added"] == 0
 
 
 def test_utf32_text_with_a_byte_order_mark_is_read(tmp_path):
@@ -512,13 +512,6 @@ def test_scan_blobs_reads_in_batches(monkeypatch):
     assert calls == [["k0"], ["k1"], ["k2"]] and inv["files_scanned"] == 3
 
 
-def test_diff_refuses_inventories_taken_with_different_excludes(tmp_path):
-    make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/t.py": "RS256\n"})
-    narrow, wide = ci.scan_tree(str(tmp_path), excludes=("tests/*",)), ci.scan_tree(str(tmp_path))
-    with pytest.raises(ValueError, match="different excludes"):
-        ci.diff_inventories(wide, narrow)
-
-
 def test_scan_is_deterministic(tmp_path):
     make_tree(tmp_path, {"b.py": "ES256 RS256\n", "a.py": "ECDSA\nRSA\n"})
     first, second = ci.scan_tree(str(tmp_path)), ci.scan_tree(str(tmp_path))
@@ -554,16 +547,6 @@ def test_the_scanner_has_no_command_that_judges_a_change(capsys):
     capsys.readouterr()
 
 
-def test_diff_leaves_out_files_the_caller_says_cannot_be_compared(tmp_path):
-    before = inventory(tmp_path, "b", {"a.py": "RS256\n"})
-    after = inventory(tmp_path, "a", {"a.py": "RS256\n", "client.cfg": "group = MLKEM768\nold = ES384\n"})
-    plain = ci.diff_inventories(before, after)
-    assert (plain["counts"]["protections_added"], plain["counts"]["introduced"]) == (1, 1)
-    told = ci.diff_inventories(before, after, {"client.cfg"})
-    assert (told["counts"]["protections_added"], told["counts"]["introduced"]) == (0, 0)
-    assert told["files_newly_read"] == ["client.cfg"] and ci.coverage_gaps(told)
-
-
 def test_cli_scan_writes_the_inventory_to_a_file(tmp_path):
     make_tree(tmp_path / "proj", {"main.py": "RS256\n"})
     out = tmp_path / "inv.json"
@@ -579,147 +562,153 @@ def inventory(tmp_path, name, files):
     return ci.scan_tree(str(root))
 
 
-def test_diff_counts_resolved_introduced_remaining_and_protections(tmp_path):
+def test_cli_rules_lists_every_rule(capsys):
+    assert ci.main(["rules"]) == 0
+    assert [r["rule"] for r in json.loads(capsys.readouterr().out)] == [r[0] for r in ci.RULES]
+
+
+# --- comparing two inventories ---------------------------------------------
+# compare() sorts what it finds into "worse", "review" and "info". The git
+# side of a comparison (renames, moved content, changed lines) is exercised in
+# test_inventory_delta.py.
+
+def rows(group, name):
+    return [(r["path"], r["match"], r["count"]) for r in group[name]]
+
+
+def test_compare_sorts_added_removed_and_remaining_names(tmp_path):
     before = inventory(tmp_path, "b", {"tls.conf": "groups X25519:P-256\n", "jwt.py": "RS256\n"})
     after = inventory(tmp_path, "a", {"tls.conf": "groups X25519MLKEM768:X25519\n",
                                        "jwt.py": "RS256\n", "new.py": "ES256\n"})
-    d = ci.diff_inventories(before, after)
-    assert d["counts"] == {"introduced": 1, "resolved": 1, "resolved_file_absent": 0,
-                           "resolved_file_unread": 0, "remaining": 2,
-                           "protections_added": 1, "protections_removed": 0,
-                           "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0,
-                           "files_too_large": 0, "files_newly_read": 0}
-    assert d["introduced"] == [{"path": "new.py", "rule": "jwt-alg", "match": "ES256", "count": 1}]
-    assert d["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256",
-                              "count": 1, "now": "source"}]
-    assert d["coverage"] == {"before": {"files_scanned": 2, "files_skipped": {}},
+    c = ci.compare(before, after)
+    assert rows(c["worse"], "classical_added") == [("new.py", "ES256", 1)]
+    assert rows(c["info"], "classical_removed") == [("tls.conf", "P-256", 1)]
+    assert rows(c["info"], "protections_added") == [("tls.conf", "X25519MLKEM768", 1)]
+    assert c["info"]["classical_remaining"] == 2 and c["worse"]["protections_removed"] == []
+    assert c["coverage"] == {"before": {"files_scanned": 2, "files_skipped": {}},
                              "after": {"files_scanned": 3, "files_skipped": {}}}
+    assert ci.verdict_of(c) == "WORSE"
 
 
-def test_diff_says_what_became_of_the_file_a_finding_left(tmp_path):
-    # Three findings are gone. Only one was fixed in a file that is still read.
-    before = inventory(tmp_path, "b", {"fixed.py": "RS256\n", "deleted.py": "RS256\n",
-                                        "now_binary.py": "RS256\n", "now_prose.py": "RS256\n"})
-    after = inventory(tmp_path, "a", {"fixed.py": "ML-DSA-65\n", "now_binary.py": b"\x00RS256",
-                                       "now_prose.md": "RS256\n"})
-    d = ci.diff_inventories(before, after)
-    assert {r["path"]: r["now"] for r in d["resolved"]} == {
-        "fixed.py": "source", "deleted.py": "absent", "now_binary.py": "binary", "now_prose.py": "absent"}
-    c = d["counts"]
-    assert (c["resolved"], c["resolved_file_absent"], c["resolved_file_unread"]) == (4, 2, 1)
+def test_compare_is_a_multiset_so_a_second_use_in_the_same_file_counts(tmp_path):
+    before = inventory(tmp_path, "b", {"x.py": "RS256\n"})
+    after = inventory(tmp_path, "a", {"x.py": "RS256\nRS256\n"})
+    assert rows(ci.compare(before, after)["worse"], "classical_added") == [("x.py", "RS256", 1)]
 
 
-def test_diff_respelling_a_name_that_stays_is_not_a_change(tmp_path):
+def test_compare_respelling_a_name_that_stays_is_not_a_change(tmp_path):
     before = inventory(tmp_path, "b", {"openssl.cnf": "Groups = x25519:secp256r1\n"})
     after = inventory(tmp_path, "a", {"openssl.cnf": "Groups = X25519MLKEM768:X25519:secp256r1\n"})
-    c = ci.diff_inventories(before, after)["counts"]
-    assert (c["introduced"], c["resolved"], c["remaining"], c["protections_added"]) == (0, 0, 2, 1)
+    c = ci.compare(before, after)
+    assert c["worse"]["classical_added"] == [] and c["info"]["classical_removed"] == []
+    assert c["info"]["classical_remaining"] == 2
 
 
-def test_diff_reports_a_switch_off_that_was_removed(tmp_path):
-    before = inventory(tmp_path, "b", {"tls.py": "ctx.options |= ssl.OP_NO_SSLv3 | ssl.OP_NO_TLSv1\n",
-                                        "java.security": "jdk.tls.disabledAlgorithms=SSLv3, RSA keySize < 2048\n"})
-    after = inventory(tmp_path, "a", {"tls.py": "ctx.options |= ssl.OP_NO_SSLv3\n", "java.security": "\n"})
-    d = ci.diff_inventories(before, after)
-    assert d["counts"]["switch_offs_removed"] == 3 and d["counts"]["introduced"] == 0
-    assert {(r["path"], r["match"]) for r in d["switch_offs_removed"]} == {
-        ("tls.py", "TLSv1"), ("java.security", "SSLv3"), ("java.security", "RSA")}
-    # switching off a post-quantum name, and then removing that line, is not hardening lost
-    before = inventory(tmp_path, "b2", {"a.cnf": "disable_mlkem = true\n"})
-    after = inventory(tmp_path, "a2", {"a.cnf": "\n"})
-    assert ci.diff_inventories(before, after)["counts"]["switch_offs_removed"] == 0
+def test_compare_reports_a_removed_protection_as_worse(tmp_path):
+    before = inventory(tmp_path, "b", {"tls.conf": "groups X25519MLKEM768\n"})
+    after = inventory(tmp_path, "a", {"tls.conf": "groups\n"})
+    c = ci.compare(before, after)
+    assert rows(c["worse"], "protections_removed") == [("tls.conf", "X25519MLKEM768", 1)]
+    assert ci.verdict_of(c) == "WORSE"
 
 
-def test_diff_lists_a_file_the_scan_stopped_reading_even_with_no_finding_in_it(tmp_path):
-    before = inventory(tmp_path, "b", {"app.conf": "name = app\n", "ok.py": "pass\n"})
-    after = inventory(tmp_path, "a", {"app.conf": b"name = app\nalgorithm = RSA\n\x00", "ok.py": "pass\n",
+def test_compare_ignores_names_in_prose_in_both_directions(tmp_path):
+    before = inventory(tmp_path, "b", {"README.md": "plain\n", "x.py": "pass\n"})
+    after = inventory(tmp_path, "a", {"README.md": "We migrated off RSA and RS256.\n", "x.py": "pass\n",
+                                       "CHANGELOG": "Added ML-KEM-768 support\n"})
+    c = ci.compare(before, after)
+    assert c["worse"]["classical_added"] == [] and c["info"]["protections_added"] == []
+    assert ci.verdict_of(c) == "CLEAN"
+
+
+def test_compare_a_name_that_left_with_its_file_is_for_a_reader(tmp_path):
+    # Without git a renamed file looks like one file gone and another added.
+    before = inventory(tmp_path, "b", {"old.py": "RS256\n", "fixed.py": "RS256\n"})
+    after = inventory(tmp_path, "a", {"fixed.py": "ML-DSA-65\n"})
+    c = ci.compare(before, after)
+    assert rows(c["review"], "removed_with_file") == [("old.py", "RS256", 1)]
+    assert rows(c["info"], "classical_removed") == [("fixed.py", "RS256", 1)]
+    assert ci.verdict_of(c) == "REVIEW"
+
+
+def test_compare_a_renamed_file_is_compared_with_itself_when_the_caller_says_so(tmp_path):
+    before = inventory(tmp_path, "b", {"old.py": "RS256\n"})
+    after = inventory(tmp_path, "a", {"new.py": "RS256\n"})
+    plain = ci.compare(before, after)
+    assert rows(plain["worse"], "classical_added") == [("new.py", "RS256", 1)]
+    told = ci.compare(before, after, renamed={"old.py": "new.py"})
+    assert told["worse"]["classical_added"] == [] and told["review"]["removed_with_file"] == []
+    assert told["info"]["classical_remaining"] == 1 and ci.verdict_of(told) == "CLEAN"
+
+
+def test_compare_leaves_out_a_file_read_on_one_side_only(tmp_path):
+    # Three files changed what the scan could READ, not what was written.
+    before = inventory(tmp_path, "b", {"now_binary.py": "RS256\n", "now_read.conf": b"\x00signature=ML-DSA-65\n",
+                                        "pq.conf": "sign = ML-DSA\n", "ok.py": "pass\n"})
+    after = inventory(tmp_path, "a", {"now_binary.py": b"\x00RS256", "now_read.conf": "signature=ML-DSA-65\nES384\n",
+                                       "pq.conf": b"\x00sign = ML-DSA\n", "ok.py": "pass\n",
                                        "logo.png": b"\x89PNG\x00"})
-    d = ci.diff_inventories(before, after)
-    # the file that turned binary is listed; a binary file that is simply new is not
-    assert d["files_no_longer_read"] == [{"path": "app.conf", "now": "binary"}]
-    assert d["counts"]["files_no_longer_read"] == 1
+    c = ci.compare(before, after)
+    assert [(r["path"], r["before"], r["after"]) for r in c["review"]["not_comparable"]] == [
+        ("now_binary.py", "source", "binary"), ("now_read.conf", "binary", "source"),
+        ("pq.conf", "source", "binary")]
+    # nothing in those files is scored: not fixed, not added, not removed
+    assert c["info"] == {"classical_removed": [], "classical_remaining": 0, "protections_added": []}
+    assert c["worse"] == {"classical_added": [], "protections_removed": []}
+    assert ci.verdict_of(c) == "REVIEW"
+
+
+def test_compare_leaves_out_files_the_caller_says_cannot_be_compared(tmp_path):
+    before = inventory(tmp_path, "b", {"a.py": "RS256\n"})
+    after = inventory(tmp_path, "a", {"a.py": "RS256\n", "client.cfg": "group = MLKEM768\nold = ES384\n"})
+    told = ci.compare(before, after, not_comparable={"client.cfg": "moved in"})
+    assert told["worse"]["classical_added"] == [] and told["info"]["protections_added"] == []
+    assert told["review"]["not_comparable"] == [
+        {"path": "client.cfg", "before": "absent", "after": "source", "why": "moved in"}]
+
+
+def test_compare_reports_switch_offs_that_came_and_went(tmp_path):
+    before = inventory(tmp_path, "b", {"tls.py": "ctx.options |= ssl.OP_NO_SSLv3 | ssl.OP_NO_TLSv1\n",
+                                        "a.cnf": "disable_mlkem = true\n"})
+    after = inventory(tmp_path, "a", {"tls.py": "ctx.options |= ssl.OP_NO_SSLv3\n", "a.cnf": "\n",
+                                       "nginx.conf": "ssl_ciphers HIGH:!kRSA;\n"})
+    c = ci.compare(before, after)
+    assert rows(c["review"], "switch_offs_removed") == [("tls.py", "TLSv1", 1)]
+    assert rows(c["review"], "switch_offs_added") == [("nginx.conf", "RSA", 1)]
+    # switching off a post-quantum name, and removing that line, is neither a
+    # protection added nor a refusal lost
+    assert c["info"]["protections_added"] == [] and c["worse"]["protections_removed"] == []
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory with no permissions")
-def test_diff_reports_a_directory_that_could_not_be_opened(tmp_path):
+def test_compare_reports_a_directory_that_could_not_be_opened(tmp_path):
     before = inventory(tmp_path, "b", {"tls.conf": "groups X25519\n"})
-    make_tree(tmp_path / "a", {"tls.conf": "groups X25519MLKEM768\n", "config/app.conf": "signature=RS256\n"})
+    make_tree(tmp_path / "a", {"tls.conf": "groups X25519\n", "config/app.conf": "signature=RS256\n"})
     os.chmod(tmp_path / "a" / "config", 0)
     try:
         after = ci.scan_tree(str(tmp_path / "a"))
     finally:
         os.chmod(tmp_path / "a" / "config", 0o755)
-    d = ci.diff_inventories(before, after)
-    assert d["counts"]["files_unreadable"] == 1
-    assert d["files_unreadable"] == ["after: 1 directory(ies) that could not be opened"]
+    c = ci.compare(before, after)
+    assert c["review"]["unreadable_directories"] == ["after: 1"] and ci.verdict_of(c) == "REVIEW"
 
 
-def test_diff_does_not_count_names_in_a_file_that_only_became_readable(tmp_path):
-    # big.conf held the same text on both sides. Only its size changed, so the
-    # scan reads it now. Its names are newly visible, not newly written.
-    make_tree(tmp_path / "b", {"a.py": "RS256\n", "big.conf": "signature=ML-DSA-65\nold=ES384\n" + "#" * 2000})
-    make_tree(tmp_path / "a", {"a.py": "RS256\n", "big.conf": "signature=ML-DSA-65\nold=ES384\n"})
-    before, after = (ci.scan_tree(str(tmp_path / side), max_bytes=1000) for side in "ba")
-    d = ci.diff_inventories(before, after)
-    assert d["files_newly_read"] == ["big.conf"] and d["counts"]["files_newly_read"] == 1
-    assert (d["counts"]["protections_added"], d["counts"]["introduced"]) == (0, 0)
-    assert any("skipped at the base" in gap for gap in ci.coverage_gaps(d))
-    # a file that is simply new is compared as usual
-    make_tree(tmp_path / "a", {"new.conf": "signature=ML-DSA-65\n"})
-    d = ci.diff_inventories(before, ci.scan_tree(str(tmp_path / "a"), max_bytes=1000))
-    assert d["counts"]["protections_added"] == 1
-
-
-def test_diff_refuses_inventories_taken_with_different_size_limits(tmp_path):
-    make_tree(tmp_path, {"a.py": "RS256\n"})
-    small, large = ci.scan_tree(str(tmp_path), max_bytes=1000), ci.scan_tree(str(tmp_path), max_bytes=2000)
+def test_compare_refuses_what_it_cannot_compare(tmp_path):
+    make_tree(tmp_path, {"src/a.py": "RS256\n", "tests/t.py": "RS256\n"})
+    plain = ci.scan_tree(str(tmp_path))
+    with pytest.raises(ValueError, match="different excludes"):
+        ci.compare(plain, ci.scan_tree(str(tmp_path), excludes=("tests",)))
     with pytest.raises(ValueError, match="different size limits"):
-        ci.diff_inventories(small, large)
-
-
-def test_diff_reports_a_file_that_is_newly_too_large_to_read(tmp_path):
-    make_tree(tmp_path / "b", {"tls.conf": "groups X25519\n", "grown.py": "pass\n", "always_big.py": "#" * 2000})
-    make_tree(tmp_path / "a", {"tls.conf": "groups X25519MLKEM768\n", "grown.py": "RS256\n" + "#" * 2000,
-                               "always_big.py": "#" * 2000, "generated.conf": "signature=RS256\n" + "#" * 2000})
-    before, after = (ci.scan_tree(str(tmp_path / side), max_bytes=1000) for side in "ba")
-    d = ci.diff_inventories(before, after)
-    assert d["files_too_large"] == ["generated.conf", "grown.py"] and d["counts"]["files_too_large"] == 2
-    assert d["files_no_longer_read"] == []          # reported once, not twice
-
-
-def test_diff_is_a_multiset_so_a_second_use_in_the_same_file_counts(tmp_path):
-    before = inventory(tmp_path, "b", {"x.py": "RS256\n"})
-    after = inventory(tmp_path, "a", {"x.py": "RS256\nRS256\n"})
-    assert ci.diff_inventories(before, after)["counts"]["introduced"] == 1
-
-
-def test_diff_reports_a_removed_protection(tmp_path):
-    before = inventory(tmp_path, "b", {"tls.conf": "groups X25519MLKEM768\n"})
-    after = inventory(tmp_path, "a", {"tls.conf": "groups\n"})
-    d = ci.diff_inventories(before, after)
-    assert d["counts"]["protections_removed"] == 1 and d["counts"]["introduced"] == 0
-
-
-def test_diff_ignores_findings_in_docs(tmp_path):
-    before = inventory(tmp_path, "b", {"README.md": "plain\n", "x.py": "pass\n"})
-    after = inventory(tmp_path, "a", {"README.md": "We migrated off RSA and RS256.\n", "x.py": "pass\n"})
-    assert ci.diff_inventories(before, after)["counts"]["introduced"] == 0
-
-
-def test_diff_treats_a_renamed_file_as_introduced(tmp_path):
-    before = inventory(tmp_path, "b", {"old.py": "RS256\n"})
-    after = inventory(tmp_path, "a", {"new.py": "RS256\n"})
-    c = ci.diff_inventories(before, after)["counts"]
-    assert (c["introduced"], c["resolved"]) == (1, 1)
-
-
-def test_diff_refuses_something_that_is_not_an_inventory(tmp_path):
-    good = inventory(tmp_path, "g", {"x.py": "pass\n"})
-    for bad in ({"findings": []}, [], None, {**good, "files": None}, {**good, "schema": "other/1"}):
+        ci.compare(plain, ci.scan_tree(str(tmp_path), max_bytes=2000))
+    for bad in ({"findings": []}, [], None, {**plain, "files": None}, {**plain, "schema": "other/1"}):
         with pytest.raises(ValueError, match="not a .* inventory"):
-            ci.diff_inventories(bad, good)
+            ci.compare(bad, plain)
 
 
-def test_cli_rules_lists_every_rule(capsys):
-    assert ci.main(["rules"]) == 0
-    assert [r["rule"] for r in json.loads(capsys.readouterr().out)] == [r[0] for r in ci.RULES]
+def test_a_result_of_clean_needs_nothing_for_a_reader(tmp_path):
+    before = inventory(tmp_path, "b", {"x.py": "pass\n"})
+    after = inventory(tmp_path, "a", {"x.py": "ML-KEM-768\n"})
+    c = ci.compare(before, after)
+    assert ci.review_items(c) == 0 and ci.verdict_of(c) == "CLEAN"
+    c["review"]["switch_offs_added"].append({"path": "x.py"})
+    assert ci.verdict_of(c) == "REVIEW"

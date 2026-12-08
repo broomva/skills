@@ -243,9 +243,19 @@ def test_probe_is_indeterminate_when_no_handshake_completes(fake_openssl, monkey
     assert r["verdict"] == "indeterminate" and "s_client exit 1" in r["reason"]
 
 
-def test_probe_is_indeterminate_when_openssl_is_missing(tmp_path):
-    r = tp.probe("example.test", None, 5, str(tmp_path / "no-such-openssl"))
+def test_probe_is_indeterminate_when_no_openssl_is_installed():
+    r = tp.probe("example.test", None, 5, "openssl-that-is-not-installed")
     assert r["verdict"] == "indeterminate" and "could not be run" in r["reason"]
+
+
+def test_an_openssl_named_by_path_that_will_not_start_is_an_error_not_a_verdict(tmp_path, capsys):
+    not_a_program = tmp_path / "openssl"
+    not_a_program.write_text("this is a text file, not a program\n")
+    not_a_program.chmod(0o755)
+    with pytest.raises(ValueError, match="could not be started"):
+        tp.probe("example.test", None, 5, str(not_a_program))
+    assert tp.main(["probe", "example.test", "--openssl", str(not_a_program)]) == 2
+    capsys.readouterr()
 
 
 # --- command line ----------------------------------------------------------
@@ -262,17 +272,7 @@ def test_cli_never_answers_1_for_its_own_failure(tmp_path, capsys, fake_openssl)
     # exit 1 means "the endpoint is classical"
     assert tp.main(["probe", "example.test:https", "--openssl", fake_openssl]) == 2
     assert tp.main(["probe", "example.test", "--openssl", str(tmp_path / "no-such-openssl")]) == 2
-    assert "is not an executable file" in capsys.readouterr().err
-
-
-def test_an_openssl_named_by_path_must_exist_and_a_bare_name_need_not(tmp_path, fake_openssl):
-    tp.require_runnable(fake_openssl)
-    tp.require_runnable("openssl-that-is-not-installed")        # reported later as "could not determine"
-    not_executable = tmp_path / "openssl"
-    not_executable.write_text("#!/bin/sh\n")
-    for path in (str(tmp_path / "missing"), str(not_executable)):
-        with pytest.raises(ValueError, match="not an executable file"):
-            tp.require_runnable(path)
+    assert "could not be started" in capsys.readouterr().err
 
 
 def test_the_probe_has_no_command_that_judges_saved_output(capsys):

@@ -26,7 +26,7 @@ stage() { rm -rf "$TMP/s"; cp -R "$SKILL" "$TMP/s"; rm -rf "$TMP/s/tests/__pycac
 
 sane() {
   mkdir -p "$TMP/probe" && printf 'alg = "RS256"\n' > "$TMP/probe/app.py"
-  ( cd "$TMP/s/scripts" && python3 -c "import crypto_inventory, tls_probe, migration_verify" ) >/dev/null 2>&1 || return 1
+  ( cd "$TMP/s/scripts" && python3 -c "import crypto_inventory, tls_probe, inventory_delta" ) >/dev/null 2>&1 || return 1
   python3 "$TMP/s/scripts/crypto_inventory.py" scan "$TMP/probe" >"$TMP/sane.json" 2>/dev/null || return 1
   python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d['files_scanned']==1 else 1)" "$TMP/sane.json"
 }
@@ -160,20 +160,12 @@ arm "a nested repository is not read" crypto_inventory.py \
   'elif os.path.lexists(os.path.join(dirpath, d, ".git")):' 'elif False:'
 
 arm "respelling a name is not a change" crypto_inventory.py \
-  "$T::test_diff_respelling_a_name_that_stays_is_not_a_change" \
+  "$T::test_compare_respelling_a_name_that_stays_is_not_a_change" \
   'return (f["path"], f["rule"], re.sub(r"[\s_.-]", "", f["match"]).lower())' 'return (f["path"], f["rule"], f["match"])'
 
-arm "a removed switch-off is counted" crypto_inventory.py \
-  "$T::test_diff_reports_a_switch_off_that_was_removed" \
-  '"switch_offs_removed": sum((b_off - a_off).values()),' '"switch_offs_removed": 0,'
-
-arm "only a switched-off classical name is hardening" crypto_inventory.py \
-  "$T::test_diff_reports_a_switch_off_that_was_removed" \
+arm "only a refusal of a classical name is tracked as one" crypto_inventory.py \
+  "$T::test_compare_reports_switch_offs_that_came_and_went" \
   'return f["status"] == SWITCHED_OFF and f.get("of") in NEEDS_MIGRATION' 'return f["status"] == SWITCHED_OFF'
-
-arm "a file the scan stopped reading is listed" crypto_inventory.py \
-  "$T::test_diff_lists_a_file_the_scan_stopped_reading_even_with_no_finding_in_it" \
-  'and before["files"].get(path) in ("source", "docs")]' 'and False]'
 
 arm "an unreadable directory under an exclude is excluded" crypto_inventory.py \
   "$T::test_an_unreadable_directory_under_an_exclude_is_excluded_not_a_read_failure" \
@@ -215,45 +207,66 @@ arm "scanning nothing is not a clean result" crypto_inventory.py \
   "$T::test_cli_scan_exits_3_when_nothing_was_scanned" \
   'if inv["files_scanned"] == 0:' 'if False:'
 
-arm "the diff reports what was introduced" crypto_inventory.py \
-  "$T::test_diff_counts_resolved_introduced_remaining_and_protections" \
-  'introduced = a_need - b_need' 'introduced = Counter()'
-
 arm "docs do not count as introduced" crypto_inventory.py \
-  "$T::test_diff_ignores_findings_in_docs" \
+  "$T::test_compare_ignores_names_in_prose_in_both_directions" \
   'if f["surface"] == "source" and wanted(f) and' 'if wanted(f) and'
 
-arm "the diff says what became of a resolved finding's file" crypto_inventory.py \
-  "$T::test_diff_says_what_became_of_the_file_a_finding_left" \
-  'row["now"] = after["files"].get(row["path"], "absent")' 'row["now"] = "source"'
-
-arm "a directory that could not be opened is reported" crypto_inventory.py \
-  "$T::test_diff_reports_a_directory_that_could_not_be_opened" \
-  'if closed:' 'if False:'
-
-arm "a file newly too large to read is reported" crypto_inventory.py \
-  "$T::test_diff_reports_a_file_that_is_newly_too_large_to_read" \
-  'if state == "too-large" and before["files"].get(path) != "too-large")' 'if False)'
-
-arm "a file that only became readable is not compared" crypto_inventory.py \
-  "$T::test_diff_does_not_count_names_in_a_file_that_only_became_readable" \
-  'and wanted(f) and f["path"] not in not_comparable:' 'and wanted(f):'
-
-arm "a file that only became readable blocks the comparison" crypto_inventory.py \
-  "$T::test_diff_does_not_count_names_in_a_file_that_only_became_readable" \
-  'if c["files_newly_read"]:' 'if False:'
-
 arm "inventories with different size limits are not compared" crypto_inventory.py \
-  "$T::test_diff_refuses_inventories_taken_with_different_size_limits" \
+  "$T::test_compare_refuses_what_it_cannot_compare" \
   'if before["max_bytes"] != after["max_bytes"]:' 'if False:'
 
 arm "inventories with different excludes are not compared" crypto_inventory.py \
-  "$T::test_diff_refuses_inventories_taken_with_different_excludes" \
+  "$T::test_compare_refuses_what_it_cannot_compare" \
   'if before.get("excludes", []) != after.get("excludes", []):' 'if False:'
 
 arm "a scanner failure is exit 2" crypto_inventory.py \
   "$T::test_a_failure_of_the_tool_is_exit_2_never_an_answer" \
   'except Exception as exc:  # noqa: BLE001' 'except ZeroDivisionError as exc:  # noqa: BLE001'
+
+arm "a classical name added is reported" crypto_inventory.py \
+  "$T::test_compare_sorts_added_removed_and_remaining_names" \
+  '"classical_added": rows(a_classical - b_classical),' '"classical_added": rows(Counter()),'
+
+arm "a file read on one side only is left out" crypto_inventory.py \
+  "$T::test_compare_leaves_out_a_file_read_on_one_side_only" \
+  'if (b in _READ) != (a in _READ) or "unreadable" in (b, a):' 'if False:'
+
+arm "names in a file that is left out are not scored" crypto_inventory.py \
+  "$T::test_compare_leaves_out_files_the_caller_says_cannot_be_compared" \
+  'if f["surface"] == "source" and wanted(f) and path not in skip:' 'if f["surface"] == "source" and wanted(f):'
+
+arm "a name that left with its file is for a reader" crypto_inventory.py \
+  "$T::test_compare_a_name_that_left_with_its_file_is_for_a_reader" \
+  'with_file = Counter({key: n for key, n in gone.items() if key[0] not in af})' 'with_file = Counter()'
+
+arm "a renamed file is compared with itself when told" crypto_inventory.py \
+  "$T::test_compare_a_renamed_file_is_compared_with_itself_when_the_caller_says_so" \
+  'renamed = dict(renamed or {})' 'renamed = {}'
+
+arm "a refusal that is gone is for a reader" crypto_inventory.py \
+  "$T::test_compare_reports_switch_offs_that_came_and_went" \
+  '"switch_offs_removed": rows(b_refused - a_refused),' '"switch_offs_removed": rows(Counter()),'
+
+arm "a new refusal is for a reader" crypto_inventory.py \
+  "$T::test_compare_reports_switch_offs_that_came_and_went" \
+  '"switch_offs_added": rows(a_refused - b_refused),' '"switch_offs_added": rows(Counter()),'
+
+arm "a directory that could not be opened is for a reader" crypto_inventory.py \
+  "$T::test_compare_reports_a_directory_that_could_not_be_opened" \
+  'for n in [(inv.get("files_skipped") or {}).get("unreadable-directory", 0)] if n]' 'for n in [0] if n]'
+
+arm "a deny list ends at a closing bracket" crypto_inventory.py \
+  "$T::test_rule_finds" \
+  '(?=$|[\"'"'"';)\]}]|' '(?=$|[\"'"'"';)]|'
+
+arm "a lone hyphen switches off a finite-field group and not an option" crypto_inventory.py "$OFF" \
+  'or m.group(0).lower().startswith("ffdhe")        # a group; "-dhparam" is an option' 'or False'
+
+arm "the without prefix switches a name off" crypto_inventory.py "$OFF" \
+  '(?:no|disabled?|without)[_-]$' '(?:no|disabled?)[_-]$'
+
+arm "the disable prefix switches a name off" crypto_inventory.py "$OFF" \
+  '(?:no|disabled?|without)[_-]$' '(?:no|without)[_-]$'
 
 # --- the probe -------------------------------------------------------------
 T=test_tls_probe.py
@@ -338,130 +351,89 @@ arm "a probe failure is exit 2" tls_probe.py \
   "$T::test_cli_never_answers_1_for_its_own_failure" \
   'except Exception as exc:  # noqa: BLE001' 'except ZeroDivisionError as exc:  # noqa: BLE001'
 
-# --- the receipt -----------------------------------------------------------
-T=test_migration_verify.py
+# --- the report on a change -------------------------------------------------
+T=test_inventory_delta.py
 
-arm "an introduced finding fails the receipt" migration_verify.py \
-  "$T::test_git_mode_fails_a_commit_that_adds_a_classical_algorithm" \
-  'if c["introduced"]:' 'if False:'
+arm "a classical name added is WORSE" crypto_inventory.py \
+  "$T::test_worse_when_a_classical_name_is_added" \
+  'if comparison["worse"]["classical_added"] or comparison["worse"]["protections_removed"]:' \
+  'if comparison["worse"]["protections_removed"]:'
 
-arm "a removed protection fails the receipt" migration_verify.py \
-  "$T::test_decide_fails" \
-  'if c["protections_removed"]:' 'if False:'
+arm "a protection gone is WORSE" crypto_inventory.py \
+  "$T::test_worse_when_a_protection_is_gone" \
+  '"protections_removed": rows(b_protected - a_protected),' '"protections_removed": rows(Counter()),'
 
-arm "a removed switch-off means unverified until claimed" migration_verify.py \
-  "$T::test_git_mode_a_removed_switch_off_is_unverified_until_claimed" \
-  'if c["switch_offs_removed"] and not allow_removal:' 'if False:'
+arm "something for a reader is REVIEW, not CLEAN" crypto_inventory.py \
+  "$T::test_review_when_a_classical_name_sits_on_a_changed_line" \
+  'return "REVIEW" if review_items(comparison) else "CLEAN"' 'return "CLEAN"'
 
-arm "a file no longer read means unverified" crypto_inventory.py \
-  "$T::test_git_mode_a_file_that_turned_binary_blocks_a_pass_even_with_no_finding_in_it" \
-  'if c["files_no_longer_read"]:' 'if False:'
-
-arm "an unreadable file means unverified" crypto_inventory.py \
-  "$T::test_decide_is_unverified_when_something_was_not_checked" \
-  'if c["files_unreadable"]:' 'if False:'
-
-arm "a failed probe is not live evidence" migration_verify.py \
-  "$T::test_git_mode_runs_the_probe" \
-  'live = bool(probes) and all(p["verdict"] == "pass" for p in probes)' 'live = any(p["verdict"] == "pass" for p in probes)'
-
-arm "the size limit applies to the base commit too" migration_verify.py \
-  "$T::test_git_mode_the_size_limit_applies_to_both_commits" \
-  'before, base_oids = inventory_at(top, base, excludes, args.max_bytes)' 'before, base_oids = inventory_at(top, base, excludes)'
-
-arm "git location variables do not reach git or the tests" migration_verify.py \
-  "$T::test_git_location_variables_from_the_caller_do_not_reach_the_tools_git_calls" \
-  'env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}' 'env = dict(os.environ)'
-
-arm "uncommitted changes are reported" migration_verify.py \
-  "$T::test_git_mode_an_uncommitted_change_is_reported_and_is_not_in_the_receipt" \
-  'if _git(top, "status", "--porcelain", "--untracked-files=no").stdout.strip():' 'if False:'
-
-arm "no probe and no reason means unverified" migration_verify.py \
-  "$T::test_decide_is_unverified_when_something_was_not_checked" \
-  'if not probes and not no_probe:' 'if False:'
-
-arm "an inventory that read nothing means unverified" crypto_inventory.py \
-  "$T::test_git_mode_an_inventory_that_read_nothing_is_never_a_pass" \
-  'if diff["coverage"][side]["files_scanned"] == 0:' 'if False:'
-
-arm "a finding that left with an unread file is named in the reasons" crypto_inventory.py \
-  "$T::test_git_mode_a_file_the_scan_stopped_reading_never_passes" \
-  'if c["resolved_file_unread"]:' 'if False:'
-
-arm "a deleted file means unverified until claimed" migration_verify.py \
-  "$T::test_git_mode_a_deleted_file_is_unverified_until_the_removal_is_claimed" \
-  'if c["resolved_file_absent"] and not allow_removal:' 'if False:'
-
-arm "a moved file never passes" migration_verify.py \
-  "$T::test_git_mode_a_file_moved_where_the_scan_does_not_count_it_never_passes" \
-  'if moved:' 'if False:'
-
-arm "a bare removal means unverified until claimed" migration_verify.py \
-  "$T::test_git_mode_removing_a_use_without_replacing_it_is_unverified_until_claimed" \
-  'if c["resolved"] and not c["protections_added"] and not allow_removal:' 'if False:'
-
-arm "the comparison starts from the merge base" migration_verify.py \
-  "$T::test_git_mode_compares_from_the_merge_base_when_the_base_branch_moved_on" \
-  'base = merge_base(top, named_base, head)' 'base = named_base'
-
-arm "a classical name on a changed line must be claimed" migration_verify.py \
-  "$T::test_git_mode_a_use_that_replaces_another_in_the_same_file_does_not_pass_unseen" \
-  'if c["classical_on_changed_lines"] and not allow_kept_classical:' 'if False:'
-
-arm "only changed lines are listed" migration_verify.py \
-  "$T::test_git_mode_a_classical_name_on_an_untouched_line_is_not_listed" \
+arm "only changed lines are listed" inventory_delta.py \
+  "$T::test_a_classical_name_on_an_untouched_line_is_not_listed" \
   'for f in findings if ranges is None or any(f["line"] in r for r in ranges)]' 'for f in findings]'
 
-arm "a copy that was already there is not a move target" migration_verify.py \
-  "$T::test_git_mode_a_copy_that_was_already_there_does_not_make_a_deletion_a_move" \
-  'if base_oids.get(path) != oid:             # only a path this change wrote can be a move'"'"'s target' 'if True:'
+arm "a file that cannot be compared is not listed line by line too" inventory_delta.py \
+  "$T::test_a_file_that_only_became_readable_is_not_compared" \
+  '                and f["path"] not in skip:' '                and True:'
 
-arm "a moved and edited file is still a move" migration_verify.py \
-  "$T::test_git_mode_a_file_moved_and_edited_is_still_recognised_as_moved" \
-  'if path in renamed:' 'if False:'
+arm "a renamed file is compared with itself" inventory_delta.py \
+  "$T::test_a_renamed_file_is_compared_with_itself" \
+  'if bf.get(old) == "source" and af.get(new) == "source"}' 'if False}'
 
-arm "a new file too large to read means unverified" crypto_inventory.py \
-  "$T::test_git_mode_a_new_file_too_large_to_read_means_unverified" \
-  'if c["files_too_large"]:' 'if False:'
+arm "content copied in from outside the scan is not compared" inventory_delta.py \
+  "$T::test_content_copied_from_outside_the_scan_over_a_file_it_reads_is_not_compared" \
+  'if oid in unread_at_base:' 'if False:'
 
-arm "a file that was too large and changed is listed" migration_verify.py \
-  "$T::test_git_mode_a_file_that_was_too_large_and_then_changed_means_unverified" \
-  '| set(changed_while_too_large(after, base_oids, head_oids)))' ')'
+arm "a file renamed in from outside the scan is not compared" inventory_delta.py \
+  "$T::test_a_file_moved_into_the_scan_is_not_compared" \
+  'elif origin is not None and bf.get(origin) not in _READ:' 'elif False:'
 
-arm "nothing is printed when the receipt cannot be written" migration_verify.py \
-  "$T::test_the_receipt_cannot_be_written_is_an_error" \
-  '    if args.out:' $'    sys.stdout.write(text)\n    if args.out:'
+arm "a file too large to read that changed is reported" inventory_delta.py \
+  "$T::test_a_file_too_large_on_both_sides_that_changed_is_reported" \
+  'elif state == "too-large":' 'elif False:'
 
-arm "a file moved into the scan earns no credit" migration_verify.py \
-  "$T::test_git_mode_a_file_moved_into_the_scan_earns_no_credit" \
-  'before, after, moved_into_the_scan(before, after, base_oids, head_oids, renamed))' 'before, after)'
+arm "content moved out of the scan is reported" inventory_delta.py \
+  "$T::test_content_copied_out_of_the_scan_is_reported_while_the_original_stays" \
+  'moved_out.append({"from": old, "to": path, "now": state})' 'pass'
 
-arm "a rename into the scan is recognised when the file was edited" migration_verify.py \
-  "$T::test_git_mode_a_file_moved_into_the_scan_earns_no_credit" \
-  'or came_from.get(path) in unread_at_base)}' ')}'
+arm "a copy that was already there is not a move" inventory_delta.py \
+  "$T::test_a_copy_that_was_already_there_is_not_reported_as_a_move" \
+  'if base_oids.get(path) == oid:' 'if False:'
 
-arm "no progress is a failure only when everything was read" migration_verify.py \
-  "$T::test_decide_no_progress_is_a_failure_only_when_everything_was_read" \
-  '        if gaps:
-            gaps.append("no progress was seen in what could be compared")' '        if False:
-            gaps.append("no progress was seen in what could be compared")'
+arm "the comparison starts from the merge base" inventory_delta.py \
+  "$T::test_compares_from_the_merge_base_when_the_base_branch_moved_on" \
+  'base = merge_base(top, named_base, head)' 'base = named_base'
 
-arm "an openssl named by path must exist" migration_verify.py \
-  "$T::test_git_mode_usage_errors" \
-  'tls_probe.require_runnable(args.openssl)   # so is an openssl that cannot be started' 'pass'
+arm "a git replacement does not stand in for a commit" inventory_delta.py \
+  "$T::test_a_git_replacement_does_not_stand_in_for_the_commit_named" \
+  'env.update(GIT_NO_REPLACE_OBJECTS="1")' 'pass'
 
-arm "the whole repository is read from a subdirectory" migration_verify.py \
-  "$T::test_git_mode_covers_the_whole_repository_from_a_subdirectory" \
+arm "git location variables do not reach git" inventory_delta.py \
+  "$T::test_git_location_variables_from_the_caller_do_not_reach_git" \
+  'env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}' 'env = dict(os.environ)'
+
+arm "the whole repository is read from a subdirectory" inventory_delta.py \
+  "$T::test_covers_the_whole_repository_from_a_subdirectory" \
   'top = toplevel()' 'top = "."'
 
-arm "a bad probe target is refused" migration_verify.py \
-  "$T::test_git_mode_usage_errors" \
-  'tls_probe.parse_target(target)             # a bad target is an error, not a verdict' 'pass'
+arm "the size limit applies to the base commit too" inventory_delta.py \
+  "$T::test_a_file_that_only_became_readable_is_not_compared" \
+  'before, base_oids = inventory_at(top, base, excludes, args.max_bytes)' 'before, base_oids = inventory_at(top, base, excludes)'
 
-arm "a verifier failure is exit 2" migration_verify.py \
-  "$T::test_a_failure_of_the_tool_is_exit_2_never_a_verdict" \
+arm "nothing is printed when the report cannot be written" inventory_delta.py \
+  "$T::test_nothing_reads_as_a_result_when_the_report_cannot_be_written" \
+  '    if args.out:' $'    sys.stdout.write(text)\n    if args.out:'
+
+arm "a reader that went away is exit 2" inventory_delta.py \
+  "$T::test_a_reader_that_went_away_is_exit_2_with_no_result_line" \
+  '    except BrokenPipeError:' '    except ZeroDivisionError:'
+
+arm "a failure of the delta tool is exit 2" inventory_delta.py \
+  "$T::test_a_failure_of_the_tool_is_exit_2_never_a_result" \
   'except Exception as exc:  # noqa: BLE001' 'except ZeroDivisionError as exc:  # noqa: BLE001'
+
+arm "an inventory that read nothing is reported" crypto_inventory.py \
+  "$T::test_an_inventory_that_read_nothing_is_reported" \
+  'if inv["files_scanned"] == 0]' 'if False]'
 
 echo
 if [ "$fail" -eq 0 ]; then echo "ALL ARMS PASS: each named behaviour has a test that fails without it"

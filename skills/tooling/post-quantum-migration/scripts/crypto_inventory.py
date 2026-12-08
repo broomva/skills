@@ -13,8 +13,8 @@ acting on one.
 Only the matched token is recorded, never the line around it, so a secret that
 happens to share a line with an algorithm name does not reach the output.
 
-This script reports. It gives no verdict on a change: comparing two commits is
-`migration_verify.py`'s job, which reads them from git and can tell a file that
+This script reports what one tree names. Comparing two commits is
+`inventory_delta.py`'s job, which reads them from git and can tell a file that
 was moved, renamed or changed from one that was not.
 
 Exit codes
@@ -137,7 +137,8 @@ _COMPILED = [(rid, fam, cat, status, re.compile(pat)) for rid, fam, cat, status,
 #       curve names, and for any hybrid or post-quantum name.
 #       "openssl s_client -tls1_2" and "curl --tlsv1.2" SELECT a version.
 #   "jdk.tls.disabledAlgorithms=SSLv3, RSA keySize < 2048"
-#       the value of a deny list, up to a quote, a ";" or the next option
+#       the value of a deny list, up to a quote, a ";", a closing bracket or
+#       the next option. "{disabledAlgorithms: [], algorithm: RSA}" is a use.
 #   "KexAlgorithms -diffie-hellman-group1-sha1,ssh-rsa"
 #       an OpenSSH list that starts with "-": that one list
 _PROTOCOL_RULES = frozenset({"legacy-tls", "tls-1.2"})
@@ -146,7 +147,7 @@ _OFF_PREFIX = re.compile(r"(?i)(?<![A-Za-z0-9])(?:no|disabled?|without)[_-]$")
 _LONE_HYPHEN = re.compile(r"(?:^|[\s,:+(\"'=])-$")
 _OFF_SPANS = (
     re.compile(r"(?<=[:\"'])!(?P<off>[A-Za-z0-9_+@-]+)(?=\s*$|[:\"';,])"),
-    re.compile(r"(?i)disabled?Algorithms[\"']?\s*[=:,]\s*[\"']?(?P<off>.*?)(?=$|[\"';)]|\s--?[A-Za-z])"),
+    re.compile(r"(?i)disabled?Algorithms[\"']?\s*[=:,]\s*[\"']?(?P<off>.*?)(?=$|[\"';)\]}]|\s--?[A-Za-z])"),
     re.compile(r"(?i)(?<![A-Za-z])(?:KexAlgorithms|HostKeyAlgorithms|PubkeyAccepted(?:Algorithms|KeyTypes)|"
                r"HostbasedAccepted(?:Algorithms|KeyTypes)|CASignatureAlgorithms)[ \t=]+(?P<off>-[^\s\"']*)"),
 )
@@ -191,6 +192,7 @@ def _switched_off(rid: str, status: str, masked: str, m: re.Match, spans: list) 
     if _OFF_PREFIX.search(before):
         return True
     hyphen_form = (status in PROTECTED or rid in _GROUP_RULES
+                   or m.group(0).lower().startswith("ffdhe")        # a group; "-dhparam" is an option
                    or (rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V")))
     return hyphen_form and bool(_LONE_HYPHEN.search(before))
 
@@ -423,9 +425,6 @@ def _key(f: dict) -> tuple:
     # Line numbers move when a file is edited, so identity is where and what,
     # counted as a multiset. Case and separators are ignored, so respelling a
     # name that stays ("x25519" to "X25519") is not one use gone and one added.
-    # A renamed file reads as introduced in the new path and resolved in the
-    # old one; that is deliberate, because the alternative is guessing that
-    # two files are the same file.
     return (f["path"], f["rule"], re.sub(r"[\s_.-]", "", f["match"]).lower())
 
 
@@ -437,14 +436,28 @@ def check_inventory(inv, name: str) -> None:
         raise ValueError(f"{name}: not a {SCHEMA} inventory")
 
 
-def diff_inventories(before: dict, after: dict, also_not_comparable=()) -> dict:
-    """What changed between two inventories.
+_READ = ("source", "docs")
 
-    A finding that is gone counts as `resolved`. Each resolved row carries
-    `now`: what the later inventory says of that file. "source" means the file
-    is still read and the name is gone from it. Anything else means the name
-    left WITH its file: "absent" (deleted, renamed, or under a directory the
-    scan skips), "docs", or the reason the file is no longer read.
+
+def compare(before: dict, after: dict, renamed: dict | None = None, not_comparable: dict | None = None) -> dict:
+    """What the names in two inventories say changed. A report, not a verdict
+    on the change: it compares names in text, file by file.
+
+    `renamed` maps an old path to its new one, so a renamed file is compared
+    with itself. `not_comparable` maps a later path to the reason the caller
+    knows it cannot be compared (only git can tell some of them).
+
+    A file takes part only when both inventories read it, or when it exists on
+    one side only. A file read on one side and skipped on the other (grown
+    past the size limit, turned binary, replaced by a link) is listed under
+    `not_comparable` and its names are left out: a name that appears or
+    vanishes there is a change in what was READ, not in what was written.
+
+    The result sorts what it found into three groups:
+      worse    a classical name added, or a hybrid or post-quantum name gone
+      review   things a reader has to settle (see `review_items`)
+      info     classical names gone from a file that is still read, and
+               hybrid or post-quantum names added
     """
     check_inventory(before, "before")
     check_inventory(after, "after")
@@ -452,122 +465,97 @@ def diff_inventories(before: dict, after: dict, also_not_comparable=()) -> dict:
         raise ValueError("the two inventories were taken with different excludes")
     if before["max_bytes"] != after["max_bytes"]:
         raise ValueError("the two inventories were taken with different size limits (--max-bytes)")
-    # A file the earlier inventory listed but did not read (too large, binary)
-    # and the later one did read. Its names are newly VISIBLE, not newly
-    # written, so they count as neither introduced nor added.
-    newly_read = sorted(path for path, state in after["files"].items()
-                        if state in ("source", "docs")
-                        and before["files"].get(path, state) not in ("source", "docs"))
-    # The caller may know of more: a file moved into the scan from where it
-    # was not read, which only git can tell.
-    newly_read = sorted(set(newly_read) | set(also_not_comparable))
-    not_comparable = frozenset(newly_read)
+    renamed = dict(renamed or {})
+    bf = {renamed.get(path, path): state for path, state in before["files"].items()}
+    af = after["files"]
+
+    skip = {path: {"before": bf.get(path, "absent"), "after": af.get(path, "absent"), "why": why}
+            for path, why in (not_comparable or {}).items()}
+    for path in sorted(set(bf) & set(af)):
+        b, a = bf[path], af[path]
+        if (b in _READ) != (a in _READ) or "unreadable" in (b, a):
+            skip.setdefault(path, {"before": b, "after": a, "why": "read on one side only"})
+    for side, files in (("before", bf), ("after", af)):
+        for path, state in files.items():
+            if state == "unreadable":
+                skip.setdefault(path, {"before": bf.get(path, "absent"), "after": af.get(path, "absent"),
+                                       "why": f"could not be read ({side})"})
 
     spelled = {}          # key -> the spelling to show for it
 
-    def bag(inv, wanted):
+    def bag(inv, wanted, rename=None):
         counter = Counter()
         for f in inv["findings"]:
-            if f["surface"] == "source" and wanted(f) and f["path"] not in not_comparable:
-                counter[_key(f)] += 1
-                spelled.setdefault(_key(f), f["match"])
+            path = (rename or {}).get(f["path"], f["path"])
+            if f["surface"] == "source" and wanted(f) and path not in skip:
+                key = _key({**f, "path": path})
+                counter[key] += 1
+                spelled.setdefault(key, f["match"])
         return counter
 
     def rows(counter):
         return [{"path": key[0], "rule": key[1], "match": spelled[key], "count": n}
                 for key, n in sorted(counter.items())]
 
-    def needs(f):
+    def classical(f):
         return f["status"] in NEEDS_MIGRATION
 
     def protected(f):
         return f["status"] in PROTECTED
 
-    def hardening(f):          # a classical name or an old protocol that is switched off
+    def refused(f):            # a classical name or an old protocol that is switched off
         return f["status"] == SWITCHED_OFF and f.get("of") in NEEDS_MIGRATION
 
-    b_need, a_need = bag(before, needs), bag(after, needs)
-    b_prot, a_prot = bag(before, protected), bag(after, protected)
-    b_off, a_off = bag(before, hardening), bag(after, hardening)
-    introduced = a_need - b_need
-    resolved = rows(b_need - a_need)
-    for row in resolved:
-        row["now"] = after["files"].get(row["path"], "absent")
-    # Files the earlier inventory read and the later one lists but did not
-    # read: turned binary, grown too large, replaced by a link. Whatever they
-    # hold now was not checked.
-    no_longer_read = [{"path": path, "now": state} for path, state in sorted(after["files"].items())
-                      if state not in ("source", "docs", "too-large")
-                      and before["files"].get(path) in ("source", "docs")]
-    unreadable = sorted(f"{side}: {path}" for side, inv in (("before", before), ("after", after))
-                        for path, state in inv["files"].items() if state == "unreadable")
-    # A directory that could not be opened has no entry in `files`: nothing
-    # under it was listed. It is counted in `files_skipped` only.
-    for side, inv in (("before", before), ("after", after)):
-        closed = (inv.get("files_skipped") or {}).get("unreadable-directory", 0)
-        if closed:
-            unreadable.append(f"{side}: {closed} directory(ies) that could not be opened")
-    # A text file over the size limit that the earlier inventory did not also
-    # skip for size: new, or grown. What it holds was not checked.
-    too_large = sorted(path for path, state in after["files"].items()
-                       if state == "too-large" and before["files"].get(path) != "too-large")
+    b_classical, a_classical = bag(before, classical, renamed), bag(after, classical)
+    b_protected, a_protected = bag(before, protected, renamed), bag(after, protected)
+    b_refused, a_refused = bag(before, refused, renamed), bag(after, refused)
 
-    absent = sum(r["count"] for r in resolved if r["now"] == "absent")
-    unread = sum(r["count"] for r in resolved if r["now"] not in ("source", "absent"))
+    gone = b_classical - a_classical
+    with_file = Counter({key: n for key, n in gone.items() if key[0] not in af})
+    unreadable_directories = [f"{side}: {n}" for side, inv in (("before", before), ("after", after))
+                              for n in [(inv.get("files_skipped") or {}).get("unreadable-directory", 0)] if n]
+    empty = [side for side, inv in (("before", before), ("after", after)) if inv["files_scanned"] == 0]
     return {
-        "schema": "post-quantum-migration/diff/1",
-        "counts": {
-            "introduced": sum(introduced.values()),
-            "resolved": sum(r["count"] for r in resolved),
-            "resolved_file_absent": absent,
-            "resolved_file_unread": unread,
-            "remaining": sum((a_need & b_need).values()),
-            "protections_added": sum((a_prot - b_prot).values()),
-            "protections_removed": sum((b_prot - a_prot).values()),
-            "switch_offs_removed": sum((b_off - a_off).values()),
-            "files_no_longer_read": len(no_longer_read),
-            "files_newly_read": len(newly_read),
-            "files_unreadable": len(unreadable),
-            "files_too_large": len(too_large),
-        },
+        "schema": "post-quantum-migration/comparison/1",
         "coverage": {side: {"files_scanned": inv["files_scanned"],
                             "files_skipped": inv.get("files_skipped", {})}
                      for side, inv in (("before", before), ("after", after))},
-        "introduced": rows(introduced),
-        "resolved": resolved,
-        "protections_added": rows(a_prot - b_prot),
-        "protections_removed": rows(b_prot - a_prot),
-        "switch_offs_removed": rows(b_off - a_off),
-        "files_no_longer_read": no_longer_read,
-        "files_newly_read": newly_read,
-        "files_unreadable": unreadable,
-        "files_too_large": too_large,
+        "worse": {
+            "classical_added": rows(a_classical - b_classical),
+            "protections_removed": rows(b_protected - a_protected),
+        },
+        "review": {
+            # Classical names that left together with their file: deleted on
+            # purpose, or still in use from somewhere the scan does not read?
+            "removed_with_file": rows(with_file),
+            # A refusal of a classical name that is gone: did something at
+            # least as strict replace it?
+            "switch_offs_removed": rows(b_refused - a_refused),
+            # A new refusal: is it really one? The scanner recognises the
+            # form, not the meaning.
+            "switch_offs_added": rows(a_refused - b_refused),
+            "not_comparable": [{"path": path, **detail} for path, detail in sorted(skip.items())],
+            "unreadable_directories": unreadable_directories,
+            "inventory_read_no_file": empty,
+        },
+        "info": {
+            "classical_removed": rows(gone - with_file),
+            "classical_remaining": sum((a_classical & b_classical).values()),
+            "protections_added": rows(a_protected - b_protected),
+        },
     }
 
 
-def coverage_gaps(diff: dict) -> list[str]:
-    """Reasons a diff does not compare like with like."""
-    c, gaps = diff["counts"], []
-    for side in ("before", "after"):
-        if diff["coverage"][side]["files_scanned"] == 0:
-            gaps.append(f"the {side} inventory read no file, so the comparison says nothing")
-    if c["resolved_file_unread"]:
-        gaps.append(f"{c['resolved_file_unread']} finding(s) are gone only because their file is "
-                    "no longer read as source; see `now` on each resolved row")
-    if c["files_no_longer_read"]:
-        gaps.append(f"{c['files_no_longer_read']} file(s) that were read at the base are not read at "
-                    "the head (see `files_no_longer_read`), so what they hold now was not checked")
-    if c["files_newly_read"]:
-        gaps.append(f"{c['files_newly_read']} file(s) are read at the head that were skipped at the "
-                    "base, or hold content that was (see `files_newly_read`), so what they hold "
-                    "cannot be compared")
-    if c["files_unreadable"]:
-        gaps.append(f"{c['files_unreadable']} file(s) or directory(ies) could not be read "
-                    "(see `files_unreadable`)")
-    if c["files_too_large"]:
-        gaps.append(f"{c['files_too_large']} file(s) added or changed here are too large to read "
-                    "(see `files_too_large`); exclude them or raise --max-bytes")
-    return gaps
+def review_items(comparison: dict) -> int:
+    """How many things in a comparison a reader has to settle."""
+    return sum(len(v) for v in comparison["review"].values())
+
+
+def verdict_of(comparison: dict) -> str:
+    """WORSE, REVIEW or CLEAN. None of them says a migration is correct."""
+    if comparison["worse"]["classical_added"] or comparison["worse"]["protections_removed"]:
+        return "WORSE"
+    return "REVIEW" if review_items(comparison) else "CLEAN"
 
 
 def _main(argv: list[str] | None = None) -> int:
@@ -617,9 +605,12 @@ def _main(argv: list[str] | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Exit 1 and 3 are answers, so a failure of the tool itself must not use them.
+    # Exit 3 is an answer, so a failure of the tool itself must not use it.
     try:
         return _main(argv)
+    except BrokenPipeError:
+        sys.stdout = open(os.devnull, "w")         # nothing more can be written to the reader
+        return 2
     except Exception as exc:  # noqa: BLE001
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2

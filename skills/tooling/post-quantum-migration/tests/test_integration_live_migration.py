@@ -1,16 +1,15 @@
-"""A real migration, end to end, against a real TLS server.
+"""The probe against a real TLS server.
 
 A fixture project keeps its TLS groups in `tls.conf`. Each commit is "deployed"
 by starting `openssl s_server` with the groups that commit names, and the
-verifier then judges the commit by handshaking with that server. Nothing here
-is scripted: the verdicts come from live handshakes.
+probe then handshakes with that server. Nothing here is scripted: the verdicts
+come from live handshakes.
 
 Needs an openssl that can offer a post-quantum group (OpenSSL 3.5 or later).
 On an older openssl every test in this file is SKIPPED, with the reason shown.
 Set REQUIRE_LIVE_HANDSHAKES=1 to make that an error instead, which is what the
 CI job that exists to run these tests does.
 """
-import json
 import os
 import shutil
 import socket
@@ -19,9 +18,8 @@ import time
 
 import pytest
 
-import migration_verify as mv
 import tls_probe as tp
-from test_migration_verify import commit, git
+from test_inventory_delta import commit, git
 
 OPENSSL = shutil.which("openssl")
 _ABLE, _WHY = tp.client_offers_pq(OPENSSL, 10) if OPENSSL else (False, "openssl is not installed")
@@ -86,11 +84,6 @@ def project(tmp_path, monkeypatch):
     deployment.stop()
 
 
-def verify(args, capsys):
-    code = mv.main(args)
-    return code, json.loads(capsys.readouterr().out)
-
-
 def test_the_probe_tells_a_classical_deployment_from_a_hybrid_one(project):
     root, base, deployment = project
     deployment.deploy(base)
@@ -143,42 +136,34 @@ def test_a_finite_field_only_server_is_classical_not_indeterminate(project):
     assert r["verdict"] == "fail" and r["handshake"]["group"] == "DH"
 
 
-def test_a_migration_commit_passes_only_once_it_is_deployed(project, capsys):
+def test_the_probe_judges_what_is_deployed_not_what_is_committed(project):
     root, base, deployment = project
     head = commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
-    # X25519 stays on the edited line as the fallback, and the run says so.
-    args = ["--base-ref", base, "--probe", deployment.target,
-            "--allow-kept-classical"]
 
     deployment.deploy(base)                     # the commit exists but the old config is still live
-    code, receipt = verify(args, capsys)
-    assert code == 1 and "probe failed" in receipt["reasons"][0]
+    assert tp.probe(deployment.target, "localhost", 10, OPENSSL)["verdict"] == "fail"
 
     deployment.deploy(head)                     # now the migrated commit is what is running
-    code, receipt = verify(args, capsys)
-    assert code == 0 and receipt["verdict"] == "PASS"
-    assert receipt["evidence"] == "names and a live handshake"
-    assert receipt["probes"][0]["handshake"]["group"] == "X25519MLKEM768"
-    assert receipt["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256",
-                                    "count": 1, "now": "source"}]
+    r = tp.probe(deployment.target, "localhost", 10, OPENSSL)
+    assert r["verdict"] == "pass" and r["handshake"]["group"] == "X25519MLKEM768"
+
+    deployment.deploy(base)                     # a rollback is seen the same way
+    assert tp.probe(deployment.target, "localhost", 10, OPENSSL)["verdict"] == "fail"
 
 
-def test_a_rollback_is_caught(project, capsys):
+def test_an_unreachable_deployment_gets_no_verdict(project):
+    _root, _base, deployment = project          # nothing is listening
+    r = tp.probe(deployment.target, "localhost", 5, OPENSSL)
+    assert r["verdict"] == "indeterminate" and "no handshake completed" in r["reason"]
+
+
+def test_the_command_line_exit_codes_against_live_servers(project, capsys):
     root, base, deployment = project
-    hybrid = commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
-    rolled_back = commit(root, {"tls.conf": "groups X25519:P-256\n"}, "revert")
-    deployment.deploy(rolled_back)
-    code, receipt = verify(["--base-ref", hybrid, 
-                            "--probe", deployment.target], capsys)
-    assert code == 1
-    assert any("introduced" in r for r in receipt["reasons"])
-    assert any("removed" in r for r in receipt["reasons"])
-    assert any("probe failed" in r for r in receipt["reasons"])
-
-
-def test_an_unreachable_deployment_is_unverified_not_passed(project, capsys):
-    root, base, deployment = project
-    commit(root, {"tls.conf": "groups X25519MLKEM768:X25519\n"}, "hybrid key exchange")
-    code, receipt = verify(["--base-ref", base, 
-                            "--probe", deployment.target], capsys)   # nothing is listening
-    assert code == 3 and receipt["verdict"] == "UNVERIFIED"
+    deployment.deploy(base)
+    assert tp.main(["probe", deployment.target, "--servername", "localhost", "--openssl", OPENSSL]) == 1
+    head = commit(root, {"tls.conf": "groups X25519MLKEM768\n"}, "hybrid only")
+    deployment.deploy(head)
+    assert tp.main(["probe", deployment.target, "--servername", "localhost", "--openssl", OPENSSL]) == 0
+    deployment.stop()
+    assert tp.main(["probe", deployment.target, "--servername", "localhost", "--openssl", OPENSSL]) == 2
+    capsys.readouterr()
