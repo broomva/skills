@@ -152,12 +152,49 @@ def test_a_git_replacement_does_not_stand_in_for_the_commit_named(repo):
     assert inv["commit"] == real and ("jwt.py", "ES384") in names(inv) and "other.py" not in inv["files"]
 
 
-def test_git_location_variables_from_the_caller_do_not_reach_git(repo, monkeypatch, tmp_path):
+def test_no_git_variable_of_the_caller_reaches_git(repo, monkeypatch, tmp_path):
+    root, _ = repo
+    head = commit(root, {"more.py": "ES384\n"}, "second")
+    parent = git(root, "rev-parse", "HEAD^")
+    expected = ci.scan_commit(str(root), parent)
+    (tmp_path / "shallow").write_text(head + "\n")        # would hide the parent commit
+    trace = root / ".git" / "setup.trace"                 # would be written inside the repository
+    for name, value in {"GIT_INDEX_FILE": tmp_path / "no-such-index", "GIT_WORK_TREE": tmp_path,
+                        "GIT_DIR": tmp_path / "no-such-repository", "GIT_SHALLOW_FILE": tmp_path / "shallow",
+                        "GIT_TRACE_SETUP": trace, "GIT_TRACE": trace, "GIT_TRACE2": trace,
+                        "GIT_CONFIG_GLOBAL": tmp_path / "no-such-config", "GIT_NAMESPACE": "elsewhere"}.items():
+        monkeypatch.setenv(name, str(value))
+    assert ci.scan_commit(str(root), parent) == expected
+    assert not trace.exists()
+
+
+def test_a_name_that_stands_for_a_tree_or_a_file_is_not_a_commit(repo):
+    # "HEAD:dir" names a directory of the commit. With "^{commit}" appended to
+    # it, git looks for a path called "dir^{commit}", and one can exist.
+    root, _ = repo
+    commit(root, {"tree^{commit}/demo.py": "ES256\n", "tree/real.py": "RS256\n"})
+    for name in ("HEAD:tree", "HEAD:tree^{commit}", "HEAD^{tree}", "HEAD:app/main.py", "--all", "HEAD HEAD", ""):
+        with pytest.raises(ci.GitError):
+            ci.scan_commit(str(root), name)
+
+
+def test_a_tag_stands_for_its_commit(repo):
     root, head = repo
-    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "no-such-index"))
-    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path))
-    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-such-repository"))
-    assert ci.scan_commit(str(root), head)["commit"] == head
+    git(root, "tag", "-a", "v1", "-m", "release", head)
+    assert ci.scan_commit(str(root), "v1")["commit"] == head
+
+
+def test_a_subdirectory_named_as_the_repository_still_gives_the_whole_commit(repo):
+    root, head = repo
+    assert ci.scan_commit(str(root / "app"), head) == ci.scan_commit(str(root), head)
+
+
+def test_a_git_lfs_pointer_is_read_as_the_pointer(repo):
+    root, _ = repo
+    pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" + "0" * 64 + "\nsize 12345\n"
+    head = commit(root, {".gitattributes": "*.dat filter=lfs diff=lfs merge=lfs -text\n", "keys.dat": pointer})
+    inv = ci.scan_commit(str(root), head)
+    assert inv["files"]["keys.dat"] == "source" and not [f for f in inv["findings"] if f["path"] == "keys.dat"]
 
 
 def test_the_repository_is_left_byte_for_byte_alone(repo):
@@ -166,6 +203,17 @@ def test_the_repository_is_left_byte_for_byte_alone(repo):
     index = (root / ".git" / "index").read_bytes()
     ci.scan_commit(str(root), head)
     assert (root / ".git" / "index").read_bytes() == index and git(root, "status", "--porcelain") == ""
+
+
+def test_nothing_is_written_inside_the_repository(repo):
+    root, head = repo
+
+    def snapshot():
+        return sorted((str(p.relative_to(root)), p.stat().st_size, p.stat().st_mtime_ns)
+                      for p in root.rglob("*") if p.is_file())
+    before = snapshot()
+    ci.scan_commit(str(root), head)
+    assert snapshot() == before
 
 
 def test_a_bare_repository_is_read(repo, tmp_path):
@@ -251,8 +299,30 @@ def test_cli_exits_3_when_a_file_of_the_commit_could_not_be_read(repo, tmp_path)
     assert inv["files"] == {"app/main.py": "source", "deploy/tls.conf": "unreadable"}
 
 
-@pytest.mark.parametrize("case", ["no-such-commit", "not-a-commit", "empty", "looks-like-an-option",
-                                  "not-a-repository", "no-git"])
+def test_cli_exits_2_when_a_directory_of_the_commit_is_not_in_the_repository(repo, tmp_path):
+    # A clone made without trees cannot list the commit, so there is no
+    # inventory to write: an error, not an inventory with a hole.
+    root, head = repo
+    git(root, "config", "uploadpack.allowFilter", "true")
+    clone = tmp_path / "treeless"
+    git(tmp_path, "clone", "-q", "--filter=tree:1", "--no-checkout", f"file://{root}", str(clone))
+    out = tmp_path / "inv.json"
+    r = run_cli("scan", str(clone), "--commit", head, "--out", str(out))
+    assert r.returncode == 2 and "could not list every directory" in r.stderr and r.stdout == "" and not out.exists()
+
+
+def test_cli_exits_3_when_the_commit_holds_nothing_the_scanner_reads(repo, tmp_path):
+    root, _ = repo
+    git(root, "rm", "-q", "-r", "app", "deploy")
+    head = commit(root, {"package-lock.json": "RSA\n"})
+    out = tmp_path / "inv.json"
+    r = run_cli("scan", str(root), "--commit", head, "--out", str(out))
+    assert r.returncode == 3 and "no file was scanned" in r.stderr
+    assert json.loads(out.read_text())["files"] == {"package-lock.json": "lockfile"}
+
+
+@pytest.mark.parametrize("case", ["no-such-commit", "not-a-commit", "a-directory-of-the-commit", "empty",
+                                  "looks-like-an-option", "not-a-repository", "no-git"])
 def test_cli_exits_2_and_writes_nothing_when_the_commit_cannot_be_read(repo, tmp_path, case):
     root, head = repo
     out = tmp_path / "inv.json"
@@ -261,6 +331,8 @@ def test_cli_exits_2_and_writes_nothing_when_the_commit_cannot_be_read(repo, tmp
         what = "0" * 40
     elif case == "not-a-commit":
         what = git(root, "rev-parse", f"{head}:app/main.py")      # a file's id, not a commit's
+    elif case == "a-directory-of-the-commit":
+        what = "HEAD:app"
     elif case == "empty":
         what = ""
     elif case == "looks-like-an-option":
@@ -274,6 +346,16 @@ def test_cli_exits_2_and_writes_nothing_when_the_commit_cannot_be_read(repo, tmp
     r = run_cli("scan", where, "--commit", what, "--out", str(out), env=env)
     assert r.returncode == 2 and r.stderr.startswith("error:") and r.stdout == "" and not out.exists()
     assert str(tmp_path) not in r.stderr and head not in r.stderr
+
+
+def test_cli_with_tracing_switched_on_by_the_caller_writes_no_trace_and_names_no_path(repo, tmp_path):
+    root, head = repo
+    trace = root / ".git" / "setup.trace"
+    out = tmp_path / "inv.json"
+    r = run_cli("scan", str(root), "--commit", head, "--out", str(out),
+                env={**os.environ, "GIT_TRACE_SETUP": str(trace), "GIT_TRACE": "1", "GIT_TRACE2": "1"})
+    assert r.returncode == 0 and not trace.exists()
+    assert str(tmp_path) not in r.stderr + r.stdout + out.read_text()
 
 
 # --- the command line ---------------------------------------------------------

@@ -1,7 +1,7 @@
 {
   "skill": "post-quantum-migration",
   "version": 1,
-  "notes": "9 authored cases: 6 positive / 3 negative near-misses. Written with the skill on 2026-12-08 and not yet run through the eval runner, so they record intended routing, not measured routing.",
+  "notes": "9 authored cases: 6 positive / 3 negative near-misses. Written with the skill on 2026-12-08. Run once that day with scripts/skill_evals/runner.py (3 trials per case, the runner's default model, a CLI newer than the one the runner is verified against): 27 of 27 trials passed. One run on one model is a first measurement, not a guarantee of routing.",
   "cases": [
     {"id": "golden-01", "prompt": "make this service post-quantum ready and show me proof it worked", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
     {"id": "golden-02", "prompt": "where does this repo still use RSA or ECDSA? I need an inventory before we migrate", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},

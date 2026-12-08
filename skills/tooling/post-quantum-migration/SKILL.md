@@ -65,10 +65,14 @@ Keep the quotes around what you fill in.
 
 Exit 3 means the inventory has a hole: no file was scanned, or a file or a
 directory could not be read. With `--commit` that is a file whose content is
-not in this repository, as in a partial clone; the scanner does not fetch
-it. The inventory is still written, and
-`files_skipped` says what was missed. Exit 2 means bad arguments or a failure
-of the tool itself. It is never an answer: treat it as "not run".
+not in this repository, as in a partial clone; the scanner does not fetch it
+(git 2.45 or newer; an older git would). The inventory is still written, and
+`files_skipped` says what was missed.
+
+Exit 2 means there is no inventory: bad arguments, a commit git does not
+know, a name that stands for a directory or a file of a commit and not for a
+commit, a clone made without the commit's directories, or a failure of the
+tool itself. It is never an answer: treat it as "not run".
 
 Every finding has a `status`, and it describes the name, not the line.
 `quantum-vulnerable`, `legacy-protocol` and `pre-pq-protocol` (TLS 1.2) are
@@ -83,10 +87,13 @@ the inventory is of that commit and of nothing else:
 
 - every path in the commit's tree is in `files`, with `source` or `docs` if
   it was read and the reason if it was not, and the inventory records the
-  commit's full id under `commit`;
+  commit's full id under `commit`. That holds whichever directory of the
+  repository you name;
 - an uncommitted edit, an untracked or ignored file, a sparse checkout and a
   filesystem that cannot hold two names differing only in case change
-  nothing, because no file is read from disk;
+  nothing, because no file is read from disk. No `GIT_` variable of your
+  shell reaches git, a local `git replace` is ignored, and nothing is
+  written in the repository;
 - a file is read as git stores it. One kept in Git LFS is read as its
   pointer, and a filter that rewrites files on checkout is not applied;
 - a symbolic link and a submodule are entries of the tree: they are listed
@@ -380,9 +387,10 @@ list). Every other text file is source, `requirements.txt` and
 `CMakeLists.txt` included. A name in a code comment is still source.
 
 Only the matched name is written to the inventory, never the rest of its
-line. Every path in it is relative to the directory scanned, and no message
-the script prints repeats an argument or a path, so neither says where the
-tree is on your machine.
+line. Every path in it is relative to the root of the commit or of the
+directory scanned, and no message the script prints repeats a path or an
+argument, other than the id of the commit it scanned. So neither says where
+the tree is on your machine.
 
 ## Running the skill's own tests
 

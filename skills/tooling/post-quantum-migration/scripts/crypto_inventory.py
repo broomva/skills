@@ -321,11 +321,6 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
     return inv.result()
 
 
-# Variables that tell git WHERE the repository, its index or its objects are.
-# Inherited from the caller (a git hook sets several), they would point the
-# scan at something other than the repository it was given.
-_GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                      "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
 _GIT_TIMEOUT = 600
 _BATCH_BYTES = 32_000_000
 
@@ -335,11 +330,15 @@ class GitError(Exception):
 
 
 def _git(repo: str, *args: str, stdin: bytes | None = None) -> bytes:
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARS}
+    # No GIT_* variable of the caller reaches git. Some say where the
+    # repository, its index or its objects are (a git hook sets several), one
+    # moves the shallow boundary, and the tracing ones write files that name
+    # paths. The scan must read the repository it was given and write nothing.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     # A commit id must name that commit's own tree, not one a local
     # `git replace` substituted for it. And in a partial clone, reading must
     # not fetch: a file whose content is not here is reported as unreadable.
-    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
+    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
     try:
         done = subprocess.run(["git", "-C", repo, *args], capture_output=True, input=stdin,
                               timeout=_GIT_TIMEOUT, env=env)
@@ -366,6 +365,19 @@ def _read_blobs(repo: str, oids: list[str]) -> dict:
     return blobs
 
 
+def _resolve_commit(repo: str, name: str) -> str:
+    """The full id of the commit a name stands for. A name that stands for a
+    tree or a file ("HEAD:dir", "HEAD^{tree}") is refused. It is resolved
+    first and peeled second, by id: with "^{commit}" appended to the name
+    itself, "HEAD:dir" would look up a path called "dir^{commit}"."""
+    if name.startswith("-"):                      # git would take it for an option
+        raise GitError("rev-parse")
+    first = _git(repo, "rev-parse", "--verify", "--quiet", name).decode().strip()
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", first):
+        raise GitError("rev-parse")
+    return _git(repo, "rev-parse", "--verify", "--quiet", first + "^{commit}").decode().strip()
+
+
 def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> dict:
     """Inventory of one commit, read from git's object store.
 
@@ -376,13 +388,16 @@ def scan_commit(repo: str, commit: str, max_bytes: int = DEFAULT_MAX_BYTES) -> d
     `files_skipped` counts files, including each one under a skipped directory.
     A symbolic link and a submodule are entries of the tree and are listed,
     not followed. The inventory records the commit's full id.
+
+    A FILE whose content is not in this object store is listed as unreadable.
+    A DIRECTORY of the commit that is not here (a partial clone made without
+    trees) cannot be listed at all, and that is an error: GitError.
     """
-    if commit.startswith("-"):                    # git would take it for an option
-        raise GitError("rev-parse")
-    sha = _git(repo, "rev-parse", "--verify", "--quiet", commit + "^{commit}").decode().strip()
+    sha = _resolve_commit(repo, commit)
     inv = _Inventory(max_bytes)
     wanted = []
-    for record in _git(repo, "ls-tree", "-r", "-l", "-z", sha).split(b"\x00"):
+    # --full-tree: the whole commit, whichever directory of the repository was named.
+    for record in _git(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", sha).split(b"\x00"):
         if not record:
             continue
         meta, _, path = record.partition(b"\t")
@@ -470,8 +485,10 @@ def _main(argv: list[str] | None = None) -> int:
                 inv = scan_commit(args.root, args.commit, args.max_bytes)
             except GitError as failed:
                 # Neither the repository nor the commit is repeated.
-                reason = ("git does not know that commit in that repository" if failed.args == ("rev-parse",)
-                          else f"git {failed.args[0]} failed")
+                reason = {"rev-parse": "git does not know that commit in that repository",
+                          "ls-tree": "git could not list every directory of that commit; "
+                                     "a clone made without them cannot be inventoried",
+                          }.get(failed.args[0], f"git {failed.args[0]} failed")
                 print(f"error: {reason}", file=sys.stderr)
                 return 2
         text = json.dumps(inv, indent=2) + "\n"
@@ -509,8 +526,9 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = open(os.devnull, "w")         # nothing more can be written to the reader
         return 2
     except Exception as exc:  # noqa: BLE001
-        # No message of this tool repeats an argument or a path: what it prints
-        # is pasted into pull requests. So an exception is named, not quoted.
+        # No message of this tool repeats a path or an argument (the id of the
+        # commit it scanned excepted): what it prints is pasted into pull
+        # requests. So an exception is named, not quoted.
         frames = traceback.extract_tb(exc.__traceback__)
         where = f" at line {frames[-1].lineno} of {os.path.basename(frames[-1].filename)}" if frames else ""
         print(f"error: {type(exc).__name__}{where}", file=sys.stderr)
