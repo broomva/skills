@@ -10,6 +10,7 @@ from conftest import CLASSICAL_HANDSHAKE, HYBRID_HANDSHAKE
 
 CLEAN = {"introduced": 0, "resolved": 1, "resolved_file_absent": 0, "resolved_file_unread": 0,
          "remaining": 0, "protections_added": 1, "protections_removed": 0,
+         "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0,
          "classical_on_changed_lines": 0}
 OK_CMD = {"command": "true", "exit_code": 0, "outcome": "passed"}
 PASS_PROBE = {"target": "h:443", "verdict": "pass", "reason": "TLSv1.3 with X25519MLKEM768"}
@@ -38,8 +39,6 @@ def test_decide_passes_only_when_everything_was_observed_to_hold():
     (counts(resolved=0, protections_added=0), [OK_CMD], [PASS_PROBE], "nothing was resolved"),
     (counts(), [{"command": "make test", "exit_code": 1, "outcome": "failed"}], [PASS_PROBE],
      "test command failed"),
-    (counts(), [{"command": "make test", "exit_code": None, "outcome": "timed out"}], [PASS_PROBE],
-     "timed out"),
     (counts(), [OK_CMD], [{"target": "h:443", "verdict": "fail", "reason": "classical"}], "probe failed"),
 ])
 def test_decide_fails(diff, commands, probes, needle):
@@ -49,6 +48,12 @@ def test_decide_fails(diff, commands, probes, needle):
 
 @pytest.mark.parametrize("diff,commands,probes,needle", [
     (counts(), [], [PASS_PROBE], "no test command was run"),
+    # a command that did not finish showed nothing, which is not the same as showing a failure
+    (counts(), [{"command": "make test", "exit_code": None, "outcome": "timed out"}], [PASS_PROBE],
+     "test command timed out"),
+    (counts(switch_offs_removed=2), [OK_CMD], [PASS_PROBE], "2 switch-off(s)"),
+    (counts(files_no_longer_read=1), [OK_CMD], [PASS_PROBE], "not read at the head"),
+    (counts(files_unreadable=1), [OK_CMD], [PASS_PROBE], "could not be read from the repository"),
     (counts(), [OK_CMD], [], "no endpoint was probed"),
     (counts(), [OK_CMD], [{"target": "h:443", "verdict": "indeterminate", "reason": "no handshake"}],
      "could not determine"),
@@ -92,7 +97,10 @@ def test_decide_allow_removal_waives_a_deleted_file_and_a_bare_removal_and_nothi
 
     assert verdict(resolved_file_absent=1) == "PASS"
     assert verdict(protections_added=0) == "PASS"
+    assert verdict(switch_offs_removed=1) == "PASS"
     assert verdict(resolved_file_unread=1) == "UNVERIFIED"      # a file the scan stopped reading
+    assert verdict(files_no_longer_read=1) == "UNVERIFIED"
+    assert verdict(files_unreadable=1) == "UNVERIFIED"
     assert verdict(protections_removed=1) == "FAIL"
 
 
@@ -118,6 +126,11 @@ def test_run_command_records_the_exit_code_and_not_the_output():
     assert "output-marker" not in json.dumps(r)
     assert mv.run_command("true", 30)["outcome"] == "passed"
     assert mv.run_command("sleep 5", 0.2)["outcome"] == "timed out"
+
+
+def test_run_command_gives_the_command_no_input():
+    # `cat` returns at once on an empty stdin; on an inherited one it would wait for the caller.
+    assert mv.run_command("cat; true", 20)["outcome"] == "passed"
 
 
 # --- end to end in a git repository ----------------------------------------
@@ -215,6 +228,71 @@ def test_git_mode_a_classical_name_on_an_untouched_line_is_not_listed(repo, caps
     commit(root, {"tls.conf": "groups X25519:P-256\n# hybrid follows\nmore X25519MLKEM768\n"}, "append")
     code, receipt = verify(base, capsys, kept=False)
     assert code == 0 and receipt["classical_on_changed_lines"] == []
+
+
+def test_git_mode_respelling_the_fallback_that_stays_is_not_a_new_use(repo, capsys):
+    root, base = repo
+    base = commit(root, {"openssl.cnf": "Groups = x25519:secp256r1\n"}, "lower-case group names")
+    commit(root, {"openssl.cnf": "Groups = X25519MLKEM768:X25519:secp256r1\n"}, "hybrid first, respelled")
+    code, receipt = verify(base, capsys)
+    assert code == 0 and receipt["diff"]["introduced"] == 0 and receipt["diff"]["protections_added"] == 1
+
+
+def test_git_mode_a_name_that_is_switched_off_is_not_a_protection(repo, capsys):
+    root, base = repo
+    commit(root, {"tls.conf": "groups default\ndisable_mlkem = true\n"}, "nothing post-quantum is in use")
+    code, receipt = verify(base, capsys)
+    assert code == 3 and receipt["diff"]["protections_added"] == 0
+    assert any("nothing hybrid or post-quantum was added" in r for r in receipt["reasons"])
+
+
+def test_git_mode_a_removed_switch_off_is_unverified_until_claimed(repo, capsys):
+    # The head drops the line that refused SSLv3 and TLS 1.0. Whether something
+    # stricter replaced it is not something the scanner can tell.
+    root, base = repo
+    base = commit(root, {"tls.py": "ctx.options |= ssl.OP_NO_SSLv3 | ssl.OP_NO_TLSv1\n"}, "old protocols refused")
+    commit(root, {**HYBRID, "tls.py": "ctx = make_context()\n"}, "hybrid, and the refusals are gone")
+    code, receipt = verify(base, capsys)
+    assert code == 3 and "2 switch-off(s)" in receipt["reasons"][0]
+    assert sorted(r["match"] for r in receipt["switch_offs_removed"]) == ["SSLv3", "TLSv1"]
+    assert verify(base, capsys, "--allow-removal")[0] == 0
+
+
+def test_git_mode_a_file_that_turned_binary_blocks_a_pass_even_with_no_finding_in_it(repo, capsys):
+    root, base = repo
+    commit(root, {**HYBRID, "app.py": b"print('ok')\nalgorithm = 'RS256'\n\x00"}, "hybrid, and app.py is now binary")
+    code, receipt = verify(base, capsys, "--allow-removal")
+    assert code == 3 and "not read at the head" in receipt["reasons"][0]
+    assert receipt["files_no_longer_read"] == [{"path": "app.py", "now": "binary"}]
+
+
+def test_git_mode_a_blob_that_cannot_be_read_blocks_a_pass(repo, capsys):
+    root, base = repo
+    commit(root, {**HYBRID, "new.conf": "algorithm = RSA-in-an-object-that-will-go-missing\n"}, "hybrid")
+    oid = git(root, "rev-parse", "HEAD:new.conf")
+    os.remove(root / ".git" / "objects" / oid[:2] / oid[2:])
+    code, receipt = verify(base, capsys)
+    assert code in (2, 3)                         # never a PASS, and never a FAIL it did not observe
+    if code == 3:
+        assert receipt["files_unreadable"] == ["after: new.conf"]
+
+
+def test_git_mode_a_test_command_that_changes_the_tree_is_caught(repo, capsys):
+    root, base = repo
+    commit(root, HYBRID, "hybrid")
+    code, receipt = run(["--base-ref", base, "--test-cmd", "echo 'groups X25519' > tls.conf", *NO_PROBE, *KEPT],
+                        capsys)
+    assert code == 3 and "tracked files differ" in receipt["reasons"][0]
+
+
+def test_git_mode_the_size_limit_applies_to_both_commits(repo, capsys):
+    root, base = repo
+    base = commit(root, {"big.py": "alg = 'RS256'\n" + "#" * 2000}, "a file over the limit used below")
+    commit(root, HYBRID, "hybrid")
+    code, receipt = verify(base, capsys, "--max-bytes", "1000")
+    assert code == 0
+    assert receipt["coverage"]["before"]["files_skipped"] == receipt["coverage"]["after"]["files_skipped"] \
+        == {"too-large": 1}
 
 
 # The base is where the branch started, not wherever the base branch is now.
@@ -444,6 +522,7 @@ def test_git_mode_runs_the_probe(repo, capsys, fake_openssl, monkeypatch):
     monkeypatch.setenv("FAKE_SCLIENT", CLASSICAL_HANDSHAKE)
     code, receipt = run(args, capsys)
     assert code == 1 and "probe failed" in receipt["reasons"][0]
+    assert receipt["evidence"] == "names and tests only"        # a probe that failed is not evidence
 
 
 # --- errors are exit 2, never a verdict ------------------------------------
@@ -456,6 +535,8 @@ def test_git_mode_runs_the_probe(repo, capsys, fake_openssl, monkeypatch):
     (["--base-ref", "HEAD", "--no-probe", " "], "--no-probe needs a reason"),
     (["--base-ref", "HEAD", "--no-probe", "none", "--probe", "h"], "cannot be combined"),
     (["--base-ref", "HEAD", "--probe", "example.test:https"], "not a probe target"),
+    (["--base-ref", "HEAD", "--timeout", "0"], "must be greater than zero"),
+    (["--base-ref", "HEAD", "--probe-timeout", "-1"], "must be greater than zero"),
 ])
 def test_git_mode_usage_errors(repo, capsys, extra, needle):
     assert mv.main(extra + ["--test-cmd", "true"]) == 2

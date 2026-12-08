@@ -67,38 +67,48 @@ arm "longer names mask shorter ones" crypto_inventory.py \
 
 arm "only the matched token is recorded" crypto_inventory.py \
   "$T::test_scan_never_records_the_rest_of_the_line" \
-  '"status": status, "match": m.group(0)})' '"status": status, "match": line})'
+  '"category": cat, "status": status, "match": m.group(0)}' '"category": cat, "status": status, "match": line}'
 
 arm "a name after a lower-case letter is still a name" crypto_inventory.py \
   "$T::test_rule_finds" \
   '_BU = r"(?<![A-Z0-9])"' '_BU = r"(?<![A-Za-z0-9])"'
 
-arm "a no_ or no- prefix switches a name off" crypto_inventory.py \
-  "$T::test_rule_stays_silent" \
-  'if _NO_PREFIX.search(before):' 'if False:'
+OFF="$T::test_a_name_that_is_switched_off_is_recorded_but_is_not_a_use"
 
-arm "a ! in a cipher string switches a name off" crypto_inventory.py \
-  "$T::test_rule_stays_silent" \
-  'if _BANG.search(before) and _ITEM_END.match(masked, m.end()):' 'if False:'
+arm "a no, disable or without prefix switches a name off" crypto_inventory.py "$OFF" \
+  'if _OFF_PREFIX.search(before):' 'if False:'
 
-arm "a ! before a call is a use, not a switch" crypto_inventory.py \
-  "$T::test_rule_finds" \
-  'if _BANG.search(before) and _ITEM_END.match(masked, m.end()):' 'if _BANG.search(before):'
+arm "a switched-off item is not a use" crypto_inventory.py "$OFF" \
+  'if any(start <= m.start() and m.end() <= end for start, end in spans):' 'if False:'
 
-arm "a lone hyphen switches off the v spellings" crypto_inventory.py \
-  "$T::test_rule_stays_silent" \
+arm "a switched-off name is recorded, not dropped" crypto_inventory.py "$OFF" \
+  'finding.update(status=SWITCHED_OFF, of=status)' 'continue'
+
+arm "a lone hyphen switches off the v spellings" crypto_inventory.py "$OFF" \
   'return hyphen_form and bool(_LONE_HYPHEN.search(before))' 'return False'
+
+arm "a lone hyphen switches off a group name" crypto_inventory.py "$OFF" \
+  'hyphen_form = status in PROTECTED or (rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V"))' \
+  'hyphen_form = rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V")'
 
 arm "a lone hyphen does not switch off an openssl option" crypto_inventory.py \
   "$T::test_rule_finds" \
-  'hyphen_form = rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V")' 'hyphen_form = rid in _PROTOCOL_RULES'
+  'hyphen_form = status in PROTECTED or (rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V"))' \
+  'hyphen_form = status in PROTECTED or rid in _PROTOCOL_RULES'
 
-arm "a blob of base64 is not read for names" crypto_inventory.py \
-  "$T::test_a_base64_or_hex_blob_is_not_read_for_names" \
-  'masked = _BLOB.sub(lambda m: "\x00" * len(m.group(0)), line)' 'masked = line'
+arm "a deny list ends at the next option" crypto_inventory.py \
+  "$T::test_an_exemption_stops_at_the_end_of_its_item" \
+  '|\s--?[A-Za-z])")' ')")'
 
-arm "an OpenSSH list that removes is a deny list" crypto_inventory.py \
-  "$T::test_rule_stays_silent" \
+arm "a ! item must end at a list separator" crypto_inventory.py \
+  "$T::test_rule_finds" \
+  '(?P<off>[A-Za-z0-9_+@-]+)(?=$|[:\s\"'"'"';,])"),' '(?P<off>[A-Za-z0-9_+@-]+)"),'
+
+arm "random data does not spell a protection" crypto_inventory.py \
+  "$T::test_random_data_does_not_spell_a_protection" \
+  'r"(?i)" + _BL + r"HQC(?:[-_]?(?:128|192|256))?" + _X),' '_BU + r"HQC" + _L),'
+
+arm "an OpenSSH list that removes is a deny list" crypto_inventory.py "$OFF" \
   '(?:KexAlgorithms|HostKeyAlgorithms|' '(?:NoSuchSetting|'
 
 arm "a notes file is prose" crypto_inventory.py \
@@ -107,19 +117,43 @@ arm "a notes file is prose" crypto_inventory.py \
 
 arm "UTF-16 text is read" crypto_inventory.py \
   "$T::test_utf16_text_with_a_byte_order_mark_is_read" \
-  'if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):      # UTF-16 with a byte-order mark is text' 'if False:'
+  'elif raw[:2] in (b"\xff\xfe", b"\xfe\xff"):' 'elif False:'
+
+arm "UTF-32 text is read" crypto_inventory.py \
+  "$T::test_utf32_text_with_a_byte_order_mark_is_read" \
+  'if raw[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"):' 'if False:'
+
+arm "the binary test reads the first 8192 bytes" crypto_inventory.py \
+  "$T::test_a_nul_byte_in_the_first_8192_bytes_makes_a_file_binary" \
+  'elif b"\x00" in raw[:8192]:' 'elif b"\x00" in raw[:100]:'
+
+arm "a file of exactly the size limit is read" crypto_inventory.py \
+  "$T::test_a_file_of_exactly_the_size_limit_is_read" \
+  'if size is not None and size > self.max_bytes:' 'if size is not None and size >= self.max_bytes:'
+
+arm "a nested repository is not read" crypto_inventory.py \
+  "$T::test_scan_does_not_read_a_nested_repository" \
+  'elif os.path.lexists(os.path.join(dirpath, d, ".git")):' 'elif False:'
+
+arm "respelling a name is not a change" crypto_inventory.py \
+  "$T::test_diff_respelling_a_name_that_stays_is_not_a_change" \
+  'return (f["path"], f["rule"], re.sub(r"[\s_.-]", "", f["match"]).lower())' 'return (f["path"], f["rule"], f["match"])'
+
+arm "a removed switch-off is counted" crypto_inventory.py \
+  "$T::test_diff_reports_a_switch_off_that_was_removed" \
+  '"switch_offs_removed": sum((b_off - a_off).values()),' '"switch_offs_removed": 0,'
+
+arm "only a switched-off classical name is hardening" crypto_inventory.py \
+  "$T::test_diff_reports_a_switch_off_that_was_removed" \
+  'return f["status"] == SWITCHED_OFF and f.get("of") in NEEDS_MIGRATION' 'return f["status"] == SWITCHED_OFF'
+
+arm "a file the scan stopped reading is listed" crypto_inventory.py \
+  "$T::test_diff_lists_a_file_the_scan_stopped_reading_even_with_no_finding_in_it" \
+  'if state not in ("source", "docs") and before["files"].get(path) in ("source", "docs")]' 'if False]'
 
 arm "a symlinked directory is counted and not followed" crypto_inventory.py \
   "$T::test_scan_does_not_follow_a_symlinked_directory" \
   'elif os.path.islink(os.path.join(dirpath, d)):' 'elif False:'
-
-arm "what a deny list names is not a finding" crypto_inventory.py \
-  "$T::test_rule_stays_silent" \
-  'if deny and m.start() >= deny.end():' 'if False:'
-
-arm "a deny list exempts only what follows its key" crypto_inventory.py \
-  "$T::test_rule_finds" \
-  'if deny and m.start() >= deny.end():' 'if deny:'
 
 arm "the fast path is checked against the slow one" crypto_inventory.py \
   "$T::test_the_fast_path_never_hides_a_finding" \
@@ -155,7 +189,7 @@ arm "the diff reports what was introduced" crypto_inventory.py \
 
 arm "docs do not count as introduced" crypto_inventory.py \
   "$T::test_diff_ignores_findings_in_docs" \
-  'if f["surface"] == "source" and f["status"] in statuses)' 'if f["status"] in statuses)'
+  'if f["surface"] == "source" and wanted(f):' 'if wanted(f):'
 
 arm "the diff says what became of a resolved finding's file" crypto_inventory.py \
   "$T::test_diff_says_what_became_of_the_file_a_finding_left" \
@@ -187,6 +221,18 @@ arm "TLS 1.2 with no group named still fails" tls_probe.py \
 arm "only an https URL is a target" tls_probe.py \
   "$T::test_parse_target_refuses_what_it_does_not_understand" \
   'if url.scheme.lower() != "https":' 'if False:'
+
+arm "a port is digits only" tls_probe.py \
+  "$T::test_parse_target_refuses_what_it_does_not_understand" \
+  'if not re.fullmatch(r"[0-9]{1,5}", digits):       # int() would accept "4_43" and " 443"' 'if False:'
+
+arm "brackets must close" tls_probe.py \
+  "$T::test_parse_target_refuses_what_it_does_not_understand" \
+  'if not bracket or (rest and not rest.startswith(":")):' 'if rest and not rest.startswith(":"):'
+
+arm "one post-quantum certificate ends the classical-chain note" tls_probe.py \
+  "$T::test_classify_notes_where_a_p256_key_sits_in_the_chain" \
+  'if chain and all(c.get("key_algorithm")' 'if chain and any(c.get("key_algorithm")'
 
 arm "no verdict from a client that cannot ask" tls_probe.py \
   "$T::test_probe_refuses_a_verdict_when_the_client_cannot_offer_a_pq_group" \
@@ -230,6 +276,38 @@ arm "a removed protection fails the receipt" migration_verify.py \
 arm "a failed test command fails the receipt" migration_verify.py \
   "$T::test_git_mode_fails_when_the_projects_tests_fail" \
   'if cmd["outcome"] != "passed":' 'if False:'
+
+arm "a test that timed out is not a failure" migration_verify.py \
+  "$T::test_decide_is_unverified_when_something_was_not_checked" \
+  'if cmd["outcome"] == "timed out":        # it did not finish, so it showed nothing' 'if False:'
+
+arm "a removed switch-off means unverified until claimed" migration_verify.py \
+  "$T::test_git_mode_a_removed_switch_off_is_unverified_until_claimed" \
+  'if c["switch_offs_removed"] and not allow_removal:' 'if False:'
+
+arm "a file no longer read means unverified" migration_verify.py \
+  "$T::test_git_mode_a_file_that_turned_binary_blocks_a_pass_even_with_no_finding_in_it" \
+  'if c["files_no_longer_read"]:' 'if False:'
+
+arm "an unreadable file means unverified" migration_verify.py \
+  "$T::test_decide_is_unverified_when_something_was_not_checked" \
+  'if c["files_unreadable"]:' 'if False:'
+
+arm "a timeout must be positive" migration_verify.py \
+  "$T::test_git_mode_usage_errors" \
+  'if args.timeout <= 0 or args.probe_timeout <= 0:' 'if False:'
+
+arm "a failed probe is not live evidence" migration_verify.py \
+  "$T::test_git_mode_runs_the_probe" \
+  'live = any(p["verdict"] == "pass" for p in probes)' 'live = bool(probes)'
+
+arm "the size limit applies to the base commit too" migration_verify.py \
+  "$T::test_git_mode_the_size_limit_applies_to_both_commits" \
+  'before, base_oids = inventory_at(top, base, excludes, args.max_bytes)' 'before, base_oids = inventory_at(top, base, excludes)'
+
+arm "the working tree is checked" migration_verify.py \
+  "$T::test_git_mode_a_test_command_that_changes_the_tree_is_caught" \
+  'gaps += working_tree_gaps(top, head)' 'pass'
 
 arm "no tests means unverified" migration_verify.py \
   "$T::test_decide_is_unverified_when_something_was_not_checked" \

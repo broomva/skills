@@ -27,6 +27,7 @@ import fnmatch
 import json
 import os
 import re
+import stat
 import sys
 from collections import Counter
 
@@ -35,6 +36,9 @@ SCHEMA = "post-quantum-migration/inventory/1"
 # Statuses that mean "this still has to move".
 NEEDS_MIGRATION = ("quantum-vulnerable", "legacy-protocol", "pre-pq-protocol")
 PROTECTED = ("hybrid", "post-quantum")
+# A name that the text switches OFF. It is recorded, with the rule's own status
+# under "of", but it is neither a use nor a protection.
+SWITCHED_OFF = "switched-off"
 
 # Rules run in this order. A span one rule matched is masked before the next
 # rule runs, so "SecP256r1MLKEM768" is one hybrid finding and not also a P-256
@@ -77,9 +81,9 @@ RULES = [
      r"(?i)" + _BL + r"HQC(?:[-_]?(?:128|192|256))?" + _X),
     ("legacy-tls", "TLS 1.1 or older, or SSL", "protocol", "legacy-protocol",
      r"(?i)" + _BL + r"(?:TLS[ _-]?v?1(?:[._-][01](?!\d)|(?![._-]?\d))|TLSv?1[01](?!\d)|Version(?:TLS1[01]|SSL30)|"
-     r"SSL[ _-]?v?[23](?:[._]?0)?)" + _X),
+     r"TLS[ _-]?VERSION[ _=:\"']{1,3}1(?:[._][01](?!\d)|(?![._]?\d))|SSL[ _-]?v?[23](?:[._]?0)?)" + _X),
     ("tls-1.2", "TLS 1.2", "protocol", "pre-pq-protocol",
-     r"(?i)" + _BL + r"(?:TLS[ _-]?v?1[._-]2|TLSv?12|VersionTLS12)" + _X),
+     r"(?i)" + _BL + r"(?:TLS[ _-]?v?1[._-]2|TLSv?12|VersionTLS12|TLS[ _-]?VERSION[ _=:\"']{1,3}1[._]2)" + _X),
     ("private-key-block", "private key in the tree", "key-material", "quantum-vulnerable",
      r"-----BEGIN (?:RSA|EC|DSA) PRIVATE KEY-----"),
     ("jwt-alg", "RSA or ECDSA token signature", "token-alg", "quantum-vulnerable",
@@ -101,42 +105,45 @@ RULES = [
     # "EC" and "DH" alone are too short to match anywhere, so they are read
     # only in the three places that name a key family with them.
     ("key-family-name", "EC or DH key family", "public-key", "quantum-vulnerable",
-     r"""(?:getInstance\(\s*["'](?:EC|DH|XDH|XEC)["']|-algorithm\s+(?:EC|DH)(?![A-Za-z0-9])|"""
-     r"""["']?kty["']?\s*[:=]\s*["']?(?:EC|OKP)(?![A-Za-z0-9]))"""),
+     r"""(?:getInstance\(\s*["'](?i:EC|DH|XDH|XEC)["']|-algorithm\s+(?i:EC|DH)(?![A-Za-z0-9])|"""
+     r"""KEYTYPE_(?:EC|DH)(?![A-Za-z0-9])|["']?kty["']?\s*[:=]\s*["']?(?:EC|OKP)(?![A-Za-z0-9]))"""),
     ("finite-field-dh", "Diffie-Hellman", "key-exchange", "quantum-vulnerable",
      r"(?:" + _BU + r"(?:Diffie[-_ ]?[Hh]ellman(?:-group\d+)?|DHE)|"
      + _BL + r"(?:diffie[-_ ]?[Hh]ellman(?:-group\d+)?|ffdhe\d{4}|dhparams?))" + _X),
     ("dsa", "DSA", "signature", "quantum-vulnerable",
-     r"(?:(?<![A-Z0-9-])(?:DSA|DSS)(?=[A-Z][a-z])|"
+     r"(?:(?<![A-Z0-9-])(?:DSA|DSS)(?=[A-Z][a-z])|(?<=_)DSS(?=_)|"
      r"(?:(?<![A-Z0-9-])DSA|(?<![A-Za-z0-9-])(?:dsa|gendsa)|" + _BL + r"ssh-dss)" + _X + r")"),
     ("rsa", "RSA", "public-key", "quantum-vulnerable",
      r"(?:" + _BU + r"(?:RSA|Rsa(?=[A-Z]))|" + _BL + r"(?:rsa|genrsa))" + _L),
 ]
 _COMPILED = [(rid, fam, cat, status, re.compile(pat)) for rid, fam, cat, status, pat in RULES]
 
-# A name that is being switched OFF is not a use of it.
-#   "ssl.OP_NO_TLSv1_1", "-no_tls1", "no-sslv3"          a no_ or no- prefix
-#   "HIGH:!aNULL:!kRSA:!SSLv3"                           "!" in a cipher string
-#   "SSLProtocol all -SSLv3 -TLSv1"                      a lone hyphen, for the
-#       protocol spellings with a "v" only: "openssl s_client -tls1_2" and
-#       "curl --tlsv1.2" select a version, they do not switch it off
+# A name that is being switched OFF is not a use of it. Each form below is
+# scoped to the item it switches off and no further, because an exemption that
+# reaches past its item hides whatever real use follows on the same line.
+#
+#   "ssl.OP_NO_TLSv1_1", "-no_tls1", "no-sslv3", "disable_mlkem"
+#       a no / disable / without prefix, on the name it is attached to
+#   "HIGH:!aNULL:!ECDHE-RSA-AES128-SHA"
+#       "!" in a cipher string: that one item, which must end at a list
+#       separator. "if (!RSA_verify(sig))" is a use.
+#   "SSLProtocol all -SSLv3", "Protocol=-TLSv1.2", "Groups = -X25519MLKEM768"
+#       a lone hyphen, for the protocol spellings with a "v" and for group
+#       names. "openssl s_client -tls1_2" and "curl --tlsv1.2" SELECT a version.
+#   "jdk.tls.disabledAlgorithms=SSLv3, RSA keySize < 2048"
+#       the value of a deny list, up to a quote, a ";" or the next option
+#   "KexAlgorithms -diffie-hellman-group1-sha1,ssh-rsa"
+#       an OpenSSH list that starts with "-": that one list
 _PROTOCOL_RULES = frozenset({"legacy-tls", "tls-1.2"})
-_NO_PREFIX = re.compile(r"(?i)(?<![A-Za-z0-9])no[_-]$")
-# "!" counts only where a cipher string puts it: after a separator, and with
-# the name ending the list item. "if (!RSA_verify(sig))" is a use.
-_BANG = re.compile(r"(?:^|[\s:\"',=])![ak]?$")
-_ITEM_END = re.compile(r"$|[:\s\"';,]")
-_LONE_HYPHEN = re.compile(r"(?:^|[\s,:+(\"'])-$")
-# Everything after the key of a deny list names what is refused, so none of it
-# is a finding: "jdk.tls.disabledAlgorithms=SSLv3, RSA keySize < 2048", and an
-# OpenSSH list that starts with "-", which removes what follows from the default.
-_DENY_LIST = re.compile(
-    r"(?i)(?:disabled?Algorithms[\"']?\s*[=:,]|"
-    r"(?<![A-Za-z])(?:KexAlgorithms|HostKeyAlgorithms|PubkeyAccepted(?:Algorithms|KeyTypes)|"
-    r"HostbasedAccepted(?:Algorithms|KeyTypes)|CASignatureAlgorithms)[ \t=]+-)")
-# A long unbroken run of base64 or hex is data. Three letters of it will spell
-# an algorithm by chance, so the run is blanked before the rules read the line.
-_BLOB = re.compile(r"[A-Za-z0-9+/]{64,}")
+_OFF_PREFIX = re.compile(r"(?i)(?<![A-Za-z0-9])(?:no|disabled?|without)[_-]$")
+_LONE_HYPHEN = re.compile(r"(?:^|[\s,:+(\"'=])-$")
+_OFF_SPANS = (
+    re.compile(r"(?:^|(?<=[\s:\"',=]))!(?P<off>[A-Za-z0-9_+@-]+)(?=$|[:\s\"';,])"),
+    re.compile(r"(?i)disabled?Algorithms[\"']?\s*[=:,]\s*[\"']?(?P<off>.*?)(?=$|[\"';)]|\s--?[A-Za-z])"),
+    re.compile(r"(?i)(?<![A-Za-z])(?:KexAlgorithms|HostKeyAlgorithms|PubkeyAccepted(?:Algorithms|KeyTypes)|"
+               r"HostbasedAccepted(?:Algorithms|KeyTypes)|CASignatureAlgorithms)[ \t=]+(?P<off>-[^\s\"']*)"),
+)
+_WINDOW = 24      # how far back a prefix can reach; keeps a long line linear
 
 # Never read, wherever they sit in the tree: version control, dependency,
 # build-output and cache directories.
@@ -167,42 +174,44 @@ _CHUNK_BYTES = 32_000_000
 _CANDIDATE = re.compile(
     r"(?i)rsa|dsa|dss|ecdh|25519|448|kyber|kem|sntrup|dilithium|sphincs|xmss|hqc|tls|"
     r"ssl[ _-]?v?[23]|private key|[rpe]s(?:256|384|512)|p[-_]?(?:224|256|384|521)|sec[pt]\d|"
-    r"prime256|brainpool|getinstance|-algorithm|kty|hellman|dhe|dhparam")
+    r"prime256|brainpool|getinstance|-algorithm|keytype_|kty|hellman|dhe|dhparam")
 
 
-def _switched_off(rid: str, masked: str, m: re.Match) -> bool:
-    before = masked[:m.start()]
-    if _NO_PREFIX.search(before):
+def _switched_off(rid: str, status: str, masked: str, m: re.Match, spans: list) -> bool:
+    if any(start <= m.start() and m.end() <= end for start, end in spans):
         return True
-    if _BANG.search(before) and _ITEM_END.match(masked, m.end()):
+    before = masked[max(0, m.start() - _WINDOW):m.start()]
+    if _OFF_PREFIX.search(before):
         return True
-    hyphen_form = rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V")
+    hyphen_form = status in PROTECTED or (rid in _PROTOCOL_RULES and m.group(0)[3:4] in ("v", "V"))
     return hyphen_form and bool(_LONE_HYPHEN.search(before))
 
 
 def _scan_line(line: str, lineno: int) -> list[dict]:
     """Every rule, in order, over one line."""
     out = []
-    masked = _BLOB.sub(lambda m: "\x00" * len(m.group(0)), line)
-    deny = _DENY_LIST.search(masked)
+    masked = line
+    spans = None
     for rid, fam, cat, status, rx in _COMPILED:
         hits = list(rx.finditer(masked))
         if not hits:
             continue
+        if spans is None:
+            spans = [m.span("off") for pattern in _OFF_SPANS for m in pattern.finditer(line)]
         for m in hits:
-            if deny and m.start() >= deny.end():
-                continue
-            if _switched_off(rid, masked, m):
-                continue
-            out.append({"line": lineno, "col": m.start() + 1, "rule": rid, "family": fam,
-                        "category": cat, "status": status, "match": m.group(0)})
+            finding = {"line": lineno, "col": m.start() + 1, "rule": rid, "family": fam,
+                       "category": cat, "status": status, "match": m.group(0)}
+            if _switched_off(rid, status, masked, m, spans):
+                finding.update(status=SWITCHED_OFF, of=status)
+            out.append(finding)
         # Mask what this rule consumed so a later rule cannot re-read it.
         masked = rx.sub(lambda m: "\x00" * len(m.group(0)), masked)
     return out
 
 
 def scan_text(text: str) -> list[dict]:
-    """Findings in one file's text. Each is {line, col, rule, family, category, status, match}."""
+    """Findings in one file's text. Each is {line, col, rule, family, category, status, match};
+    a name that is being switched off has status "switched-off" and the rule's own status under "of"."""
     if not _CANDIDATE.search(text):
         return []
     out = []
@@ -215,16 +224,15 @@ def scan_text(text: str) -> list[dict]:
 
 
 def _matching_exclude(rel: str, excludes: tuple[str, ...]) -> str | None:
-    """The first pattern that covers this path. A pattern with no glob
-    character names a file or a directory and everything under it."""
+    """The first pattern that covers this path. A pattern names a file, or a
+    directory and everything under it; one with a glob character is also
+    tried as a glob, so a literal "app/[id]" still works."""
     for pattern in excludes:
-        if any(ch in pattern for ch in "*?["):
-            if fnmatch.fnmatch(rel, pattern):
-                return pattern
-        else:
-            prefix = pattern.rstrip("/")
-            if rel == prefix or rel.startswith(prefix + "/"):
-                return pattern
+        prefix = pattern.rstrip("/")
+        if rel == prefix or rel.startswith(prefix + "/"):
+            return pattern
+        if any(ch in pattern for ch in "*?[") and fnmatch.fnmatch(rel, pattern):
+            return pattern
     return None
 
 
@@ -266,7 +274,12 @@ class _Inventory:
         return None
 
     def add(self, rel: str, raw: bytes) -> None:
-        if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):      # UTF-16 with a byte-order mark is text
+        # Text in UTF-32 or UTF-16 is full of NUL bytes, so a byte-order mark
+        # is checked before the binary test. UTF-32 first: its little-endian
+        # mark begins with the UTF-16 one.
+        if raw[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"):
+            text = raw.decode("utf-32", errors="replace")
+        elif raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
             text = raw.decode("utf-16", errors="replace")
         elif b"\x00" in raw[:8192]:
             self.skip(rel, "binary")
@@ -283,13 +296,16 @@ class _Inventory:
     def result(self) -> dict:
         self.findings.sort(key=lambda f: (f["path"], f["line"], f["col"], f["rule"]))
         by_status = Counter(f["status"] for f in self.findings if f["surface"] == "source")
+        by_status.pop(SWITCHED_OFF, None)
+        switched_off = sum(1 for f in self.findings
+                           if f["surface"] == "source" and f["status"] == SWITCHED_OFF)
         return {
             "schema": SCHEMA,
             "excludes": list(self.excludes),
             "excludes_unmatched": sorted(set(self.excludes) - self.used_excludes),
             "files_scanned": sum(1 for state in self.files.values() if state in ("source", "docs")),
             "files_skipped": dict(sorted(self.skipped.items())),
-            "summary": {"source": dict(sorted(by_status.items())),
+            "summary": {"source": dict(sorted(by_status.items())), "switched_off": switched_off,
                         "docs": sum(1 for f in self.findings if f["surface"] == "docs")},
             # path -> "source", "docs", or the reason it was not read
             "files": dict(sorted(self.files.items())),
@@ -302,7 +318,8 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str
 
     `excludes` are recorded in the inventory, and two inventories taken with
     different excludes cannot be compared. `files_skipped` counts what was not
-    read, by reason. A skipped DIRECTORY counts once whatever it holds, and
+    read, by reason. A skipped DIRECTORY (one in SKIP_DIRS, a symlink, a
+    nested repository such as a submodule) counts once whatever it holds, and
     the files under it are not listed in `files`.
     """
     root = os.path.abspath(root)
@@ -316,6 +333,8 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str
                 inv.skip(None, "excluded-directory")
             elif os.path.islink(os.path.join(dirpath, d)):
                 inv.skip(None, "symlink")
+            elif os.path.lexists(os.path.join(dirpath, d, ".git")):
+                inv.skip(None, "nested-repository")       # a submodule, or another checkout
             else:
                 kept.append(d)
         dirnames[:] = kept
@@ -326,7 +345,11 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str
                 inv.skip(rel, "symlink")
                 continue
             try:
-                reason = inv.skip_reason(rel, os.path.getsize(path))
+                info = os.stat(path)
+                if not stat.S_ISREG(info.st_mode):         # a pipe or a device would block a read
+                    inv.skip(rel, "not-a-regular-file")
+                    continue
+                reason = inv.skip_reason(rel, info.st_size)
                 if reason:
                     inv.skip(rel, reason)
                     continue
@@ -377,10 +400,12 @@ def scan_blobs(entries, read, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tupl
 
 def _key(f: dict) -> tuple:
     # Line numbers move when a file is edited, so identity is where and what,
-    # counted as a multiset. A renamed file therefore reads as introduced in
-    # the new path and resolved in the old one; that is deliberate, because the
-    # alternative is guessing that two files are the same file.
-    return (f["path"], f["rule"], f["match"])
+    # counted as a multiset. Case and separators are ignored, so respelling a
+    # name that stays ("x25519" to "X25519") is not one use gone and one added.
+    # A renamed file reads as introduced in the new path and resolved in the
+    # old one; that is deliberate, because the alternative is guessing that
+    # two files are the same file.
+    return (f["path"], f["rule"], re.sub(r"[\s_.-]", "", f["match"]).lower())
 
 
 def check_inventory(inv, name: str) -> None:
@@ -405,20 +430,43 @@ def diff_inventories(before: dict, after: dict) -> dict:
     if before.get("excludes", []) != after.get("excludes", []):
         raise ValueError("the two inventories were taken with different excludes")
 
-    def bag(inv, statuses):
-        return Counter(_key(f) for f in inv["findings"]
-                       if f["surface"] == "source" and f["status"] in statuses)
+    spelled = {}          # key -> the spelling to show for it
+
+    def bag(inv, wanted):
+        counter = Counter()
+        for f in inv["findings"]:
+            if f["surface"] == "source" and wanted(f):
+                counter[_key(f)] += 1
+                spelled.setdefault(_key(f), f["match"])
+        return counter
 
     def rows(counter):
-        return [{"path": p, "rule": r, "match": m, "count": n}
-                for (p, r, m), n in sorted(counter.items())]
+        return [{"path": key[0], "rule": key[1], "match": spelled[key], "count": n}
+                for key, n in sorted(counter.items())]
 
-    b_need, a_need = bag(before, NEEDS_MIGRATION), bag(after, NEEDS_MIGRATION)
-    b_prot, a_prot = bag(before, PROTECTED), bag(after, PROTECTED)
+    def needs(f):
+        return f["status"] in NEEDS_MIGRATION
+
+    def protected(f):
+        return f["status"] in PROTECTED
+
+    def hardening(f):          # a classical name or an old protocol that is switched off
+        return f["status"] == SWITCHED_OFF and f.get("of") in NEEDS_MIGRATION
+
+    b_need, a_need = bag(before, needs), bag(after, needs)
+    b_prot, a_prot = bag(before, protected), bag(after, protected)
+    b_off, a_off = bag(before, hardening), bag(after, hardening)
     introduced = a_need - b_need
     resolved = rows(b_need - a_need)
     for row in resolved:
         row["now"] = after["files"].get(row["path"], "absent")
+    # Files the earlier inventory read and the later one lists but did not
+    # read: turned binary, grown too large, replaced by a link. Whatever they
+    # hold now was not checked.
+    no_longer_read = [{"path": path, "now": state} for path, state in sorted(after["files"].items())
+                      if state not in ("source", "docs") and before["files"].get(path) in ("source", "docs")]
+    unreadable = sorted(f"{side}: {path}" for side, inv in (("before", before), ("after", after))
+                        for path, state in inv["files"].items() if state == "unreadable")
 
     absent = sum(r["count"] for r in resolved if r["now"] == "absent")
     unread = sum(r["count"] for r in resolved if r["now"] not in ("source", "absent"))
@@ -432,6 +480,9 @@ def diff_inventories(before: dict, after: dict) -> dict:
             "remaining": sum((a_need & b_need).values()),
             "protections_added": sum((a_prot - b_prot).values()),
             "protections_removed": sum((b_prot - a_prot).values()),
+            "switch_offs_removed": sum((b_off - a_off).values()),
+            "files_no_longer_read": len(no_longer_read),
+            "files_unreadable": len(unreadable),
         },
         "coverage": {side: {"files_scanned": inv["files_scanned"],
                             "files_skipped": inv.get("files_skipped", {})}
@@ -440,6 +491,9 @@ def diff_inventories(before: dict, after: dict) -> dict:
         "resolved": resolved,
         "protections_added": rows(a_prot - b_prot),
         "protections_removed": rows(b_prot - a_prot),
+        "switch_offs_removed": rows(b_off - a_off),
+        "files_no_longer_read": no_longer_read,
+        "files_unreadable": unreadable,
     }
 
 
@@ -484,7 +538,8 @@ def _main(argv: list[str] | None = None) -> int:
         need = sum(src.get(k, 0) for k in NEEDS_MIGRATION)
         prot = sum(src.get(k, 0) for k in PROTECTED)
         print(f"scanned {inv['files_scanned']} file(s); source findings: {need} to migrate, "
-              f"{prot} hybrid or post-quantum; {inv['summary']['docs']} in docs; "
+              f"{prot} hybrid or post-quantum, {inv['summary']['switched_off']} switched off; "
+              f"{inv['summary']['docs']} in docs; "
               f"skipped {inv['files_skipped'] or 'none'}", file=sys.stderr)
         for pattern in inv["excludes_unmatched"]:
             print(f"warning: --exclude {pattern!r} matched no file", file=sys.stderr)

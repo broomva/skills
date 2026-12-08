@@ -13,7 +13,12 @@ EC_KEY_HEADER = "-----BEGIN EC " + "PRIVATE KEY-----"
 
 
 def rules(text):
-    return [(f["rule"], f["match"]) for f in ci.scan_text(text)]
+    """The uses and protections a text names: every finding that is not switched off."""
+    return [(f["rule"], f["match"]) for f in ci.scan_text(text) if f["status"] != ci.SWITCHED_OFF]
+
+
+def switched_off(text):
+    return [(f["rule"], f["match"]) for f in ci.scan_text(text) if f["status"] == ci.SWITCHED_OFF]
 
 
 def statuses(text):
@@ -76,6 +81,13 @@ def statuses(text):
     ('{"kty": "EC", "crv": "P-256"}', "key-family-name", '"kty": "EC'),
     ("kty: EC", "key-family-name", "kty: EC"),
     ('KeyPairGenerator.getInstance("XDH")', "key-family-name", 'getInstance("XDH"'),
+    ("openssl genpkey -algorithm ec", "key-family-name", "-algorithm ec"),
+    ('KeyFactory.getInstance("ec")', "key-family-name", 'getInstance("ec"'),
+    ('"private_key_type" => OPENSSL_KEYTYPE_EC', "key-family-name", "KEYTYPE_EC"),
+    ("TLS_VERSION_1_2", "tls-1.2", "TLS_VERSION_1_2"),
+    ("MIN_TLS_VERSION=1.2", "tls-1.2", "TLS_VERSION=1.2"),
+    ("tls_version: 1.1", "legacy-tls", "tls_version: 1.1"),
+    ("TLS_DHE_DSS_WITH_AES_128_CBC_SHA", "dsa", "DSS"),
     # .NET, AWS and Go spellings
     ("using var key = ECDsa.Create();", "ecdsa", "ECDsa"),
     ("ECDiffieHellman.Create()", "ecdh", "ECDiffieHellman"),
@@ -133,23 +145,49 @@ def test_rule_finds(text, rule, match):
     "ssl_ecdh_curve",                         # the name of a setting is not a use
     "SSLOpenSSLConfCmd ECDHParameters",
     "ctx = SSL.Context(SSL.SSLv23_METHOD)",   # "v23" means negotiate, not SSLv2 or SSLv3
-    # hardening: each of these names something that is being switched off
+    "AES256 DES256 HTTP256",                  # ES256 and P256 inside other upper-case names
+    "tls_version: 1.3", "MIN_TLS_VERSION=1.3",
+])
+def test_rule_stays_silent(text):
+    assert ci.scan_text(text) == []
+
+
+@pytest.mark.parametrize("text", [
     "ssl-default-bind-options no-sslv3 no-tlsv10 no-tlsv11",
     "ssl_ciphers HIGH:!aNULL:!kRSA:!aDSS:!DHE:!aRSA;",
+    "ssl_ciphers HIGH:!ECDHE-RSA-AES128-SHA;",
+    "ssl_ciphers HIGH:!SSLv3;",
     "PubkeyAcceptedAlgorithms -ssh-rsa,ssh-dss",
     "HostKeyAlgorithms=-ssh-rsa",
     "KexAlgorithms -diffie-hellman-group1-sha1,diffie-hellman-group14-sha1",
-    "AES256 DES256 HTTP256",                  # ES256 and P256 inside other upper-case names
-    # a protocol version that is being switched off is not a use of it
     "SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1",
-    "ssl_ciphers HIGH:!SSLv3;",
+    "Protocol=-TLSv1.2",
     "ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1",
     "openssl s_server -no_tls1 -no_tls1_1",
     "jdk.tls.disabledAlgorithms=SSLv3, TLSv1, TLSv1.1, RSA keySize < 2048, DH keySize < 1024",
     'Security.setProperty("jdk.certpath.disabledAlgorithms", "DSA, RSA keySize < 2048")',
+    # a post-quantum name that is switched off is not a protection either
+    "disable_mlkem = true",
+    "Groups = -X25519MLKEM768",
+    "features = no-kyber",
 ])
-def test_rule_stays_silent(text):
-    assert rules(text) == []
+def test_a_name_that_is_switched_off_is_recorded_but_is_not_a_use(text):
+    assert rules(text) == [] and switched_off(text) != []
+    assert all(f["of"] in ci.NEEDS_MIGRATION + ci.PROTECTED for f in ci.scan_text(text))
+
+
+@pytest.mark.parametrize("text,uses,off", [
+    # An exemption covers the item it switches off and nothing after it.
+    ("ssh -o KexAlgorithms=-diffie-hellman-group1-sha1 -o HostKeyAlgorithms=ssh-rsa,ecdsa-sha2-nistp256 h",
+     {"rsa", "ecdsa", "nistp256"}, {"diffie-hellman-group1"}),
+    ('export JAVA_OPTS="-Djdk.tls.disabledAlgorithms=SSLv3 -Djdk.tls.client.protocols=TLSv1.2"',
+     {"TLSv1.2"}, {"SSLv3"}),
+    ("jdk.tls.disabledAlgorithms=SSLv3; legacy.protocol=TLSv1.1", {"TLSv1.1"}, {"SSLv3"}),
+    ("ssl_ciphers HIGH:!kRSA:ECDHE-ECDSA-AES128-GCM-SHA256;", {"ECDHE", "ECDSA"}, {"RSA"}),
+    ("SSLProtocol all -SSLv3 +TLSv1.2", {"TLSv1.2"}, {"SSLv3"}),
+])
+def test_an_exemption_stops_at_the_end_of_its_item(text, uses, off):
+    assert {m for _, m in rules(text)} == uses and {m for _, m in switched_off(text)} == off
 
 
 # --- longer names win over the names they contain -------------------------
@@ -165,14 +203,26 @@ def test_a_hybrid_name_is_one_finding_however_it_is_spelled(name):
     assert rules(name) == [(rules(name)[0][0], name)] and statuses(name) == {name: "hybrid"}
 
 
-def test_a_base64_or_hex_blob_is_not_read_for_names():
-    # Three letters of random data spell "HQC" or "RSA" by chance. Counting that
-    # as a protection, or as an introduced finding, would be a verdict from noise.
-    blob = "q9HQC+XMSS/" + "RSAxHQCyDSAzES256" * 6
-    assert len(blob) > 64 and rules(f'logo = "{blob}"') == []
+def test_random_data_does_not_spell_a_protection():
+    # Three letters of base64 spell "HQC" by chance. A protection needs a clean
+    # break on both sides, so a letter or digit next to it rules it out.
+    blob = "qaHQC7xXMSS9" * 8
+    assert not [f for f in ci.scan_text(f'logo = "{blob}"') if f["status"] in ci.PROTECTED]
     assert rules(f"sha256 = {'a1b2c3d4e5f6' * 6}") == []
-    # a short name next to a blob is still read
-    assert rules(f'key = "{blob}"  # RSA') == [("rsa", "RSA")]
+
+
+def test_a_long_identifier_or_path_is_still_read():
+    # Nothing is blanked for being long: that would hide these.
+    name = "KeyPairGeneratorFactoryForTheSigningServiceAndRegisterItWithTheKeyStoreManagerRSA.create()"
+    path = '"/opt/service/config/production/keys/signing/archive/2026/q1/rsa/current.pem"'
+    assert rules(name) == [("rsa", "RSA")] and rules(path) == [("rsa", "rsa")]
+
+
+def test_a_long_line_is_scanned_in_time_proportional_to_its_length():
+    import time
+    started = time.monotonic()
+    assert len(ci.scan_text("RSA " * 20000 + "TLSv1.1 " * 20000)) == 40000
+    assert time.monotonic() - started < 10       # it took minutes when each hit re-read the line
 
 
 def test_an_openssh_list_that_adds_or_reorders_is_still_read():
@@ -242,7 +292,7 @@ def test_scan_reports_relative_paths_lines_and_surface(tmp_path):
     by_path = {f["path"]: f for f in inv["findings"]}
     assert by_path["app/auth.py"]["line"] == 2 and by_path["app/auth.py"]["surface"] == "source"
     assert by_path["README.md"]["surface"] == "docs"
-    assert inv["summary"] == {"source": {"quantum-vulnerable": 1}, "docs": 1}
+    assert inv["summary"] == {"source": {"quantum-vulnerable": 1}, "switched_off": 0, "docs": 1}
     assert inv["files"] == {"README.md": "docs", "app/auth.py": "source"}
 
 
@@ -262,6 +312,48 @@ def test_a_protection_named_only_in_a_changelog_does_not_count(tmp_path):
     after = inventory(tmp_path, "a", {"a.py": "k = rsa.generate_private_key()\n",
                                        "CHANGELOG": "Added ML-KEM-768 support\n"})
     assert ci.diff_inventories(before, after)["counts"]["protections_added"] == 0
+
+
+def test_utf32_text_with_a_byte_order_mark_is_read(tmp_path):
+    # The little-endian UTF-32 mark starts with the UTF-16 one. Decoded as
+    # UTF-16 the text is every other character NUL, and nothing matches.
+    make_tree(tmp_path, {"le.conf": "algorithm = RSA\n".encode("utf-32"),
+                         "be.conf": b"\x00\x00\xfe\xff" + "key = ecdsa\n".encode("utf-32-be")})
+    inv = ci.scan_tree(str(tmp_path))
+    assert sorted((f["path"], f["match"]) for f in inv["findings"]) == [("be.conf", "ecdsa"), ("le.conf", "RSA")]
+
+
+def test_a_nul_byte_in_the_first_8192_bytes_makes_a_file_binary(tmp_path):
+    make_tree(tmp_path, {"early.bin": b"RS256\n" + b"x" * 5000 + b"\x00",
+                         "late.txt": b"RS256\n" + b"x" * 9000 + b"\x00"})
+    assert ci.scan_tree(str(tmp_path))["files"] == {"early.bin": "binary", "late.txt": "source"}
+
+
+def test_a_file_of_exactly_the_size_limit_is_read(tmp_path):
+    make_tree(tmp_path, {"edge.py": "RS256\n" + "#" * 994, "over.py": "RS256\n" + "#" * 995})
+    assert ci.scan_tree(str(tmp_path), max_bytes=1000)["files"] == {"edge.py": "source", "over.py": "too-large"}
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="this platform has no named pipes")
+def test_scan_does_not_block_on_a_named_pipe(tmp_path):
+    make_tree(tmp_path, {"a.py": "RS256\n"})
+    os.mkfifo(tmp_path / "pipe")
+    inv = ci.scan_tree(str(tmp_path))
+    assert inv["files"] == {"a.py": "source", "pipe": "not-a-regular-file"}
+
+
+def test_scan_does_not_read_a_nested_repository(tmp_path):
+    # A checked-out submodule is another project's tree; git mode does not read it either.
+    make_tree(tmp_path, {"a.py": "pass\n", "sub/.git": "gitdir: ../.git/modules/sub\n", "sub/b.py": "RS256\n"})
+    inv = ci.scan_tree(str(tmp_path))
+    assert inv["findings"] == [] and inv["files_skipped"] == {"nested-repository": 1}
+
+
+def test_an_exclude_can_name_a_path_that_holds_glob_characters(tmp_path):
+    make_tree(tmp_path, {"app/[id]/page.tsx": "RS256\n", "app/x/page.tsx": "pass\n"})
+    for pattern in ("app/[id]", "app/[id]/page.tsx"):
+        inv = ci.scan_tree(str(tmp_path), excludes=(pattern,))
+        assert inv["files"]["app/[id]/page.tsx"] == "excluded-by-pattern" and inv["excludes_unmatched"] == []
 
 
 def test_utf16_text_with_a_byte_order_mark_is_read(tmp_path):
@@ -452,7 +544,8 @@ def test_diff_counts_resolved_introduced_remaining_and_protections(tmp_path):
     d = ci.diff_inventories(before, after)
     assert d["counts"] == {"introduced": 1, "resolved": 1, "resolved_file_absent": 0,
                            "resolved_file_unread": 0, "remaining": 2,
-                           "protections_added": 1, "protections_removed": 0}
+                           "protections_added": 1, "protections_removed": 0,
+                           "switch_offs_removed": 0, "files_no_longer_read": 0, "files_unreadable": 0}
     assert d["introduced"] == [{"path": "new.py", "rule": "jwt-alg", "match": "ES256", "count": 1}]
     assert d["resolved"] == [{"path": "tls.conf", "rule": "named-curve", "match": "P-256",
                               "count": 1, "now": "source"}]
@@ -471,6 +564,37 @@ def test_diff_says_what_became_of_the_file_a_finding_left(tmp_path):
         "fixed.py": "source", "deleted.py": "absent", "now_binary.py": "binary", "now_prose.py": "absent"}
     c = d["counts"]
     assert (c["resolved"], c["resolved_file_absent"], c["resolved_file_unread"]) == (4, 2, 1)
+
+
+def test_diff_respelling_a_name_that_stays_is_not_a_change(tmp_path):
+    before = inventory(tmp_path, "b", {"openssl.cnf": "Groups = x25519:secp256r1\n"})
+    after = inventory(tmp_path, "a", {"openssl.cnf": "Groups = X25519MLKEM768:X25519:secp256r1\n"})
+    c = ci.diff_inventories(before, after)["counts"]
+    assert (c["introduced"], c["resolved"], c["remaining"], c["protections_added"]) == (0, 0, 2, 1)
+
+
+def test_diff_reports_a_switch_off_that_was_removed(tmp_path):
+    before = inventory(tmp_path, "b", {"tls.py": "ctx.options |= ssl.OP_NO_SSLv3 | ssl.OP_NO_TLSv1\n",
+                                        "java.security": "jdk.tls.disabledAlgorithms=SSLv3, RSA keySize < 2048\n"})
+    after = inventory(tmp_path, "a", {"tls.py": "ctx.options |= ssl.OP_NO_SSLv3\n", "java.security": "\n"})
+    d = ci.diff_inventories(before, after)
+    assert d["counts"]["switch_offs_removed"] == 3 and d["counts"]["introduced"] == 0
+    assert {(r["path"], r["match"]) for r in d["switch_offs_removed"]} == {
+        ("tls.py", "TLSv1"), ("java.security", "SSLv3"), ("java.security", "RSA")}
+    # switching off a post-quantum name, and then removing that line, is not hardening lost
+    before = inventory(tmp_path, "b2", {"a.cnf": "disable_mlkem = true\n"})
+    after = inventory(tmp_path, "a2", {"a.cnf": "\n"})
+    assert ci.diff_inventories(before, after)["counts"]["switch_offs_removed"] == 0
+
+
+def test_diff_lists_a_file_the_scan_stopped_reading_even_with_no_finding_in_it(tmp_path):
+    before = inventory(tmp_path, "b", {"app.conf": "name = app\n", "ok.py": "pass\n"})
+    after = inventory(tmp_path, "a", {"app.conf": b"name = app\nalgorithm = RSA\n\x00", "ok.py": "pass\n",
+                                       "logo.png": b"\x89PNG\x00"})
+    d = ci.diff_inventories(before, after)
+    # the file that turned binary is listed; a binary file that is simply new is not
+    assert d["files_no_longer_read"] == [{"path": "app.conf", "now": "binary"}]
+    assert d["counts"]["files_no_longer_read"] == 1
 
 
 def test_diff_is_a_multiset_so_a_second_use_in_the_same_file_counts(tmp_path):

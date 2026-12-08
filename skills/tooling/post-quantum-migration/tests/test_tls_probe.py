@@ -22,6 +22,7 @@ from conftest import (CLASSICAL_HANDSHAKE, EC_CERT_TEXT, FAILED_HANDSHAKE, HYBRI
     ("https://[::1]:8443/", ("::1", 8443)),
     ("HTTPS://user:pw@example.test:8443/x#frag", ("example.test", 8443)),
     ("b\u00fccher.example:8443", ("xn--bcher-kva.example", 8443)),     # sent in its ASCII form
+    ("example.test.", ("example.test", 443)),                          # a fully qualified name
 ])
 def test_parse_target(target, expected):
     assert tp.parse_target(target) == expected
@@ -32,7 +33,9 @@ def test_parse_target(target, expected):
                                     "two words", "https://", "https://example.test:port/",
                                     "localhost:14431:80",            # not an IPv6 address
                                     "[example.test]:443", "http://example.test", "ftp://example.test",
-                                    "exa_mple.test", ".example.test", "example.test:-1"])
+                                    "exa_mple.test", ".example.test", "example.test:-1",
+                                    "example.test:4_43", "example.test: 443", "example.test:",
+                                    "[::1", "[::1]:4_43"])
 def test_parse_target_refuses_what_it_does_not_understand(target):
     with pytest.raises(ValueError, match="not a probe target"):
         tp.parse_target(target)
@@ -117,6 +120,8 @@ def test_classify_notes_where_a_p256_key_sits_in_the_chain():
     assert tp.classify(hs, [P256, RSA])["notes"] == ["leaf-key-p256", "classical-certificate-chain"]
     assert tp.classify(hs, [RSA, P256])["notes"] == ["ca-key-p256", "classical-certificate-chain"]
     assert tp.classify(hs, [])["notes"] == []
+    # one post-quantum certificate in the chain, and it is no longer a classical chain
+    assert tp.classify(hs, [{"key_algorithm": "ML-DSA-65"}, RSA])["notes"] == []
 
 
 # --- the probe, against a scripted openssl ---------------------------------

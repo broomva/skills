@@ -31,7 +31,7 @@ import sys
 import urllib.parse
 
 SCHEMA = "post-quantum-migration/tls-probe/1"
-_PQ_GROUP = re.compile(r"(?i)mlkem|kyber|sntrup")
+_PQ_GROUP = re.compile(r"(?i)mlkem|kyber")
 _CERT = re.compile(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
 _NO_HANDSHAKE = {"protocol": None, "group": None, "peer_signature_type": None}
 
@@ -40,6 +40,12 @@ def parse_target(target: str) -> tuple[str, int]:
     """Host and port from HOST, HOST:PORT, an IPv6 address, [IPV6]:PORT or an
     https:// URL. Anything else is refused, not guessed at."""
     text = target.strip()
+
+    def port_of(digits: str) -> int:
+        if not re.fullmatch(r"[0-9]{1,5}", digits):       # int() would accept "4_43" and " 443"
+            raise ValueError("the port is not a number")
+        return int(digits)
+
     try:
         if "://" in text:
             url = urllib.parse.urlsplit(text)
@@ -47,18 +53,19 @@ def parse_target(target: str) -> tuple[str, int]:
                 raise ValueError("only https:// URLs name a TLS endpoint")
             host, port = url.hostname, url.port or 443
         elif text.startswith("["):
-            host, _, rest = text[1:].partition("]")
-            if rest and not rest.startswith(":"):
-                raise ValueError("text after the closing bracket")
-            host, port = str(ipaddress.ip_address(host)), int(rest[1:]) if rest else 443
+            host, bracket, rest = text[1:].partition("]")
+            if not bracket or (rest and not rest.startswith(":")):
+                raise ValueError("unbalanced brackets")
+            host, port = str(ipaddress.ip_address(host)), port_of(rest[1:]) if rest else 443
         elif text.count(":") > 1:
             host, port = str(ipaddress.ip_address(text)), 443     # a bare IPv6 address
         else:
             host, _, rest = text.partition(":")
-            port = int(rest) if rest else 443
+            port = port_of(rest) if rest or ":" in text else 443
         if not _is_ip(host or ""):
-            # An internationalised name is sent in its ASCII form.
-            host = (host or "").encode("idna").decode("ascii")
+            # A fully qualified name may end in a dot; an internationalised
+            # one is sent in its ASCII form.
+            host = (host or "").removesuffix(".").encode("idna").decode("ascii")
             if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", host):
                 raise ValueError("not a host name")
         if not 0 < port < 65536:

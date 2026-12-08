@@ -59,7 +59,9 @@ never an answer: treat it as "not run".
 
 Every finding has a `status`. `quantum-vulnerable`, `legacy-protocol` and
 `pre-pq-protocol` (TLS 1.2) are what still has to move. `hybrid` and
-`post-quantum` are protections already in place.
+`post-quantum` are protections already in place. `switched-off` is a name the
+text refuses (`OP_NO_TLSv1`, `!kRSA`, `disable_mlkem`): it is recorded, with
+the status it would otherwise have under `of`, and counts as neither.
 
 ## The flow
 
@@ -166,13 +168,19 @@ instead; the receipt then marks them as supplied by the caller.
   resolved row in the receipt carries `now`, which says what became of its file;
 - no classical name on a line the change added or edited. The receipt lists
   them under `classical_on_changed_lines`;
-- both inventories read at least one file, and no text file added or changed
-  in the range was too large to read (`--max-bytes`, default 1 MB);
-- at least one test command, and every one exits 0;
+- no switch-off of a classical name or an old protocol removed
+  (`switch_offs_removed`);
+- both inventories read at least one file; every file that was read at the
+  base is still read at the head (`files_no_longer_read`); no file was
+  unreadable; and no text file added or changed in the range was too large to
+  read (`--max-bytes`, default 1 MB);
+- at least one test command, and every one exits 0. One that times out showed
+  nothing, so it gives UNVERIFIED, not FAIL;
 - at least one probe, and every one passes;
-- the tracked files in the working tree match the head commit, because the
-  tests ran on the working tree. A file marked assume-unchanged or
-  skip-worktree makes that unknowable, so it also blocks a PASS.
+- after the tests have run, the tracked files in the working tree match the
+  head commit, because the tests ran on the working tree. A file marked
+  assume-unchanged or skip-worktree makes that unknowable, so it also blocks
+  a PASS.
 
 Anything on that list that was not checked makes the verdict UNVERIFIED.
 
@@ -181,9 +189,9 @@ records them under `waivers`, so state the reason in the pull request.
 
 | Option | The claim you are making | It never waives |
 |---|---|---|
-| `--no-probe "<reason>"` | the change has no endpoint to handshake with: a library, a signing step, a client | a probe that was given and failed |
+| `--no-probe "<reason>"` | the change has no endpoint to handshake with (a library, a signing step, a client), and you have read every row of `protections_added` and each is code or configuration in use, which a handshake would otherwise have shown | a probe that was given and failed |
 | `--allow-kept-classical` | you have read every row of `classical_on_changed_lines`, and each is a fallback kept on purpose, not a new use | a classical name in a new file, or one more use of a name in a file, which is `introduced` and fails |
-| `--allow-removal` | classical cryptography was removed on purpose: a file was deleted, or a use was dropped and nothing replaces it | a file git still recognises as moved or renamed to where the scan does not count it, or one the scan stopped reading |
+| `--allow-removal` | what this change removed was removed on purpose and leaves nothing weaker: a deleted file, a use that nothing replaces, a switch-off that is gone because something at least as strict replaced it | a file git still recognises as moved or renamed to where the scan does not count it, or one the scan stopped reading |
 | `--allow-no-progress` | the step is meant to change nothing the scanner can see | anything introduced or removed |
 
 The most common first step keeps the classical group as a fallback on the line
@@ -238,12 +246,18 @@ Stop and ask before any of these. Prepare the change; do not make it.
   `target`, or the other dependency, build-output and cache directories in
   `SKIP_DIRS` at the top of `scripts/crypto_inventory.py`.
 - A file it skipped: a binary, anything over 1 MB (`--max-bytes`), a symbolic
-  link, a submodule. The inventory lists every file with what became of it
-  (`files`) and counts the skipped ones by reason (`files_skipped`). Read
-  those before trusting an empty result. A new binary file does not block a
-  PASS; a new text file that is too large does.
-- Data. A run of 64 or more base64 or hex characters is not read for names,
-  because random data spells short names by chance.
+  link, a submodule or other nested repository, a pipe or device. The
+  inventory counts the skipped ones by reason (`files_skipped`) and lists
+  each file it looked at with what became of it (`files`). Read those before
+  trusting an empty result. In `scan`, a skipped directory counts once and
+  the files under it are not listed; the verifier's own inventories list
+  every tracked file. A new binary file does not block a PASS; a file that
+  was read and no longer is, and a new text file that is too large, do.
+- Text in an encoding it does not recognise. UTF-8, and UTF-16 or UTF-32 with
+  a byte-order mark, are read. Anything else with a NUL byte in its first
+  8192 bytes is treated as binary.
+- Random data. A base64 blob can spell `RSA` by chance and be reported as a
+  use. That errs toward a false alarm; exclude the data file if it happens.
 - Configuration that lives outside the repository: a cloud console, a secret
   store, a device.
 - Whether a name in a comment or a string is used. It reports text.
@@ -252,11 +266,13 @@ Stop and ask before any of these. Prepare the change; do not make it.
 - A private key whose header does not name its type (`BEGIN PRIVATE KEY`,
   `BEGIN ENCRYPTED PRIVATE KEY`, `BEGIN OPENSSH PRIVATE KEY`), or a
   certificate's algorithm.
-- A deny list that continues on a later line. A name that is being switched
-  off is not a finding: after `disabledAlgorithms=`, in an OpenSSH list that
-  starts with `-`, behind `!` in a cipher string, or with a `no_` or `no-`
-  prefix. That is judged on one line; on a continuation line the names are
-  reported as uses.
+- A switch-off it does not recognise. It knows these forms: a `no`, `disable`
+  or `without` prefix; `!` before an item of a cipher string; a lone `-`
+  before a protocol version or a group name; the value of
+  `disabledAlgorithms`; an OpenSSH algorithm list that starts with `-`. Each
+  covers the one item or list it is attached to, on one line. Any other way
+  of refusing a name, and a deny list continued on a later line, is reported
+  as a use.
 - What a probe did not ask. `tls_probe.py` reports the key exchange. It notes a
   classical certificate chain but does not fail on one.
 

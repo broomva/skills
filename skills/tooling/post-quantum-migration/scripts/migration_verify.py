@@ -24,7 +24,9 @@ Verdicts and exit codes
     FAIL (1)        something was observed to be wrong: a finding introduced,
                     a protection removed, no progress, a test command that
                     failed, a probe that negotiated something classical
-    UNVERIFIED (3)  nothing failed, but something was not checked. Not a pass.
+    UNVERIFIED (3)  nothing failed, but something was not checked: a test that
+                    timed out, a probe with no answer, a file no longer read,
+                    a claim below that was not made. Not a pass.
     error (2)       bad arguments, an unknown ref, an unreadable inventory, or
                     any failure of the tool itself. Never a verdict.
 
@@ -34,8 +36,9 @@ records them:
     --allow-kept-classical   every classical name on a line this change added
                              or edited is accounted for (a fallback kept on
                              purpose, not a new use)
-    --allow-removal          classical uses were removed on purpose: a file was
-                             deleted, or nothing hybrid or post-quantum replaced them
+    --allow-removal          what this change removed was removed on purpose and
+                             leaves nothing weaker: a deleted file, a use nothing
+                             replaces, a switch-off that is no longer there
     --allow-no-progress      the step is meant to change nothing the scanner sees
 """
 from __future__ import annotations
@@ -247,9 +250,14 @@ def unread_additions(after: dict, base_oids: dict, head_oids: dict) -> list[str]
 
 
 def run_command(cmd: str, timeout: float) -> dict:
-    """Run one test command through the shell and record only its outcome."""
+    """Run one test command through the shell and record only its outcome.
+
+    The command gets no input: one that waits on the caller's stdin would
+    otherwise sit there until the timeout.
+    """
     try:
-        r = subprocess.run(cmd, shell=True, capture_output=True, timeout=timeout)
+        r = subprocess.run(cmd, shell=True, capture_output=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"command": cmd, "exit_code": None, "outcome": "timed out"}
     return {"command": cmd, "exit_code": r.returncode,
@@ -276,7 +284,9 @@ def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progre
     if not (c["resolved"] or c["protections_added"]) and not allow_no_progress:
         failures.append("nothing was resolved and nothing hybrid or post-quantum was added")
     for cmd in commands:
-        if cmd["outcome"] != "passed":
+        if cmd["outcome"] == "timed out":        # it did not finish, so it showed nothing
+            gaps.append(f"test command timed out: {cmd['command']}")
+        elif cmd["outcome"] != "passed":
             failures.append(f"test command {cmd['outcome']}: {cmd['command']}")
     for p in probes:
         if p["verdict"] == "fail":
@@ -296,6 +306,16 @@ def decide(diff: dict, commands: list[dict], probes: list[dict], allow_no_progre
     if c["resolved"] and not c["protections_added"] and not allow_removal:
         gaps.append("classical uses were removed and nothing hybrid or post-quantum was added; "
                     "--allow-removal if this step only removes")
+    if c["switch_offs_removed"] and not allow_removal:
+        gaps.append(f"{c['switch_offs_removed']} switch-off(s) of a classical name or an old protocol "
+                    "are gone (see `switch_offs_removed`); --allow-removal if what replaces them "
+                    "is at least as strict")
+    if c["files_no_longer_read"]:
+        gaps.append(f"{c['files_no_longer_read']} file(s) that were read at the base are not read at "
+                    "the head (see `files_no_longer_read`), so what they hold now was not checked")
+    if c["files_unreadable"]:
+        gaps.append(f"{c['files_unreadable']} file(s) could not be read from the repository "
+                    "(see `files_unreadable`)")
     kept = c["classical_on_changed_lines"]
     if kept is None and not allow_kept_classical:
         gaps.append("supplied inventories do not say which lines changed, so a classical use that "
@@ -359,6 +379,8 @@ def _main(argv: list[str] | None = None) -> int:
     if args.exclude and not from_git:
         return _usage("--exclude applies with --base-ref; with --before/--after the excludes "
                       "are already part of the inventories")
+    if args.timeout <= 0 or args.probe_timeout <= 0:
+        return _usage("--timeout and --probe-timeout must be greater than zero")
     for target in args.probe:
         tls_probe.parse_target(target)             # a bad target is an error, not a verdict
 
@@ -377,7 +399,6 @@ def _main(argv: list[str] | None = None) -> int:
         after, head_oids = inventory_at(top, head, excludes, args.max_bytes)
         source = {"kind": "git", "base": base, "head": head, "excludes": sorted(set(excludes)),
                   "tests_ran_in": os.path.relpath(os.getcwd(), top)}
-        gaps += working_tree_gaps(top, head)
         warnings += [f"--exclude {p!r} matched no file in either commit"
                      for p in after["excludes_unmatched"] if p in before["excludes_unmatched"]]
     else:
@@ -400,6 +421,9 @@ def _main(argv: list[str] | None = None) -> int:
     diff["counts"]["classical_on_changed_lines"] = None if kept is None else len(kept)
 
     commands = [run_command(c, args.timeout) for c in args.test_cmd]
+    if from_git:
+        # Checked after the tests, not before: a test command can change the tree.
+        gaps += working_tree_gaps(top, head)
     probes = [tls_probe.probe(t, None, args.probe_timeout, args.openssl) for t in args.probe]
     verdict, reasons = decide(diff, commands, probes, args.allow_no_progress, gaps,
                               args.allow_removal, args.no_probe, args.allow_kept_classical)
@@ -423,6 +447,9 @@ def _main(argv: list[str] | None = None) -> int:
         "resolved": diff["resolved"],
         "protections_added": diff["protections_added"],
         "protections_removed": diff["protections_removed"],
+        "switch_offs_removed": diff["switch_offs_removed"],
+        "files_no_longer_read": diff["files_no_longer_read"],
+        "files_unreadable": diff["files_unreadable"],
         "classical_on_changed_lines": kept,
         "commands": commands,
         "probes": [{k: p.get(k) for k in ("target", "verdict", "reason", "handshake", "offered", "notes")}
