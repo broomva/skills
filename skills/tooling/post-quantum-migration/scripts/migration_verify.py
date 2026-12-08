@@ -234,7 +234,8 @@ def moved_out_of_the_scan(resolved: list[dict], base_oids: dict, head_oids: dict
     recognises as a rename of it. No option waives this."""
     where = defaultdict(list)
     for path, oid in head_oids.items():
-        where[oid].append(path)
+        if base_oids.get(path) != oid:             # only a path this change wrote can be a move's target
+            where[oid].append(path)
     moved = []
     for path in sorted({row["path"] for row in resolved if row["now"] == "absent"}):
         candidates = set(where.get(base_oids.get(path), []))
@@ -452,7 +453,7 @@ def _main(argv: list[str] | None = None) -> int:
     probes = [tls_probe.probe(t, None, args.probe_timeout, args.openssl) for t in args.probe]
     verdict, reasons = decide(diff, commands, probes, args.allow_no_progress, gaps,
                               args.allow_removal, args.no_probe, args.allow_kept_classical)
-    live = any(p["verdict"] == "pass" for p in probes)
+    live = bool(probes) and all(p["verdict"] == "pass" for p in probes)
     receipt = {
         "schema": SCHEMA,
         "verdict": verdict,

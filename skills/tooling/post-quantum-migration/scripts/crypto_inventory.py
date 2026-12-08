@@ -96,9 +96,11 @@ RULES = [
     ("ecdsa", "ECDSA", "signature", "quantum-vulnerable",
      r"(?:" + _BU + r"(?:ECDSA|ECDsa|Ecdsa)|" + _BL + r"ecdsa)" + _L),
     ("ecdh", "ECDH", "key-exchange", "quantum-vulnerable",
-     # "ssl_ecdh_curve" and "ECDHParameters" are the names of settings that
-     # take a group list. The setting is not a use; the groups it lists are.
-     r"(?:" + _BU + r"(?:ECDiffieHellman|ECDHE?(?!Parameters)|Ecdh)|" + _BL + r"ecdhe?(?!_curve))" + _L),
+     # "ssl_ecdh_curve", "ECDHParameters", Node's "ecdhCurve" and
+     # "DEFAULT_ECDH_CURVE" are the names of settings that take a group list.
+     # The setting is not a use; the groups it lists are.
+     r"(?:" + _BU + r"(?:ECDiffieHellman|ECDHE?(?!Parameters|_CURVE|Curve)|Ecdh(?!Curve))|"
+     + _BL + r"ecdhe?(?!_curve|Curve))" + _L),
     ("x25519", "X25519 or X448", "key-exchange", "quantum-vulnerable",
      r"(?:" + _BU + r"(?:X25519|Curve25519|X448)|" + _BL + r"(?:x25519|curve25519|x448))" + _L),
     ("named-curve", "NIST, SEC or Brainpool elliptic curve", "public-key", "quantum-vulnerable",
@@ -333,8 +335,17 @@ def scan_tree(root: str, max_bytes: int = DEFAULT_MAX_BYTES, excludes: tuple[str
     root = os.path.abspath(root)
     inv = _Inventory(excludes, max_bytes)
 
-    for dirpath, dirnames, filenames in os.walk(
-            root, followlinks=False, onerror=lambda _err: inv.skip(None, "unreadable-directory")):
+    def unreadable_directory(err: OSError) -> None:
+        # A directory the caller excluded is not a read failure, whatever is in it.
+        rel = os.path.relpath(err.filename, root).replace(os.sep, "/") if err.filename else ""
+        pattern = _matching_exclude(rel, inv.excludes)
+        if pattern is None:
+            inv.skip(None, "unreadable-directory")
+        else:
+            inv.used_excludes.add(pattern)
+            inv.skip(None, "excluded-by-pattern")
+
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=unreadable_directory):
         kept = []
         for d in sorted(dirnames):
             if d in SKIP_DIRS:

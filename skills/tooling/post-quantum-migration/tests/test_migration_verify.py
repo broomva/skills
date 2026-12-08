@@ -591,6 +591,16 @@ def test_git_mode_a_file_moved_where_the_scan_does_not_count_it_never_passes(rep
         assert f"moved, not removed: legacy.py -> {new_path} ({state})" in receipt["reasons"]
 
 
+def test_git_mode_a_copy_that_was_already_there_does_not_make_a_deletion_a_move(repo, capsys):
+    # vendor/legacy.py held the same bytes at the base and is untouched. Deleting
+    # legacy.py is then a deletion, which --allow-removal can claim.
+    root, base = repo
+    base = commit(root, {"vendor/legacy.py": "alg = 'RS256'\n"}, "a vendored copy that was always there")
+    commit(root, HYBRID, "hybrid, and the legacy module is gone", delete=["legacy.py"])
+    code, receipt = verify(base, capsys, "--allow-removal")
+    assert code == 0 and receipt["reasons"] == []
+
+
 def test_git_mode_a_file_moved_and_edited_is_still_recognised_as_moved(repo, capsys):
     root, base = repo
     base = commit(root, {"legacy.py": "".join(f"line_{i} = {i}\n" for i in range(30)) + "alg = 'RS256'\n"},
@@ -685,6 +695,14 @@ def test_git_mode_runs_the_probe(repo, capsys, fake_openssl, monkeypatch):
     code, receipt = run(args, capsys)
     assert code == 1 and "probe failed" in receipt["reasons"][0]
     assert receipt["evidence"] == "names and tests only"        # a probe that failed is not evidence
+    # and one probe that passed does not speak for another that failed
+    real = mv.tls_probe.probe
+    monkeypatch.setattr(mv.tls_probe, "probe", lambda target, *rest: (
+        {**real(target, *rest), "verdict": "pass", "reason": "scripted"} if target.startswith("good")
+        else real(target, *rest)))
+    code, receipt = run([*args, "--probe", "good.example.test"], capsys)
+    assert code == 1 and [p["verdict"] for p in receipt["probes"]] == ["fail", "pass"]
+    assert receipt["evidence"] == "names and tests only"
 
 
 # --- errors are exit 2, never a verdict ------------------------------------

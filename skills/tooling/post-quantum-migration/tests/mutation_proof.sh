@@ -175,6 +175,14 @@ arm "a file the scan stopped reading is listed" crypto_inventory.py \
   "$T::test_diff_lists_a_file_the_scan_stopped_reading_even_with_no_finding_in_it" \
   'and before["files"].get(path) in ("source", "docs")]' 'and False]'
 
+arm "an unreadable directory under an exclude is excluded" crypto_inventory.py \
+  "$T::test_an_unreadable_directory_under_an_exclude_is_excluded_not_a_read_failure" \
+  'if pattern is None:' 'if True:'
+
+arm "the name of a Node group setting is not a use" crypto_inventory.py \
+  "$T::test_rule_stays_silent" \
+  'ECDHE?(?!Parameters|_CURVE|Curve)|Ecdh(?!Curve))|"' 'ECDHE?(?!Parameters)|Ecdh)|"'
+
 arm "a symlinked directory is counted and not followed" crypto_inventory.py \
   "$T::test_scan_does_not_follow_a_symlinked_directory" \
   'elif os.path.islink(os.path.join(dirpath, d)):' 'elif False:'
@@ -197,7 +205,7 @@ arm "an exclude without a glob covers a directory" crypto_inventory.py \
 
 arm "an unreadable directory is counted" crypto_inventory.py \
   "$T::test_scan_counts_a_directory_it_could_not_open" \
-  'onerror=lambda _err: inv.skip(None, "unreadable-directory")' 'onerror=None'
+  'followlinks=False, onerror=unreadable_directory):' 'followlinks=False, onerror=None):'
 
 arm "a commit's files under a skipped directory are not read" crypto_inventory.py \
   "$T::test_scan_blobs_reads_only_what_the_rules_let_through" \
@@ -379,7 +387,7 @@ arm "a timeout must be positive" migration_verify.py \
 
 arm "a failed probe is not live evidence" migration_verify.py \
   "$T::test_git_mode_runs_the_probe" \
-  'live = any(p["verdict"] == "pass" for p in probes)' 'live = bool(probes)'
+  'live = bool(probes) and all(p["verdict"] == "pass" for p in probes)' 'live = any(p["verdict"] == "pass" for p in probes)'
 
 arm "the size limit applies to the base commit too" migration_verify.py \
   "$T::test_git_mode_the_size_limit_applies_to_both_commits" \
@@ -464,6 +472,10 @@ arm "a classical name on a changed line must be claimed" migration_verify.py \
 arm "only changed lines are listed" migration_verify.py \
   "$T::test_git_mode_a_classical_name_on_an_untouched_line_is_not_listed" \
   'for f in findings if ranges is None or any(f["line"] in r for r in ranges)]' 'for f in findings]'
+
+arm "a copy that was already there is not a move target" migration_verify.py \
+  "$T::test_git_mode_a_copy_that_was_already_there_does_not_make_a_deletion_a_move" \
+  'if base_oids.get(path) != oid:             # only a path this change wrote can be a move'"'"'s target' 'if True:'
 
 arm "a moved and edited file is still a move" migration_verify.py \
   "$T::test_git_mode_a_file_moved_and_edited_is_still_recognised_as_moved" \

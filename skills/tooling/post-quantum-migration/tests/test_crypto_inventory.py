@@ -148,6 +148,8 @@ def test_rule_finds(text, rule, match):
     "PCI DSS 4.0 compliance",                 # the payment standard is not the signature algorithm
     "ssl_ecdh_curve",                         # the name of a setting is not a use
     "SSLOpenSSLConfCmd ECDHParameters",
+    "https.createServer({ key, cert, ecdhCurve: groups }, app)",
+    "tls.DEFAULT_ECDH_CURVE = groups",
     "ctx = SSL.Context(SSL.SSLv23_METHOD)",   # "v23" means negotiate, not SSLv2 or SSLv3
     "AES256 DES256 HTTP256",                  # ES256 and P256 inside other upper-case names
     "tls_version: 1.3", "MIN_TLS_VERSION=1.3",
@@ -380,6 +382,17 @@ def test_utf16_text_with_a_byte_order_mark_is_read(tmp_path):
     assert inv["files_skipped"] == {} and inv["files"] == {"Settings.ps1": "source", "bom.py": "source"}
     assert sorted((f["path"], f["match"], f["col"]) for f in inv["findings"]) == [
         ("Settings.ps1", "RS256", 9), ("bom.py", "ES384", 8)]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory with no permissions")
+def test_an_unreadable_directory_under_an_exclude_is_excluded_not_a_read_failure(tmp_path):
+    make_tree(tmp_path, {"src/a.py": "RS256\n", "ignored/locked/b.py": "RS256\n"})
+    os.chmod(tmp_path / "ignored" / "locked", 0)
+    try:
+        inv = ci.scan_tree(str(tmp_path), excludes=("ignored",))
+    finally:
+        os.chmod(tmp_path / "ignored" / "locked", 0o755)
+    assert inv["files_skipped"] == {"excluded-by-pattern": 1} and inv["excludes_unmatched"] == []
 
 
 def test_scan_does_not_follow_a_symlinked_directory(tmp_path):
