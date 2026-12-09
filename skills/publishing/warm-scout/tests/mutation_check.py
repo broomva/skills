@@ -102,6 +102,15 @@ MUTATIONS = [
     ("stale lock release requires --force",
      "if not alive and not owner_matches and not args.force:",
      "if False:"),
+    ("youtube /watch keeps v param",
+     '        if lower_path == "/watch":\n            vid = next(',
+     '        if False:\n            vid = next('),
+    ("youtube youtu.be normalizes to /watch?v=",
+     '        if host == "youtu.be":',
+     '        if False:'),
+    ("youtube /shorts/ normalizes to /watch?v=",
+     '            return f"https://www.youtube.com/watch?v={seg}"',
+     '            return f"https://www.youtube.com/shorts/{seg}"'),
 ]
 
 

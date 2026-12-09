@@ -185,20 +185,27 @@ def normalize_url(url: str, platform: str | None = None) -> str:
     if is_yt:
         if host == "youtu.be":
             vid = clean_path.lstrip("/").split("/", 1)[0]
-            if not vid:
+            if not vid or not re.fullmatch(r"[A-Za-z0-9_-]+", vid):
                 return ""
             return f"https://www.youtube.com/watch?v={vid}"
-        if clean_path == "/watch":
-            qs = dict(urllib.parse.parse_qsl(parsed.query, keep_blank_values=False))
-            vid = qs.get("v", "").strip()
-            if not vid:
+        lower_path = clean_path.lower()
+        if lower_path == "/watch":
+            vid = next(
+                (
+                    val.strip()
+                    for k, val in urllib.parse.parse_qsl(parsed.query, keep_blank_values=False)
+                    if k == "v" and val.strip()
+                ),
+                "",
+            )
+            if not vid or not re.fullmatch(r"[A-Za-z0-9_-]+", vid):
                 return ""
             return f"https://www.youtube.com/watch?v={vid}"
-        if clean_path.startswith("/shorts/"):
-            seg = clean_path[len("/shorts/"):].split("/", 1)[0]
-            if not seg:
+        if lower_path == "/shorts" or lower_path.startswith("/shorts/"):
+            seg = clean_path[len("/shorts/"):].split("/", 1)[0] if lower_path.startswith("/shorts/") else ""
+            if not seg or not re.fullmatch(r"[A-Za-z0-9_-]+", seg):
                 return ""
-            return f"https://www.youtube.com/shorts/{seg}"
+            return f"https://www.youtube.com/watch?v={seg}"
         return f"https://www.youtube.com{clean_path}" if clean_path else "https://www.youtube.com"
 
     if host in PLATFORM_HOSTS["instagram"]:
@@ -232,8 +239,9 @@ def strip_url_handle(canonical_url: str, platform: str) -> str:
     if platform == "youtube":
         if path == "/watch" and parsed.query.startswith("v="):
             return canonical_url
-        if re.match(r"^/shorts/[A-Za-z0-9_-]+$", path):
-            return canonical_url
+        m = re.match(r"^/shorts/([A-Za-z0-9_-]+)$", path)
+        if m:
+            return f"https://www.youtube.com/watch?v={m.group(1)}"
         return ""
     return ""
 

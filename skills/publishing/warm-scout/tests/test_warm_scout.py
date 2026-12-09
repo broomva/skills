@@ -759,3 +759,112 @@ def test_unverified_session_isolated_refusal(state_dir: pathlib.Path) -> None:
         "--url", url, "--creator", "@aviontra", "--dry-run",
     )
     assert rc == 1 and [f["code"] for f in out["failures"]] == ["ACCOUNT_NOT_VERIFIED"], out
+
+
+def test_youtube_url_normalization_distinct_videos_and_cross_form_collision(state_dir: pathlib.Path) -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("warm_scout_mod", SCRIPT)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    # 1. Watch links keep only `v`, strip tracking parameters, and preserve case-sensitive IDs.
+    v1 = mod.normalize_url("https://www.youtube.com/watch?v=Y1tJuVFg5Dk&t=42s&si=track123&pp=ygU", "youtube")
+    v2 = mod.normalize_url("https://www.youtube.com/watch?v=_F9mMe9a-Dg&feature=share&si=other", "youtube")
+    v1_lower = mod.normalize_url("https://www.youtube.com/watch?v=y1tjuvfg5dk", "youtube")
+    assert v1 == "https://www.youtube.com/watch?v=Y1tJuVFg5Dk"
+    assert v2 == "https://www.youtube.com/watch?v=_F9mMe9a-Dg"
+    assert v1 != v2
+    assert v1 != v1_lower
+
+    # 2. Same video across watch, mobile watch, youtu.be, and /shorts/ collides to one canonical URL.
+    forms = [
+        "https://www.youtube.com/watch?si=abc&v=Y1tJuVFg5Dk&t=19",
+        "https://m.youtube.com/watch?v=Y1tJuVFg5Dk&pp=ygU",
+        "https://youtu.be/Y1tJuVFg5Dk?si=xyz&t=5",
+        "https://www.youtube.com/shorts/Y1tJuVFg5Dk?feature=share&si=999",
+        "https://www.youtube.com/shorts/Y1tJuVFg5Dk/",
+    ]
+    assert {mod.normalize_url(u, "youtube") for u in forms} == {"https://www.youtube.com/watch?v=Y1tJuVFg5Dk"}
+
+    # Missing or invalid video IDs fail closed.
+    assert mod.normalize_url("https://www.youtube.com/watch?si=trackonly", "youtube") == ""
+    assert mod.normalize_url("https://youtu.be/?si=trackonly", "youtube") == ""
+    assert mod.normalize_url("https://www.youtube.com/shorts/?feature=share", "youtube") == ""
+
+    # 3. Instagram and TikTok normalization remain unchanged.
+    assert (
+        mod.normalize_url("https://www.instagram.com/reel/De4T3wvgLAQ/?igsh=abc&utm_source=ig", "instagram")
+        == "https://www.instagram.com/reel/De4T3wvgLAQ"
+    )
+    assert (
+        mod.normalize_url("https://www.instagram.com/reels/De4T3wvgLAQ/?igsh=abc", "instagram")
+        == "https://www.instagram.com/reel/De4T3wvgLAQ"
+    )
+    assert (
+        mod.normalize_url("https://www.instagram.com/p/DgK1BjNICvk/?utm_source=ig_web_copy_link", "instagram")
+        == "https://www.instagram.com/p/DgK1BjNICvk"
+    )
+    assert (
+        mod.normalize_url(
+            "https://www.tiktok.com/@jaredowenanimations/video/7708931405257968927?is_from_webapp=1&sender_device=pc",
+            "tiktok",
+        )
+        == "https://www.tiktok.com/@jaredowenanimations/video/7708931405257968927"
+    )
+
+    # 4. End-to-end CLI: two different YouTube watch videos do NOT collide, while the same video
+    #    in youtu.be and /shorts/ forms DOES collide as DUPLICATE_TARGET.
+    seed_verified_session(state_dir, "youtube", watches=2)
+    url_a = "https://www.youtube.com/watch?v=Y1tJuVFg5Dk&si=trackA"
+    url_b = "https://www.youtube.com/watch?v=_F9mMe9a-Dg&si=trackB"
+    for target_url in (url_a, url_b):
+        rc, _ = run_cli(
+            state_dir, "approve-action", "--platform", "youtube", "--action", "like",
+            "--url", target_url, "--creator", "@aviontra", "--approved-by", "owner",
+        )
+        assert rc == 0
+        rc, res = run_cli(
+            state_dir, "check-action", "--platform", "youtube", "--action", "like",
+            "--url", target_url, "--creator", "@aviontra",
+        )
+        assert rc == 0 and res["reservation_id"], res
+        rc, _ = run_cli(
+            state_dir, "record", "--platform", "youtube", "--action", "like",
+            "--url", target_url, "--creator", "@aviontra", "--reservation-id", res["reservation_id"],
+        )
+        assert rc == 0
+
+    for dup_form in (
+        "https://youtu.be/Y1tJuVFg5Dk?si=second",
+        "https://www.youtube.com/shorts/Y1tJuVFg5Dk?feature=share",
+    ):
+        rc, _ = run_cli(
+            state_dir, "approve-action", "--platform", "youtube", "--action", "like",
+            "--url", dup_form, "--creator", "@aviontra", "--approved-by", "owner",
+        )
+        assert rc == 0
+        rc, dup = run_cli(
+            state_dir, "check-action", "--platform", "youtube", "--action", "like",
+            "--url", dup_form, "--creator", "@aviontra", "--dry-run",
+        )
+        assert rc == 1 and any(f["code"] == "DUPLICATE_TARGET" for f in dup["failures"]), (dup_form, dup)
+
+    # 5. emit-demand preserves canonical watch?v= ID across watch, youtu.be, and /shorts/ inputs.
+    good_out = state_dir / "demand_signals.jsonl"
+    for idx, src_url in enumerate([
+        "https://www.youtube.com/watch?v=Y1tJuVFg5Dk&t=12&si=abc",
+        "https://youtu.be/tRMWvOH3MHc?si=xyz",
+        "https://www.youtube.com/shorts/AbC123xYz99?feature=share",
+    ]):
+        rc, emitted = run_cli(
+            state_dir, "emit-demand", "--out", str(good_out), "--platform", "youtube",
+            "--source-url", src_url, "--kind", "question",
+            "--theme", f"starship-catch-topic-{idx}",
+            "--angle", f"Explain concrete mechanism detail {idx} clearly.",
+            "--redaction-reviewed",
+        )
+        assert rc == 0, emitted
+        expected_id = ["Y1tJuVFg5Dk", "tRMWvOH3MHc", "AbC123xYz99"][idx]
+        assert emitted["signal"]["source_url"] == f"https://www.youtube.com/watch?v={expected_id}"
