@@ -1,0 +1,46 @@
+name: test-align
+
+# Test gate for the `align` skill (skills/orchestration/align/).
+# Path-filtered so it runs only when that skill or this workflow changes.
+
+on:
+  pull_request:
+    paths:
+      - 'skills/orchestration/align/**'
+      - '.github/workflows/test-align.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/orchestration/align/**'
+      - '.github/workflows/test-align.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-align-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: skills/orchestration/align
+
+jobs:
+  test:
+    name: pytest + roundtrip smoke (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pytest
+        run: pip install pytest
+      - name: Unit and CLI tests
+        run: python3 -m pytest tests -q -rs

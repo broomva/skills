@@ -1,6 +1,6 @@
 {
   "name": "broomva-skills",
-  "description": "The broomva/skills monorepo as plugins: one per category bucket (23), plus `broomva-skills` with all 123 skills.",
+  "description": "The broomva/skills monorepo as plugins: one per category bucket (23), plus `broomva-skills` with all 124 skills.",
   "owner": {
     "name": "Broomva",
     "url": "https://github.com/broomva"
@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "broomva-skills",
-      "description": "Every broomva/skills skill in one plugin: 123 skills across 23 category buckets. Large always-on footprint; prefer the per-category plugins when you only need a few.",
+      "description": "Every broomva/skills skill in one plugin: 124 skills across 23 category buckets. Large always-on footprint; prefer the per-category plugins when you only need a few.",
       "source": "./",
       "category": "productivity",
       "tags": [
@@ -200,7 +200,7 @@
     },
     {
       "name": "orchestration",
-      "description": "Orchestration & autonomy skills from broomva/skills: arc, autonomous, ctx-core, eve-forge, fleet, fleet-reconcile, governed-autonomy-loop, handback, handoff, p9, persist, provider-manager, resume, role-x.",
+      "description": "Orchestration & autonomy skills from broomva/skills: align, arc, autonomous, ctx-core, eve-forge, fleet, fleet-reconcile, governed-autonomy-loop, handback, handoff, p9, persist, provider-manager, resume, role-x.",
       "source": "./skills/orchestration",
       "strict": false,
       "skills": [

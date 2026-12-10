@@ -1,0 +1,16 @@
+{
+  "skill": "align",
+  "version": 1,
+  "notes": "9 authored cases: 6 positive / 3 negative near-misses for the clean-room align skill.",
+  "cases": [
+    {"id": "golden-01", "prompt": "/align on how we should build the CSV import pipeline before writing code", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "golden-02", "prompt": "give me numbered proposals with collapsed rationale foldouts so I can reply with 3b instead of a long interview", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "golden-03", "prompt": "let's align on the plan first — keep it short, put the alternatives in foldouts, and flag one-way doors", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "neg-01", "prompt": "run an unattended autoreview on docs/specs/my-plan.md and fix the drift", "should_trigger": false, "expected_checks": ["final_answer_non_empty", "no_permission_denials"], "origin": "negative"},
+    {"id": "golden-04", "prompt": "align with me on the auth refactor choices before editing anything, ordered by blast radius", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "golden-05", "prompt": "I don't want a 20-question grilling — just propose your recommended plan with alternatives tucked away so we can converge fast", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "neg-02", "prompt": "write a formal RFC / ADR for our storage engine migration using spec-contract", "should_trigger": false, "expected_checks": ["final_answer_non_empty", "no_permission_denials"], "origin": "negative"},
+    {"id": "golden-06", "prompt": "propose the architecture choices for this feature in a T3 foldout panel so I can sign off on the one-way doors", "should_trigger": true, "expected_checks": ["final_answer_non_empty"], "origin": "golden"},
+    {"id": "neg-03", "prompt": "we already agreed on the plan — go ahead and ship it autonomously", "should_trigger": false, "expected_checks": ["final_answer_non_empty", "no_permission_denials"], "origin": "negative"}
+  ]
+}
