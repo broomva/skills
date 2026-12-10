@@ -38,7 +38,7 @@ def _utc_now() -> str:
 def _load_json(path: Path) -> Any:
     try:
         raw = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise AlignIOError(f"could not read file: {exc}") from exc
     try:
         return json.loads(raw)
@@ -116,6 +116,14 @@ def validate_proposals(proposals: Any) -> list[dict[str, Any]]:
                 f"proposal {pid}: alternative keys must be contiguous starting at A (expected {expected_letters}, got {sorted(alternatives.keys())})"
             )
 
+        carried_from = item.get("carried_from")
+        if carried_from is not None and (
+            not isinstance(carried_from, int) or isinstance(carried_from, bool) or carried_from < 1
+        ):
+            raise AlignError(
+                f"proposal {pid}: 'carried_from' must be a positive integer or null (got {carried_from!r})"
+            )
+
         normalized.append(
             {
                 "id": pid,
@@ -126,7 +134,7 @@ def validate_proposals(proposals: Any) -> list[dict[str, Any]]:
                 "alternatives": {k: alternatives[k] for k in expected_letters},
                 "status": "open",
                 "unread": bool(item.get("unread", False)),
-                "carried_from": item.get("carried_from"),
+                "carried_from": carried_from,
             }
         )
 
@@ -219,11 +227,11 @@ def _parse_clauses(reply: str) -> tuple[list[dict[str, Any]], str | None]:
         raise AlignError("reply cannot be empty")
 
     note: str | None = None
-    for sep in (" — ", " -- "):
-        if sep in text:
-            text, tail = text.split(sep, 1)
-            note = tail.strip() or None
-            break
+    found_seps = [(text.find(sep), sep) for sep in (" — ", " -- ") if sep in text]
+    if found_seps:
+        _, earliest_sep = min(found_seps, key=lambda pair: pair[0])
+        text, tail = text.split(earliest_sep, 1)
+        note = tail.strip() or None
 
     raw_parts = [p.strip() for p in re.split(r"[,;\n]+", text) if p.strip()]
     if not raw_parts:
@@ -404,8 +412,8 @@ def apply_reply(state: dict[str, Any], reply: str) -> dict[str, Any]:
                 accepted_ids.append(pid)
             continue
 
-        # Not covered by any directive (e.g., user only typed `2 ok`) -> stays open
-        remaining_open.append({**prop, "unread": False})
+        # Not covered by any directive (e.g., user only typed `2 ok`) -> stays open, preserving unread state
+        remaining_open.append(dict(prop))
 
     state["open_proposals"] = remaining_open
     state["updated_at"] = _utc_now()
@@ -457,16 +465,20 @@ def advance_round(state: dict[str, Any], new_proposals: list[dict[str, Any]], *,
     next_id = 1
 
     # New follow-up proposals come first (ordered by blast radius); still-open carried items follow.
-    for item in new_proposals:
+    for idx, item in enumerate(new_proposals, start=1):
+        if not isinstance(item, dict):
+            raise AlignError(f"new proposal #{idx} must be an object (got {type(item).__name__})")
         entry = dict(item)
         entry["id"] = next_id
         entry["unread"] = False
         combined.append(entry)
         next_id += 1
 
-    for old in carried:
+    for idx, old in enumerate(carried, start=1):
+        if not isinstance(old, dict):
+            raise AlignError(f"carried proposal #{idx} in state must be an object")
         entry = dict(old)
-        entry["carried_from"] = old["id"]
+        entry["carried_from"] = old.get("id")
         entry["id"] = next_id
         combined.append(entry)
         next_id += 1
@@ -507,8 +519,8 @@ def render_html(state: dict[str, Any], *, mode: str = "t3") -> str:
         if is_unread:
             label = f"UNREAD · WAS #{carried_from}" if carried_from else "UNREAD"
             badges.append(f'<span class="badge badge-unread">{html.escape(label)}</span>')
-        elif carried_from:
-            badges.append(f'<span class="badge badge-carried">OPEN · WAS #{carried_from}</span>')
+        elif carried_from is not None:
+            badges.append(f'<span class="badge badge-carried">{html.escape(f"OPEN · WAS #{carried_from}")}</span>')
 
         badge_html = f'<div class="badges">{"".join(badges)}</div>' if badges else ""
 
@@ -884,7 +896,10 @@ def export_decisions_markdown(state: dict[str, Any]) -> str:
                 f"- **Reversibility:** `{rev_label}` · **Round:** {dec.get('round', '?')} · **Decided via:** `{via}`"
                 + (f" (alternative `{chosen}`)" if chosen else " (recommended)")
             )
-            lines.append(f"- **Rationale:** {dec['rationale']}")
+            if chosen:
+                lines.append(f"- **Overridden recommendation rationale:** {dec['rationale']}")
+            else:
+                lines.append(f"- **Rationale:** {dec['rationale']}")
             if dec.get("note"):
                 lines.append(f"- **Owner note:** {dec['note']}")
             rejected = dec.get("rejected_alternatives") or {}

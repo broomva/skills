@@ -301,3 +301,78 @@ class TestCliEndToEnd:
         res_missing = run("validate", str(tmp_path / "nope.json"))
         assert res_missing.returncode == 2
         assert "Traceback" not in res_missing.stderr
+
+
+class TestP20Regressions:
+    def test_carried_from_rejects_non_int_and_escapes_html_defense_in_depth(self) -> None:
+        bad = _sample_round()
+        bad["proposals"][0]["carried_from"] = "<em>marker</em>"
+        with pytest.raises(align_round.AlignError, match="carried_from"):
+            align_round.validate_round_payload(bad)
+
+        # Defense in depth: even a hand-edited state file with string carried_from must escape HTML
+        state = align_round.init_state(_sample_round())
+        state["open_proposals"][0]["carried_from"] = "<em>marker</em>"
+        for mode in ("t3", "standalone"):
+            rendered = align_round.render_html(state, mode=mode)
+            assert "<em>marker</em>" not in rendered
+            assert "&lt;em&gt;marker&lt;/em&gt;" in rendered
+
+    def test_unrelated_confirmation_preserves_unread_flag_across_next_round(self) -> None:
+        state = align_round.init_state(_sample_round())
+        align_round.apply_reply(state, "3b")
+        assert state["open_proposals"][1]["id"] == 4
+        assert state["open_proposals"][1]["unread"] is True
+
+        align_round.apply_reply(state, "1 ok")
+        assert len(state["open_proposals"]) == 1
+        assert state["open_proposals"][0]["id"] == 4
+        assert state["open_proposals"][0]["unread"] is True
+
+        align_round.advance_round(state, [])
+        assert state["open_proposals"][0]["id"] == 1
+        assert state["open_proposals"][0]["carried_from"] == 4
+        assert state["open_proposals"][0]["unread"] is True
+
+    def test_earliest_note_delimiter_wins_when_note_contains_em_dash(self) -> None:
+        state = align_round.init_state(_sample_round())
+        res = align_round.apply_reply(state, "1 ok, 3b -- keep Postgres — preserve rollback")
+        assert res["accepted"] == [1, 2]
+        assert res["overridden"][0]["id"] == 3
+        assert state["decisions"][0]["note"] == "keep Postgres — preserve rollback"
+
+    def test_overridden_decision_export_labels_original_rationale_accurately(self) -> None:
+        state = align_round.init_state(_sample_round())
+        align_round.apply_reply(state, "1a")
+        md = align_round.export_decisions_markdown(state)
+        assert "- **Overridden recommendation rationale:** Concurrent imports race past app-level checks." in md
+        assert "- **Rationale:** Concurrent imports race past app-level checks." not in md
+
+    def test_cli_non_dict_next_round_and_invalid_utf8_exit_cleanly_without_tracebacks(self, tmp_path: Path) -> None:
+        r1 = tmp_path / "round1.json"
+        r1.write_text(json.dumps(_sample_round()), encoding="utf-8")
+        state_file = tmp_path / "state.json"
+        bad_props = tmp_path / "null_props.json"
+        bad_props.write_text("[null]", encoding="utf-8")
+        bad_utf8 = tmp_path / "binary.json"
+        bad_utf8.write_bytes(b"\xff\xfe")
+
+        def run(*args: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [sys.executable, str(SCRIPT), *args],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        assert run("init", str(r1), "--state", str(state_file)).returncode == 0
+
+        res_null = run("next-round", "--state", str(state_file), "--proposals", str(bad_props))
+        assert res_null.returncode == 1
+        assert "Traceback" not in res_null.stderr
+        assert json.loads(res_null.stderr)["ok"] is False
+
+        res_bin = run("validate", str(bad_utf8))
+        assert res_bin.returncode == 2
+        assert "Traceback" not in res_bin.stderr
+        assert json.loads(res_bin.stderr)["ok"] is False
