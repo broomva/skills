@@ -195,8 +195,15 @@ terminal completion (owner direction, 2026-12-09). Work is done only when
 is cleaned up, and (3) its T3 thread is settled. Under `/arc close`, drive any
 open non-parked PR owned by this session through rebase onto `origin/main`,
 CI green, P20 findings fix, independent P20 cross-review approval, and
-policy-gated merge (no `--admin` bypass); deliberately parked or held PRs in
-`.control/parked-prs.yaml` stay parked and are listed as waiting on the owner.
+policy-gated merge (no `--admin` bypass). Deliberately parked, held, stale-hold,
+or old draft PRs (`.control/parked-prs.yaml` plus unregistered drafts open >=7d)
+must never be merged, closed, or marked ready without the owner's decision — and
+listing them passively is not enough: surface them proactively as answerable
+decisions (`AskUserQuestion` in a live interactive session, or deduplicated
+`maestro_ask_file` into `.control/asks/coordinator-owner-needs.yaml` with waiting
+age, stale-hold status, concrete options, reversible recommendation, and
+`liveness: {kind: pr-open, ref}` in autonomous ticks, re-surfaced at most every
+7d while undecided).
 Every peer this session raised is stopped by the mechanism that raised it.
 Merged work's worktrees and branches are removed by running `make janitor-apply`
 from the root of the repository that owns the merged branch (the plain
