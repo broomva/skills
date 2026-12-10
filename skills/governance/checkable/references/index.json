@@ -85,6 +85,24 @@
       "note": "a hardened host for autonomous agents"
     },
     {
+      "name": "align",
+      "kind": "skill",
+      "parts": [
+        "claims",
+        "flow",
+        "shield"
+      ],
+      "rungs": [
+        "judgment",
+        "replay"
+      ],
+      "domains": [
+        "any",
+        "code"
+      ],
+      "note": "pre-code plan alignment via blast-radius-ordered proposals, collapsed foldouts, terse prefix replies, one-way-door sign-off guards, and exported decision logs"
+    },
+    {
       "name": "arc",
       "kind": "skill",
       "parts": [
