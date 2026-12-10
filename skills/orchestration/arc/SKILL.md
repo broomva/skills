@@ -57,6 +57,7 @@ themselves. What remains here is the part nothing else carried.
 /loop 30m /arc                 # heartbeat: re-runs this skill every 30 minutes
 /arc                           # one pass, current session
 /arc <goal condition>          # replace the default condition below
+/arc close                     # drive open non-parked PRs to merge, clean worktree, settle T3 thread
 ```
 
 A session launched by an executor rather than a keyboard is named by the
@@ -188,17 +189,34 @@ command. A background session raised by hand is an orphan waiting to happen.
 Anything you raise, you reclaim: its work lands in a PR or is discarded, and
 its session and worktree go with it.
 
-**7. Close every cycle clean.** Every peer this session raised is stopped by
-the mechanism that raised it. Merged work's worktrees and branches are removed
-by running `make janitor-apply` from the root of the repository that owns the
-merged branch (the plain `make janitor` target is a dry run, and the
-workspace-wide sweep has no apply variant); in a repository without that
-target, confirm the merge with `gh pr view <n> --json state,mergeCommit` and
-then `git worktree remove <path>` and `git branch -D <branch>`, because a
-squash-merged tip is not an ancestor of main and `-d` refuses it — which is
-why the workspace janitor uses `-D` behind its own merge test. Tree clean. Session bridged to the conversation log,
-confirmed by reading the bridge stamp rather than trusting the hook. The next
-cycle starts from that state.
+**7. Close every cycle clean.** Opening a PR is an intermediate state, never
+terminal completion (owner direction, 2026-12-09). Work is done only when
+(1) its PR is merged (or verified on `main` or superseded), (2) its worktree
+is cleaned up, and (3) its T3 thread is settled. Under `/arc close`, drive any
+open non-parked PR owned by this session through rebase onto `origin/main`,
+CI green, P20 findings fix, independent P20 cross-review approval, and
+policy-gated merge (no `--admin` bypass). Deliberately parked, held, stale-hold,
+or old draft PRs (`.control/parked-prs.yaml` plus unregistered drafts open >=7d)
+must never be merged, closed, or marked ready without the owner's decision — and
+listing them passively is not enough: surface them proactively as answerable
+decisions (`AskUserQuestion` in a live interactive session, or deduplicated
+`maestro_ask_file` into `.control/asks/coordinator-owner-needs.yaml` with waiting
+age, stale-hold status, concrete options, reversible recommendation, and
+`liveness: {kind: pr-open, ref}` in autonomous ticks, re-surfaced at most every
+7d while undecided).
+Every peer this session raised is stopped by the mechanism that raised it.
+Merged work's worktrees and branches are removed by running `make janitor-apply`
+from the root of the repository that owns the merged branch (the plain
+`make janitor` target is a dry run, and the workspace-wide sweep has no apply
+variant); in a repository without that target, confirm the merge with
+`gh pr view <n> --json state,mergeCommit` and then `git worktree remove <path>`
+and `git branch -D <branch>`, because a squash-merged tip is not an ancestor of
+main and `-d` refuses it — which is why the workspace janitor uses `-D` behind
+its own merge test. Tree clean. When running in T3 Code, settle the thread via
+`t3_thread_organize(action: "settle")` once its PR is merged/verified/superseded
+and its worktree is cleaned (honoring `OWNER-REOPEN-PROTECTION-20261114`).
+Session bridged to the conversation log, confirmed by reading the bridge stamp
+rather than trusting the hook. The next cycle starts from that state.
 
 ## Why these seven and not more
 
@@ -224,6 +242,7 @@ carrier, was left out.
 | "I stopped the loop" | A fixed-interval `/loop` is a cron; only CronDelete, with the job id from CronList, ends it. A "Loop stopped" reply from ScheduleWakeup ends a dynamic loop only. |
 | "The counts match" | A count is not an identity. An unrelated worktree closing covers for one of yours surviving; name what you created and show each one gone. |
 | "The artifact is in the right state" | The evaluator cannot look. A state no command output put in the transcript is not evidence, and asserting it reads the same as proving it. |
+| "I opened the PR, so I'm done" | Opening a PR is an intermediate state. Work is done only when the PR is merged (or verified on `main` or superseded), the worktree is cleaned up, and the T3 thread is settled (unless deliberately parked/held in `.control/parked-prs.yaml`). |
 
 ## Verify
 
