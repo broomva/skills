@@ -376,3 +376,30 @@ class TestP20Regressions:
         assert res_bin.returncode == 2
         assert "Traceback" not in res_bin.stderr
         assert json.loads(res_bin.stderr)["ok"] is False
+
+    def test_advance_round_scopes_prior_reply_summary_and_refreshes_open_tally(self) -> None:
+        two_prop_round = _sample_round()
+        two_prop_round["proposals"] = two_prop_round["proposals"][:2]
+        state = align_round.init_state(two_prop_round)
+
+        align_round.apply_reply(state, "1 ok")
+        align_round.advance_round(
+            state,
+            [
+                {
+                    "statement": "Use a dedicated queue for CSV imports.",
+                    "foldout_title": "Why not share the default job queue?",
+                    "rationale": "Prevents large imports from starving password-reset emails.",
+                    "reversibility": "reversible",
+                    "alternatives": {"A": "Share the default queue with low priority."},
+                }
+            ],
+        )
+
+        assert state["round"] == 2
+        assert state["last_interpretation"] == "Round 1 reply: 1 accepted. Decided: 1 · Open: 2 (old 2 → #2)"
+        for mode in ("t3", "standalone"):
+            rendered = align_round.render_html(state, mode=mode)
+            assert "Round 1 reply: 1 accepted." in rendered
+            assert "Decided: 1 · Open: 2 (old 2 → #2)" in rendered
+            assert "Open: 1" not in rendered

@@ -171,6 +171,8 @@ def init_state(round_payload: dict[str, Any]) -> dict[str, Any]:
         "decisions": [],
         "open_proposals": validated["proposals"],
         "last_interpretation": None,
+        "last_reply_summary": None,
+        "last_reply_round": None,
         "ready_to_implement": False,
     }
 
@@ -442,8 +444,11 @@ def apply_reply(state: dict[str, Any], reply: str) -> dict[str, Any]:
 
     decided_count = len(state["decisions"])
     open_count = len(remaining_open)
-    header = f"Read as: {'; '.join(segments) if segments else 'no change'}. Decided: {decided_count} · Open: {open_count}"
+    summary_text = "; ".join(segments) if segments else "no change"
+    header = f"Read as: {summary_text}. Decided: {decided_count} · Open: {open_count}"
     state["last_interpretation"] = header
+    state["last_reply_summary"] = summary_text
+    state["last_reply_round"] = int(state.get("round", 1))
 
     return {
         "header": header,
@@ -484,10 +489,29 @@ def advance_round(state: dict[str, Any], new_proposals: list[dict[str, Any]], *,
         next_id += 1
 
     validated = validate_proposals(combined)
-    state["round"] = int(state.get("round", 1)) + 1
+    prev_round = int(state.get("round", 1))
+    state["round"] = prev_round + 1
     state["open_proposals"] = validated
     state["ready_to_implement"] = False
     state["updated_at"] = _utc_now()
+
+    reply_summary = state.get("last_reply_summary")
+    reply_round = state.get("last_reply_round")
+    if reply_summary and reply_round == prev_round:
+        renumbered = [
+            f"old {p['carried_from']} → #{p['id']}"
+            for p in validated
+            if p.get("carried_from") is not None
+        ]
+        carried_note = f" ({', '.join(renumbered)})" if renumbered else ""
+        decided_count = len(state.get("decisions", []))
+        open_count = len(validated)
+        state["last_interpretation"] = (
+            f"Round {prev_round} reply: {reply_summary}. "
+            f"Decided: {decided_count} · Open: {open_count}{carried_note}"
+        )
+    else:
+        state["last_interpretation"] = None
     return state
 
 
