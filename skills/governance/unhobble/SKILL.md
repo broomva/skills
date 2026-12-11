@@ -4,9 +4,9 @@ category: governance
 description: >
   Audit and rightsize a context surface — CLAUDE.md, AGENTS.md, a SKILL.md, a
   system or single prompt — against the Claude-5 context-engineering
-  reversals and Anthropic's harness anti-patterns. Measures the surface (token
-  budget, hard-rule share, duplicates, contradictions, derivable content,
-  boosters, reasoning scaffolds, stated limits), then adjudicates
+  reversals, and guides a manual audit of harness structure. Measures the
+  surface (token budget, hard-rule share, duplicates, contradictions,
+  derivable content, progressive-disclosure gaps), then adjudicates
   each section keep / relocate / delete using a grounding-aware predicate:
   prose backed by an independent mechanism is decorative and free to cut, prose
   that is the only carrier of a behavior is a real bet. Also rewrites prompts
@@ -62,7 +62,7 @@ python3 scripts/context_audit.py <path> --json               # machine-readable
 
 You get per-section tokens, directive form, a **rules-ratio** (share of
 directives phrased as hard rules), near-duplicate clusters, contradiction
-candidates, derivable-content flags, harness markers, and anchored-candidate marks — paired with
+candidates, derivable-content flags, and anchored-candidate marks — paired with
 a firing column that stays unresolved until a probe says otherwise. Then you
 adjudicate.
 
@@ -133,10 +133,11 @@ applies to this skill too.
    candidate owes two answers before it is free: does the mechanism fire
    (probe it), and does its signal lie outside the governed actor's reach
    (`keel`).
-3. **Harness pass** — read the `markers` block, then the hooks, dispatch
-   rules and limits no script reads ([`references/harness-audit.md`](references/harness-audit.md)).
-   Each finding becomes a proposed code or config change naming its location
-   and the model it was tuned for, applied only after it is measured.
+3. **Harness pass** — search for the phrases, then read the hooks, dispatch
+   rules and limits behind them ([`references/harness-audit.md`](references/harness-audit.md)).
+   A phrase hit stays a flag. Propose a change only when code, target-model
+   guidance or traces support it, naming the tuned-for and target models and
+   the measurement that would justify adopting it.
 4. **Cut and rewrite** — delete probed-anchored and redundant rows, relocate
    not-a-check rows, rewrite survivors into judgement form.
 5. **Verify** — re-run the script: budget, rules-ratio and contradictions down.
@@ -149,8 +150,7 @@ regression, so name the mechanism that now carries each deleted section.
 ## Prompt mode
 
 Same reversals, one prompt. `--prompt-file` or `--prompt-text` reports length,
-directive mix, examples, harness markers and internal contradictions; the
-rewrite is yours.
+directive mix, examples, and internal contradictions; the rewrite is yours.
 
 ## What the script cannot see
 
@@ -166,9 +166,8 @@ Those collide, and the script reports nothing, because *formatting* and *style*
 share no token. So read the surface yourself for semantic conflicts; a zero in
 that column means none were **lexically** detectable, not that none exist.
 
-Same caution on the other columns. `derivable`, `anchored_candidate` and the
-harness markers are heuristics over shape, and the rules-ratio counts
-sentences. The numbers direct attention rather than replace reading.
+Same caution on the other columns. `derivable` and `anchored_candidate` are
+heuristics over shape, and the rules-ratio counts sentences. The numbers direct attention rather than replace reading.
 Near-duplicate detection compares only the 2500 heaviest sections and reports
 the rest as skipped.
 
@@ -214,8 +213,8 @@ confusion the adjudication table exists to resolve.
 
 ## Validation
 
-`tests/` covers segmentation, polarity, duplication, contradictions, harness
-markers, the anchored-candidate rule (a markdown citation stays unanchored) and
+`tests/` covers segmentation, polarity, duplication, contradictions, the
+anchored-candidate rule (a markdown citation stays unanchored) and
 the probe states, including that a receipt with no negative control stays
 `incomplete`.
 

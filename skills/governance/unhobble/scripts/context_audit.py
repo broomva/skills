@@ -29,9 +29,6 @@ Signals, each mapped to the reversal it serves:
                 one has (see references/mechanism-probe.md)
   contradiction topics carrying both a prohibition and
                 a permission/judgment, across sections  (the article's own diagnostic)
-  markers       boosters, reasoning scaffolds, generic
-                self-check rituals, and limits stated in
-                prose (harness pass; references/harness-audit.md)
 
 Usage:
     context_audit.py <path> [<path> ...] [--budget N] [--json] [--repo-root DIR]
@@ -140,7 +137,6 @@ class Section:
     examples: int = 0
     derivable: bool = False
     mechanism_refs: list = field(default_factory=list)
-    markers: dict = field(default_factory=dict)
 
     @property
     def key(self) -> str:
@@ -413,211 +409,6 @@ def count_examples(text: str) -> int:
         elif _EXAMPLE_LEAD.match(line):
             leads += 1
     return fences + rows + leads
-
-
-# --------------------------------------------------------------------------
-# Harness markers  (Anthropic, "Unhobbling agent harnesses", Dec 2026)
-# --------------------------------------------------------------------------
-
-# Each marker is a phrase shape the guide names as costing more than it buys on
-# current models. Like every other column these are evidence, not verdicts: a
-# booster on a safety gate may be the one place emphasis still earns its keep,
-# and a stated limit needs its kind identified before anything is said about it
-# (references/harness-audit.md).
-#
-# Only shapes a phrase can settle are detected here. Whether a sentence
-# MANDATES delegation or puts a MODEL review on every step turns on negation,
-# scope and exceptions that a regex reads wrongly in both directions, so those
-# two patterns are a reading pass in the reference, with the words to search.
-#
-# Boosters are matched case-SENSITIVELY on purpose. "must" in running prose is
-# a directive and the polarity column already counts it; "MUST" is emphasis
-# layered on top of the directive, which is the thing the guide measured.
-_MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
-    (
-        "booster",
-        re.compile(
-            # Hyphen-joined capitals are identifiers (REVIEW-REQUIRED is an
-            # exit-code name), not emphasis.
-            r"(?<![\w-])(?:IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|REQUIRED|MANDATORY|"
-            r"DO NOT|DON'T|UNDER NO CIRCUMSTANCES)(?![\w-])"
-            r"|(?i:\bbe (?:extra|very|especially) careful\b"
-            r"|\bit is (?:absolutely |extremely )?(?:crucial|critical|vital|imperative)\b"
-            r"|\bunder no circumstances\b)"
-        ),
-    ),
-    (
-        "scaffold",
-        re.compile(
-            r"<\s*/?\s*(?:scratchpad|thinking|think|reasoning|plan|planning|"
-            r"brainstorm|analysis|inner_monologue)\s*>"
-            r"|\bthink (?:it through )?step[- ]by[- ]step\b"
-            r"|\b(?:write|lay|spell) out (?:your|the|all of your) "
-            r"(?:reasoning|thinking|thought process)\b"
-            r"|\b(?:show|explain) your (?:reasoning|thinking|work) (?:first|before)\b"
-            r"|\bchain[- ]of[- ]thought\b"
-            r"|\bplan (?:it )?(?:out )?before (?:acting|you act|answering|you answer|responding)\b"
-            r"|\bbefore (?:answering|acting|responding|you answer|you act)\b[^.]{0,40}"
-            r"\b(?:plan|think|reason)\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "ritual",
-        re.compile(
-            r"\bdouble[- ]check (?:your|the|all|everything)\b"
-            r"|\b(?:re-?check|re-?verify|verify) your (?:work|answer|output)\b"
-            r"|\b(?:check|look (?:it|them|the \w+) up) again\b"
-            r"|\bmake sure (?:you(?:'ve| have)? )?(?:got|gotten) (?:it|everything) right\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "stated_limit",
-        re.compile(
-            # Each optional piece starts with a required character, so a
-            # long run of spaces with no number after it cannot be split
-            # between two `\s*` in quadratically many ways.
-            r"(?:[<>]=?|≤|≥|\bat most|\bno more than|\bup to|\bunder|\bbelow|\bwithin|"
-            r"\bmax(?:imum)?|\bbudget(?: of)?|\blimit(?: of)?|\bcap(?: of)?)"
-            r"\s*(?:[:=]\s*)?~?\d[\d,]*\s?"
-            r"(?:k\s?)?(?:tool[- ]calls?|calls|tokens|turns|iterations)\b"
-            # Time only beside a budget word. "Tasks > 30 minutes" sizes the
-            # work and "back off up to 5 min" paces a retry; neither rations
-            # the model, and both were most of the hits on a 128-skill corpus.
-            r"|\b(?:budget|timebox|time limit|time cap)\w*\b[^.\d]{0,20}\d[\d,]*\s?"
-            r"(?:minutes?|mins?|seconds?|hours?)\b"
-            r"|\b\d[\d,]*[- ](?:tool[- ]call|token|turn|minute|second|hour)\s"
-            r"(?:budget|limit|cap|timebox)\b",
-            re.IGNORECASE,
-        ),
-    ),
-]
-
-MARKER_KINDS = tuple(name for name, _ in _MARKER_PATTERNS)
-
-# A fence, after any blockquote and list-item prefix.
-_MARKER_FENCE = re.compile(
-    r"^(?P<quote>(?:\s*>)*)(?P<indent>\s*(?:[-*+]\s+|\d+[.)]\s+)?)(?P<run>\x60{3,}|~{3,})"
-)
-_QUOTE_PREFIX = re.compile(r"^((?:\s*>)*)")
-# A line that starts its own unit rather than continuing a wrapped paragraph.
-_UNIT_START = re.compile(r"^\s*(?:>\s*)*(?:[-*+]\s|\d+[.)]\s|\||#{1,6}\s)")
-_MARKER_SENT_END = re.compile(r"(?<=[.!?])\s+")
-
-
-def _quote_depth(line: str) -> int:
-    return _QUOTE_PREFIX.match(line).group(1).count(">")
-
-
-def _marker_units(text: str) -> list[str]:
-    """Paragraphs, list items and table rows, with wrapped lines rejoined.
-
-    A Markdown line wrap is not a sentence boundary: "Before every\\ntool
-    call, ..." is one instruction. Fenced code is dropped, including a fence
-    opened inside a blockquote or a list item. Such a fence also ends where
-    its container ends (a line with fewer `>`, or one indented less than the
-    list item), so an unclosed sample cannot swallow the instructions after
-    it. A closing fence is the fence run alone on its line: "```python"
-    inside a backtick block opens nothing and closes nothing.
-    """
-    units: list[str] = []
-    cur: list[str] = []
-    fence: dict | None = None
-
-    def flush() -> None:
-        if cur:
-            units.append(" ".join(cur))
-            cur.clear()
-
-    for line in text.splitlines():
-        if fence is not None:
-            depth = _quote_depth(line)
-            body = _QUOTE_PREFIX.sub("", line, count=1)
-            left_quote = fence["depth"] and depth < fence["depth"]
-            left_item = (
-                fence["indent"]
-                and body.strip()
-                and len(body) - len(body.lstrip()) < fence["indent"]
-            )
-            if not (left_quote or left_item):
-                close = body.strip()
-                if (
-                    close
-                    and set(close) == {fence["char"]}
-                    and len(close) >= fence["len"]
-                ):
-                    fence = None
-                continue
-            fence = None  # the container ended; fall through to this line
-        m = _MARKER_FENCE.match(line)
-        if m:
-            flush()
-            run = m.group("run")
-            fence = {
-                "char": run[0],
-                "len": len(run),
-                "depth": m.group("quote").count(">"),
-                # An indented fence sits inside a list item, whose content
-                # column is where the fence starts. Ending it at a shallower
-                # line errs toward reading too much, never too little.
-                "indent": len(m.group("indent")),
-            }
-            continue
-        if not line.strip():
-            flush()
-            continue
-        if _UNIT_START.match(line) or (cur and cur[-1].lstrip().startswith("|")):
-            flush()
-        cur.append(line.strip())
-    flush()
-    return units
-
-
-def _blank(text: str, spans: Iterable[tuple[int, int]]) -> str:
-    chars = list(text)
-    for a, b in spans:
-        chars[a:b] = " " * (b - a)
-    return "".join(chars)
-
-
-def find_markers(text: str) -> list[dict]:
-    """Every marker use in `text`, one row per (kind, sentence).
-
-    Quoted and code spans are mentions, not uses (the polarity column's rule).
-    They are blanked on the whole unit before anything else: before URLs are
-    blanked, which could otherwise eat a closing quote, and before the unit is
-    cut into sentences, which could otherwise split a quotation holding a full
-    stop. Blanking rather than skipping means a quoted word can never serve as
-    part of a match. Each pattern then runs inside one sentence at a time.
-    """
-    rows: list[dict] = []
-    for unit in _marker_units(text):
-        clean = _blank(unit, _spans(unit))
-        clean = _URL.sub(lambda m: " " * len(m.group(0)), clean)
-        bounds = [0] + [m.end() for m in _MARKER_SENT_END.finditer(clean)] + [len(clean)]
-        for j in range(len(bounds) - 1):
-            a, b = bounds[j], bounds[j + 1]
-            for kind, pattern in _MARKER_PATTERNS:
-                m = pattern.search(clean, a, b)
-                if m:
-                    # Offsets are preserved by blanking, so the report quotes
-                    # the sentence as written.
-                    rows.append(
-                        {
-                            "kind": kind,
-                            "match": m.group(0),
-                            "sentence": unit[a:b].strip(" \t-*|>#")[:200],
-                        }
-                    )
-    return rows
-
-
-def marker_counts(rows: list[dict]) -> dict:
-    counts = {k: 0 for k in MARKER_KINDS}
-    for r in rows:
-        counts[r["kind"]] += 1
-    return counts
 
 
 # --------------------------------------------------------------------------
@@ -1422,10 +1213,6 @@ def collect_paths(inputs: Iterable[str]) -> list[Path]:
     return out
 
 
-def _marker_block(rows: list[dict]) -> dict:
-    return {"counts": marker_counts(rows), "total": len(rows), "hits": rows}
-
-
 def audit(
     inputs: Iterable[str],
     budget: int = DEFAULT_BUDGET,
@@ -1449,7 +1236,6 @@ def audit(
             s.polarity, s.dominant = polarity_profile(s.text)
             s.examples = count_examples(s.text)
             s.derivable = is_derivable(s)
-            s.markers = {"rows": find_markers(s.text)}
         file_tokens = estimate_tokens(text)
         per_file.append(
             {
@@ -1497,7 +1283,6 @@ def audit(
             "polarity": s.polarity,
             "examples": s.examples,
             "derivable": s.derivable,
-            "markers": marker_counts(s.markers.get("rows", [])),
             "mechanism_refs": s.mechanism_refs,
             # Existence. Retained verbatim — it is still the input to the
             # question, it is just no longer the answer to it.
@@ -1548,13 +1333,6 @@ def audit(
             1 for r in section_rows if fires_cell(r) == "yes*"
         ),
         "sections": section_rows,
-        "markers": _marker_block(
-            [
-                {**r, "section": s.key}
-                for s in all_sections
-                for r in s.markers.get("rows", [])
-            ]
-        ),
         "duplication": find_duplicates(all_sections, dup_threshold),
         "contradictions": contradictions[:max_contradictions],
         "contradictions_total": len(contradictions),
@@ -1578,9 +1356,6 @@ def audit_prompt(text: str, max_contradictions: int = 20) -> dict:
         "rules_ratio": rules_ratio(counts),
         "dominant": dominant,
         "examples": count_examples(text),
-        "markers": _marker_block(
-            [{**r, "section": s.heading} for s in secs for r in find_markers(s.text)]
-        ),
         "contradictions": contradictions[:max_contradictions],
         "contradictions_total": len(contradictions),
         "duplication": find_duplicates(secs, 0.3, min_tokens=25),
@@ -1714,13 +1489,12 @@ def render(report: dict) -> str:
         n_sec = len(report["sections"])
         more = f" — showing 30 of {n_sec}" if n_sec > 30 else ""
         add(f"## Sections by weight{more}\n")
-        add("| Section | Tok | Form | Rules | Ex | Mk | Derivable | Anchored? | Fires? |")
-        add("|---|---:|---|---:|---:|---:|:-:|:-:|:-:|")
+        add("| Section | Tok | Form | Rules | Ex | Derivable | Anchored? | Fires? |")
+        add("|---|---:|---|---:|---:|:-:|:-:|:-:|")
         for s in report["sections"][:30]:
             add(
                 f"| {s['heading'][:44]} | {s['tokens']} | {s['dominant']} | "
                 f"{s['rules_ratio']} | {s['examples']} | "
-                f"{sum((s.get('markers') or {}).values()) or ''} | "
                 f"{'yes' if s['derivable'] else ''} | "
                 # Keyed on anchor_state, not `anchored_candidate`: a probed
                 # command is a live mechanism whose file existence was never
@@ -1750,26 +1524,6 @@ def render(report: dict) -> str:
                 "it — `references/mechanism-probe.md`.\n"
             )
         L.extend(_render_receipts(report.get("probe_receipts") or {}))
-
-    mk = report.get("markers") or {}
-    if mk.get("total"):
-        c = mk["counts"]
-        shown = min(15, mk["total"])
-        suffix = f" — showing {shown} of {mk['total']}" if mk["total"] > shown else ""
-        add(f"## Harness markers{suffix}\n")
-        add(
-            " · ".join(f"{k.replace('_', ' ')} {c[k]}" for k in MARKER_KINDS if c.get(k))
-            + "\n"
-        )
-        for h in mk["hits"][:15]:
-            add(f"- `{h['kind']}` {h['section']} — {h['sentence']}")
-        add(
-            "\nA marker is a phrase shape, not a verdict. Identify what a stated "
-            "limit is (a task budget the model plans around, a runtime backstop, "
-            "or a context countdown) before judging it, and measure its value "
-            "rather than guess one. A booster on a safety gate may still earn its "
-            "place. Adjudicate with `references/harness-audit.md`.\n"
-        )
 
     if report.get("contradictions"):
         shown = min(10, len(report["contradictions"]))

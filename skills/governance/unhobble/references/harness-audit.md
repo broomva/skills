@@ -33,13 +33,20 @@ unknown until it is measured there.
 
 ## Where to look
 
-The script's `markers` block flags four phrase shapes a regex can settle:
-`booster`, `scaffold`, `ritual` and `stated_limit`. Whether a sentence mandates
-delegation, or puts a model review on every step, turns on negation, scope and
-exceptions ("don't always", "unless"), so those are read, not detected. Search
-for the words, then read each hit. Most harness structure lives in code and
-config, which the script never reads, so walk these by hand:
+Search prompts, hooks and config for the words below, then read each hit. A
+hit is only a place to look: whether a line mandates delegation, or emphasises
+a safety gate rather than a routine step, turns on negation, scope and
+exceptions ("don't always", "unless") that a search cannot settle. Behind each
+real hit, find the mechanism it describes in code or config.
 
+- **Boosters** (search capitalised `IMPORTANT`, `MUST`, `NEVER`, `CRITICAL`,
+  and "be extra careful"). Emphasis on a safety or permission rule may still
+  earn its place; emphasis on routine work over-triggers current models.
+- **Reasoning scaffolds** (search `scratchpad`, `<thinking>`, "step by step",
+  "write out your reasoning", "plan before"). Native thinking replaces them,
+  and on Opus 5.5 asking for written-out reasoning may get a request declined.
+- **Rituals** (search "double-check", "verify your work", "again"). A named
+  check for a failure the tool results would not show is context, not a ritual.
 - **Per-step review** (search `review`, `approve`, `critic`, `judge` near
   `every`/`each` call or step, in prompts and in hooks). A deterministic check
   stays, and so does a reviewer whose job is safety. A model reviewing each step
@@ -49,10 +56,11 @@ config, which the script never reads, so walk these by hand:
   `specialist`). Is delegation offered for context isolation and parallel work,
   or required for a task class the lead could do directly? A mandate in the
   lead's prompt also never reaches a sub-agent's own loop.
-- **Limits.** List each one and decide which kind it is before judging it (next
-  section).
 - **Retry and re-read loops.** Does any step re-fetch something a tool result in
   the same context already shows?
+- **Limits** (search "budget", "limit", "max", "timeout", and numbers beside
+  "tokens", "calls" or "turns", in prompts and config). List each one and
+  decide which kind it is before judging it (next section).
 
 ## Three kinds of limit
 
@@ -74,8 +82,8 @@ not guards to remove, and separates three cases:
 ## Worked example: two budgets for one loop
 
 A scheduled agent's prompt said "Budget ≤12 tool calls". The controller that
-sets the loop's budget had raised it to 40. `stated_limit` flags the prompt
-line; comparing it with the controller shows the mismatch.
+sets the loop's budget had raised it to 40. Searching the prompt for
+"budget" found the line; reading the controller showed the mismatch.
 
 What the audit can claim from that alone is narrow. The model reads a figure
 the harness no longer uses, so the shown budget and the real one disagree. That
@@ -110,6 +118,11 @@ drops generic rituals on Opus 5.5, while some other models' guidance keeps them
 or names a specific check instead. Record which model a change was measured on.
 
 ## Verifying a change
+
+A search hit stays a flag. It becomes a proposed change only when code,
+target-model guidance or traces support it. The proposal names its location,
+the model the component was tuned for and the model being audited against, and
+the measurement that would justify adopting it.
 
 Each change is a hypothesis. Make one at a time, run 20 to 30 fixed real tasks
 plus the hardest ones the agent fails today, and compare cost and outcome with
