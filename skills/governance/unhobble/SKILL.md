@@ -148,10 +148,8 @@ green number — so state, per deleted section, which mechanism now carries it.
 ## Prompt mode
 
 Same reversals, one prompt. `--prompt-file` or `--prompt-text` reports length,
-directive mix, examples, and internal contradictions; the rewrite is yours.
-Prompts fail the same way governance files do — a stack of prohibitions
-accumulated from past failures, several of which now fight each other and none
-of which the model still needs.
+directive mix, examples, harness markers and internal contradictions; the
+rewrite is yours.
 
 ## What the script cannot see
 
@@ -167,25 +165,20 @@ Those collide, and the script reports nothing, because *formatting* and *style*
 share no token. So read the surface yourself for semantic conflicts; a zero in
 that column means none were **lexically** detectable, not that none exist.
 
-Same caution on the other columns. `derivable` and `anchored_candidate` are
-heuristics over shape. The rules-ratio counts sentences, so one dense paragraph
-of judgement can outweigh ten terse prohibitions. The numbers are there to
-direct attention, not to substitute for reading.
-
-Two hard limits. Near-duplicate detection is quadratic, so above 2500 sections
-only the heaviest are compared and the report says how many were skipped. And
-`anchored_candidate` reports only that a referenced file *exists*; `Fires?`
-stays `?` until a probe receipt resolves it.
+Same caution on the other columns. `derivable`, `anchored_candidate` and the
+harness markers are heuristics over shape, and the rules-ratio counts
+sentences. The numbers direct attention rather than replace reading.
+Near-duplicate detection compares only the 2500 heaviest sections and reports
+the rest as skipped.
 
 ## Scope
 
 Governance surfaces, skills, system prompts, prompts. Not code comments, not
 user-facing copy, not README prose for humans.
 
-Related: `keel` measures whether verification is anchored (this composes it for
-the tier-1 call); `/doctor` is the vendor's rightsizing pass and knows nothing
-about your mechanisms; `harness-engineering-playbook` builds harness surfaces
-where this one prunes them.
+Related: `keel` checks the tier-1 call; `/doctor` is the vendor's pass and
+knows nothing of your mechanisms; `harness-engineering-playbook` builds harness
+surfaces where this one prunes them.
 
 ## Anti-rationalization
 
@@ -225,8 +218,7 @@ markers, the anchored-candidate rule (a markdown citation stays unanchored) and
 the probe states, including that a receipt with no negative control stays
 `incomplete`.
 
-Dogfood: CI audits this `SKILL.md` under `--max-rules-ratio` and a token
-budget, so the skill fails its build if it drifts into what it argues against.
+Dogfood: CI audits this `SKILL.md` under a token budget and `--max-rules-ratio`.
 
 ## References
 
