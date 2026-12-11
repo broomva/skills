@@ -145,7 +145,8 @@ applies to this skill too.
    Measure each harness change on real tasks, one at a time.
 
 Step 5 earns its keep: a lower count that silently drops a behavior is a
-regression, so name the mechanism that now carries each deleted section.
+regression, so name what now carries each deleted section, or why it was
+retired.
 
 ## Prompt mode
 
@@ -168,8 +169,8 @@ that column means none were **lexically** detectable, not that none exist.
 
 Same caution on the other columns. `derivable` and `anchored_candidate` are
 heuristics over shape, and the rules-ratio counts sentences. The numbers direct attention rather than replace reading.
-Near-duplicate detection compares only the 2500 heaviest sections and reports
-the rest as skipped.
+Near-duplicate comparison is capped at the 2500 heaviest sections left after
+exact matches are grouped.
 
 ## Scope
 

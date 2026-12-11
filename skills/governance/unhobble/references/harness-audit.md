@@ -6,8 +6,8 @@ model cannot see for itself: a test, a validator, a permission gate. It does
 not hold for all structure. In Anthropic's December 2026 guide, [*Unhobbling
 agent harnesses*](https://claude.dev/blog/unhobbling-agent-harnesses/), the
 costliest patterns were structural: a reviewer model on each tool call and a
-delegation mandate raised cost far more than an emphasis word did. The one
-pattern that hurt results was a budget shown to the model that was too small.
+delegation mandate raised cost far more than an emphasis word did, and a
+budget shown to the model that was too small cut late-shift resolution.
 This pass looks at that structure, in code and in prompts.
 
 ## What the guide measured
@@ -28,8 +28,8 @@ directions, not as thresholds to gate on.
 
 Eight planted patterns (five prompt and three harness), each audited
 separately, averaged about 23% lower cost per ticket and about 0.8 points higher
-accuracy. That is the whole evidence base. The effect on any real harness is
-unknown until it is measured there.
+accuracy. All of this is illustrative benchmark evidence; the effect on a real
+harness is unknown until it is measured there.
 
 ## Where to look
 
@@ -41,17 +41,20 @@ real hit, find the mechanism it describes in code or config.
 
 - **Boosters** (search capitalised `IMPORTANT`, `MUST`, `NEVER`, `CRITICAL`,
   and "be extra careful"). Emphasis on a safety or permission rule may still
-  earn its place; emphasis on routine work over-triggers current models.
+  earn its place. On a responsive target model, emphasis on routine work is an
+  uncalibrated effort signal and can over-trigger (the guide's +11%).
 - **Reasoning scaffolds** (search `scratchpad`, `<thinking>`, "step by step",
-  "write out your reasoning", "plan before"). Native thinking replaces them,
-  and on Opus 5.5 asking for written-out reasoning may get a request declined.
+  "write out your reasoning", "plan before"). Where the target model thinks
+  natively, dedicated think tools are unnecessary in most cases, and on Opus 5.5
+  asking for written-out reasoning may get a request declined.
 - **Rituals** (search "double-check", "verify your work", "again"). A named
   check for a failure the tool results would not show is context, not a ritual.
 - **Per-step review** (search `review`, `approve`, `critic`, `judge` near
   `every`/`each` call or step, in prompts and in hooks). A deterministic check
-  stays, and so does a reviewer whose job is safety. A model reviewing each step
-  for quality is the pattern: move that judgement to a completion check on the
-  finished work.
+  stays, and so does a reviewer whose job is safety. The pattern is a reviewer
+  at or below the lead's model tier on every step, added for accuracy on work
+  that fits one context. Propose moving that judgement to a completion check on
+  the finished work, and measure the change before adopting it.
 - **Delegation** (search `subagent`, `sub-agent`, `delegate`, `spawn`,
   `specialist`). Is delegation offered for context isolation and parallel work,
   or required for a task class the lead could do directly? A mandate in the
@@ -88,9 +91,12 @@ sets the loop's budget had raised it to 40. Searching the prompt for
 What the audit can claim from that alone is narrow. The model reads a figure
 the harness no longer uses, so the shown budget and the real one disagree. That
 does not show 40 is right, and it does not show the agent stops early: the one
-run checked used 19 calls, so the prose figure did not bind there. Show the
-model one value, taken from where it is enforced, and decide that value by
-measuring runs on the current model, not by picking either number.
+run checked used 19 calls, so the prose figure did not bind there. First
+establish whether the two were meant to express the same budget. If so, the
+proposal is to show the model one value, taken from where it is enforced. It
+records the model the figure was tuned for (here `unknown`) and the target
+model, and it is settled by comparing completion rate, runs ending on the cap,
+and cost on the same tasks, not by picking either number.
 
 ## What stays
 
