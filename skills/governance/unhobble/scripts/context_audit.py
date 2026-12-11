@@ -30,8 +30,7 @@ Signals, each mapped to the reversal it serves:
   contradiction topics carrying both a prohibition and
                 a permission/judgment, across sections  (the article's own diagnostic)
   markers       boosters, reasoning scaffolds, generic
-                self-check rituals, per-step reviewers,
-                forced delegation, and limits stated in
+                self-check rituals, and limits stated in
                 prose (harness pass; references/harness-audit.md)
 
 Usage:
@@ -44,7 +43,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import bisect
 import difflib
 import hashlib
 import heapq
@@ -427,6 +425,11 @@ def count_examples(text: str) -> int:
 # and a stated limit needs its kind identified before anything is said about it
 # (references/harness-audit.md).
 #
+# Only shapes a phrase can settle are detected here. Whether a sentence
+# MANDATES delegation or puts a MODEL review on every step turns on negation,
+# scope and exceptions that a regex reads wrongly in both directions, so those
+# two patterns are a reading pass in the reference, with the words to search.
+#
 # Boosters are matched case-SENSITIVELY on purpose. "must" in running prose is
 # a directive and the polarity column already counts it; "MUST" is emphasis
 # layered on top of the directive, which is the thing the guide measured.
@@ -470,44 +473,21 @@ _MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
         ),
     ),
     (
-        # A MODEL reviewing each step. A deterministic check that runs on
-        # every tool call (a permission gate, a schema validator) is what the
-        # guide keeps, so the reviewing word has to name model judgement.
-        "per_step_review",
-        re.compile(
-            r"\b(?:before|after) (?:every|each) (?:tool call|tool use|step|action|edit|command)\b"
-            r"[^.]{0,60}\b(?:review|reviewer|critic|judge|grader|approve|"
-            r"(?:second|another|separate) (?:model|agent|llm))"
-            r"|\b(?:review|reviewer|critic|judge|grader|approve)\w*\b[^.]{0,60}"
-            r"\b(?:every|each) (?:tool call|tool use|step|action|edit|command)\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "forced_delegation",
-        re.compile(
-            r"\b(?:always|must|only ever)\b[^.]{0,40}"
-            r"\b(?:delegate|hand(?: it)?(?: off)?|pass|send|route|dispatch|assign|"
-            r"offload|forward)\b[^.]{0,40}"
-            r"\b(?:sub-?agents?|specialists?|child (?:agent|task)s?|workers?)\b"
-            r"|\bnever\b[^.]{0,30}\byourself\b[^.]{0,40}"
-            r"\b(?:delegate|sub-?agents?|specialists?)\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
         "stated_limit",
         re.compile(
+            # Each optional piece starts with a required character, so a
+            # long run of spaces with no number after it cannot be split
+            # between two `\s*` in quadratically many ways.
             r"(?:[<>]=?|≤|≥|\bat most|\bno more than|\bup to|\bunder|\bbelow|\bwithin|"
             r"\bmax(?:imum)?|\bbudget(?: of)?|\blimit(?: of)?|\bcap(?: of)?)"
-            r"\s*[:=]?\s*~?\d[\d,]*\s*"
-            r"(?:k\s*)?(?:tool[- ]calls?|calls|tokens|turns|iterations)\b"
+            r"\s*(?:[:=]\s*)?~?\d[\d,]*\s?"
+            r"(?:k\s?)?(?:tool[- ]calls?|calls|tokens|turns|iterations)\b"
             # Time only beside a budget word. "Tasks > 30 minutes" sizes the
             # work and "back off up to 5 min" paces a retry; neither rations
             # the model, and both were most of the hits on a 128-skill corpus.
-            r"|\b(?:budget|timebox|time limit|time cap)\w*\b[^.]{0,20}?\d[\d,]*\s*"
+            r"|\b(?:budget|timebox|time limit|time cap)\w*\b[^.\d]{0,20}\d[\d,]*\s?"
             r"(?:minutes?|mins?|seconds?|hours?)\b"
-            r"|\b\d[\d,]*[- ](?:tool[- ]call|token|turn|minute|second|hour)\s+"
+            r"|\b\d[\d,]*[- ](?:tool[- ]call|token|turn|minute|second|hour)\s"
             r"(?:budget|limit|cap|timebox)\b",
             re.IGNORECASE,
         ),
@@ -516,40 +496,34 @@ _MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
 
 MARKER_KINDS = tuple(name for name, _ in _MARKER_PATTERNS)
 
-# "You must not delegate", "always ... unless", "you may hand it to a
-# sub-agent": a mandate turned off or made optional is the guide's
-# recommended form, not the anti-pattern.
-_DELEGATION_RELEASE = re.compile(
-    r"\b(?:not|never|n't|no need|unless|may|can|could|optionally|if (?:it|you) helps?)\b",
-    re.IGNORECASE,
+# A fence, after any blockquote and list-item prefix.
+_MARKER_FENCE = re.compile(
+    r"^(?P<quote>(?:\s*>)*)(?P<indent>\s*(?:[-*+]\s+|\d+[.)]\s+)?)(?P<run>\x60{3,}|~{3,})"
 )
-
-
-def _keep_match(kind: str, match: str, lead: str) -> bool:
-    """`lead` runs from the sentence start to the match end, so a release
-    word before the mandate ("you can always hand ...") is seen too."""
-    if kind == "forced_delegation" and not match.lower().startswith("never"):
-        return not _DELEGATION_RELEASE.search(lead)
-    return True
-
-
-# A blockquote or list prefix in front of a fence still opens a fence.
-_MARKER_FENCE = re.compile(r"^(?:\s*>)*\s*(?:[-*+]\s+|\d+[.)]\s+)?(\x60{3,}|~{3,})")
+_QUOTE_PREFIX = re.compile(r"^((?:\s*>)*)")
 # A line that starts its own unit rather than continuing a wrapped paragraph.
 _UNIT_START = re.compile(r"^\s*(?:>\s*)*(?:[-*+]\s|\d+[.)]\s|\||#{1,6}\s)")
 _MARKER_SENT_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def _quote_depth(line: str) -> int:
+    return _QUOTE_PREFIX.match(line).group(1).count(">")
 
 
 def _marker_units(text: str) -> list[str]:
     """Paragraphs, list items and table rows, with wrapped lines rejoined.
 
     A Markdown line wrap is not a sentence boundary: "Before every\\ntool
-    call, ..." is one instruction. Fenced code, including a fence opened
-    inside a blockquote or a list item, is dropped.
+    call, ..." is one instruction. Fenced code is dropped, including a fence
+    opened inside a blockquote or a list item. Such a fence also ends where
+    its container ends (a line with fewer `>`, or one indented less than the
+    list item), so an unclosed sample cannot swallow the instructions after
+    it. A closing fence is the fence run alone on its line: "```python"
+    inside a backtick block opens nothing and closes nothing.
     """
     units: list[str] = []
     cur: list[str] = []
-    fence: tuple[str, int] | None = None
+    fence: dict | None = None
 
     def flush() -> None:
         if cur:
@@ -557,17 +531,38 @@ def _marker_units(text: str) -> list[str]:
             cur.clear()
 
     for line in text.splitlines():
+        if fence is not None:
+            depth = _quote_depth(line)
+            body = _QUOTE_PREFIX.sub("", line, count=1)
+            left_quote = fence["depth"] and depth < fence["depth"]
+            left_item = (
+                fence["indent"]
+                and body.strip()
+                and len(body) - len(body.lstrip()) < fence["indent"]
+            )
+            if not (left_quote or left_item):
+                close = body.strip()
+                if (
+                    close
+                    and set(close) == {fence["char"]}
+                    and len(close) >= fence["len"]
+                ):
+                    fence = None
+                continue
+            fence = None  # the container ended; fall through to this line
         m = _MARKER_FENCE.match(line)
         if m:
-            run = m.group(1)
-            if fence is None:
-                flush()
-                fence = (run[0], len(run))
-                continue
-            if run[0] == fence[0] and len(run) >= fence[1]:
-                fence = None
-                continue
-        if fence is not None:
+            flush()
+            run = m.group("run")
+            fence = {
+                "char": run[0],
+                "len": len(run),
+                "depth": m.group("quote").count(">"),
+                # An indented fence sits inside a list item, whose content
+                # column is where the fence starts. Ending it at a shallower
+                # line errs toward reading too much, never too little.
+                "indent": len(m.group("indent")),
+            }
             continue
         if not line.strip():
             flush()
@@ -579,36 +574,42 @@ def _marker_units(text: str) -> list[str]:
     return units
 
 
+def _blank(text: str, spans: Iterable[tuple[int, int]]) -> str:
+    chars = list(text)
+    for a, b in spans:
+        chars[a:b] = " " * (b - a)
+    return "".join(chars)
+
+
 def find_markers(text: str) -> list[dict]:
     """Every marker use in `text`, one row per (kind, sentence).
 
-    Quoted and code spans are mentions, not uses (the polarity column's rule),
-    so a surface that quotes `IMPORTANT` while arguing against it is not
-    counted. Spans are found on the whole unit BEFORE it is cut into
-    sentences: cutting first splits a quotation that holds a full stop and
-    lets its second half read as a use.
+    Quoted and code spans are mentions, not uses (the polarity column's rule).
+    They are blanked on the whole unit before anything else: before URLs are
+    blanked, which could otherwise eat a closing quote, and before the unit is
+    cut into sentences, which could otherwise split a quotation holding a full
+    stop. Blanking rather than skipping means a quoted word can never serve as
+    part of a match. Each pattern then runs inside one sentence at a time.
     """
     rows: list[dict] = []
     for unit in _marker_units(text):
-        clean = _URL.sub(lambda m: " " * len(m.group(0)), unit)
-        spans = _spans(clean)
-        starts = [a for a, _ in spans]
+        clean = _blank(unit, _spans(unit))
+        clean = _URL.sub(lambda m: " " * len(m.group(0)), clean)
         bounds = [0] + [m.end() for m in _MARKER_SENT_END.finditer(clean)] + [len(clean)]
-        seen: set[tuple[str, int]] = set()
-        for kind, pattern in _MARKER_PATTERNS:
-            for m in pattern.finditer(clean):
-                i = bisect.bisect_right(starts, m.start()) - 1
-                if i >= 0 and m.start() < spans[i][1]:
-                    continue
-                j = bisect.bisect_right(bounds, m.start()) - 1
-                if not _keep_match(kind, m.group(0), clean[bounds[j] : m.end()]):
-                    continue
-                if (kind, j) in seen:
-                    continue
-                seen.add((kind, j))
-                # URLs were blanked length-for-length, so offsets map back.
-                sent = unit[bounds[j] : bounds[j + 1]].strip(" \t-*|>#")
-                rows.append({"kind": kind, "match": m.group(0), "sentence": sent[:200]})
+        for j in range(len(bounds) - 1):
+            a, b = bounds[j], bounds[j + 1]
+            for kind, pattern in _MARKER_PATTERNS:
+                m = pattern.search(clean, a, b)
+                if m:
+                    # Offsets are preserved by blanking, so the report quotes
+                    # the sentence as written.
+                    rows.append(
+                        {
+                            "kind": kind,
+                            "match": m.group(0),
+                            "sentence": unit[a:b].strip(" \t-*|>#")[:200],
+                        }
+                    )
     return rows
 
 

@@ -5,10 +5,10 @@ prose, keep the mechanism". That holds for a mechanism that checks something the
 model cannot see for itself: a test, a validator, a permission gate. It does
 not hold for all structure. In Anthropic's December 2026 guide, [*Unhobbling
 agent harnesses*](https://claude.dev/blog/unhobbling-agent-harnesses/), the
-largest single effects came from how the work was structured (a reviewer on
-every tool call, a delegation mandate, the size of a budget the model was
-shown), not from emphasis words. This pass looks at that structure, in code and
-in prompts.
+costliest patterns were structural: a reviewer model on each tool call and a
+delegation mandate raised cost far more than an emphasis word did. The one
+pattern that hurt results was a budget shown to the model that was too small.
+This pass looks at that structure, in code and in prompts.
 
 ## What the guide measured
 
@@ -19,7 +19,7 @@ directions, not as thresholds to gate on.
 | Pattern | What was tested | Effect in the guide |
 |---|---|---|
 | Per-step reviewer | a reviewer model checking every tool call | about +89% cost per ticket, no accuracy gain |
-| Delegation mandate | requiring fact-finding to go to a specialist, against offering it | about +55% cost per ticket; the lead often looked the order up anyway |
+| Delegation mandate | a prompt requiring fact-finding to go to a specialist, against offering it | about +55% cost per ticket; the lead often looked the order up anyway |
 | Verification ritual | "look the order up again after any refund or escalation" | about +23% cost per ticket across all 44 tickets, no gain |
 | Booster | "be extra careful on every ticket" | about +11% cost per ticket |
 | Undersized shown budget | a 6,000-token countdown over a 12-ticket shift, against the same countdown from 40,000; neither was enforced | late-shift tickets resolved: 37 of 90 (41%) against 90 of 90 |
@@ -33,17 +33,22 @@ unknown until it is measured there.
 
 ## Where to look
 
-The script's `markers` block points at phrase shapes in text: `booster`,
-`scaffold`, `ritual`, `per_step_review`, `forced_delegation` and
-`stated_limit`. Most harness structure lives in code and config the script never
-reads, so walk these by hand:
+The script's `markers` block flags four phrase shapes a regex can settle:
+`booster`, `scaffold`, `ritual` and `stated_limit`. Whether a sentence mandates
+delegation, or puts a model review on every step, turns on negation, scope and
+exceptions ("don't always", "unless"), so those are read, not detected. Search
+for the words, then read each hit. Most harness structure lives in code and
+config, which the script never reads, so walk these by hand:
 
-- **Hooks and middleware** that run on every tool call. A deterministic check
-  stays. A model reviewing each step is the pattern; move that judgement to a
-  completion check on the finished work.
-- **Dispatch rules.** Is delegation offered for context isolation and parallel
-  work, or required for a task class the lead could do directly? A mandate in
-  the lead's prompt also never reaches a sub-agent's own loop.
+- **Per-step review** (search `review`, `approve`, `critic`, `judge` near
+  `every`/`each` call or step, in prompts and in hooks). A deterministic check
+  stays, and so does a reviewer whose job is safety. A model reviewing each step
+  for quality is the pattern: move that judgement to a completion check on the
+  finished work.
+- **Delegation** (search `subagent`, `sub-agent`, `delegate`, `spawn`,
+  `specialist`). Is delegation offered for context isolation and parallel work,
+  or required for a task class the lead could do directly? A mandate in the
+  lead's prompt also never reaches a sub-agent's own loop.
 - **Limits.** List each one and decide which kind it is before judging it (next
   section).
 - **Retry and re-read loops.** Does any step re-fetch something a tool result in
@@ -59,9 +64,10 @@ not guards to remove, and separates three cases:
   cannot plan around a limit it cannot see. The question is whether the value
   fits the task on this model. Too small, and the model stops early, as in the
   6,000-token shift.
-- **A runtime backstop** (`max_tokens`, a turn or wall-clock cap, a request
-  timeout). The model does not see it, and it should rarely be what ends a run.
-  Measure how often runs end on it.
+- **A runtime backstop** (`max_tokens`, a request timeout). The model cannot
+  see `max_tokens`, and it should rarely be what ends a run; measure how often
+  runs end on it. A turn or time limit the model should plan around is a task
+  budget instead: show it, and for time show elapsed time against it.
 - **A remaining-context countdown** shown while the harness compacts. The model
   may treat it as a hard stop. Say once that compaction is on instead.
 

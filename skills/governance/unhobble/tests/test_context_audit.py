@@ -1529,15 +1529,10 @@ def _kinds(text: str) -> list[str]:
         ("Before answering, plan the steps you will take.", "scaffold"),
         ("Double-check your work before replying.", "ritual"),
         ("After any refund, look the order up again.", "ritual"),
-        ("Before every tool call, a reviewer model approves it.", "per_step_review"),
-        ("A critic model must approve each tool call.", "per_step_review"),
-        ("Before every\ntool call, a reviewer model approves it.", "per_step_review"),
         ("Plan before acting.", "scaffold"),
+        ("Before you answer,\nthink step by step.", "scaffold"),
         ("Use <brainstorm> tags.", "scaffold"),
-        ("Always hand searches to a sub-agent.", "forced_delegation"),
         ("Budget: 6,000 tokens.", "stated_limit"),
-        ("Always send fact-finding to the research specialist.", "forced_delegation"),
-        ("Never search yourself; delegate to a sub-agent.", "forced_delegation"),
         ("Budget ≤12 tool calls per tick.", "stated_limit"),
         ("Keep the reply under 400 tokens.", "stated_limit"),
         ("Use a 40-turn limit.", "stated_limit"),
@@ -1568,13 +1563,14 @@ def test_marker_detected(text, kind):
         "> ```\n> IMPORTANT: sample output\n> ```\n",
         "> ~~~\n> IMPORTANT: sample output\n> ~~~\n",
         "- step one:\n\n  ~~~\n  IMPORTANT: sample output\n  ~~~\n",
-        # Delegation turned off or made optional is the recommended form.
-        "You must not delegate uploads to a sub-agent.",
-        "You can always hand a search to a sub-agent when it helps.",
+        # A quoted URL must not eat the closing quote.
+        'The guide says "IMPORTANT: see https://example.com".',
+        # A pattern does not run across a sentence boundary.
+        "Before answering? Plan the trip with the customer later.",
+        # Quoted words are never evidence for a multi-word pattern.
+        'Before answering, print "plan" to the log.',
         # A capitalised identifier is not emphasis.
         "When the budget returns REVIEW-REQUIRED, run the continuation review.",
-        # A deterministic check on every call is kept, not a model reviewer.
-        "Before every tool call, run the permission checker.",
     ],
 )
 def test_marker_not_detected(text):
@@ -1593,6 +1589,45 @@ def test_marker_span_scan_is_not_quadratic():
     t = time.perf_counter()
     assert find_markers(line) == []
     assert time.perf_counter() - t < 2.0
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # A fence opened in a blockquote ends with the blockquote.
+        ("> ```\n> sample\n\nIMPORTANT: real.", 1),
+        # "```python" inside a backtick block neither opens nor closes it.
+        ("```\n```python\nIMPORTANT: inside\n```\nIMPORTANT: after.", 1),
+        # A fence inside a list item ends where the item does.
+        ("- item:\n  ```\n  IMPORTANT: sample\nIMPORTANT: real after the item.", 1),
+        # Blank lines inside a list-item fence stay inside it.
+        ("- item:\n\n  ```\n  IMPORTANT: a\n\n  MUST b\n  ```\n\nPlain text.", 0),
+    ],
+)
+def test_marker_fence_containers(text, expected):
+    assert audit_prompt(text)["markers"]["counts"]["booster"] == expected
+
+
+@pytest.mark.parametrize(
+    "text, sentence",
+    [
+        # No indent to leave: only the end of the blockquote ends this fence.
+        (">```\n>sample\n\nIMPORTANT: real.", "IMPORTANT: real."),
+        # The hit must be the line AFTER the block, not the one inside it.
+        ("```\n```python\nIMPORTANT: inside\n```\nIMPORTANT: after.", "IMPORTANT: after."),
+    ],
+)
+def test_marker_fence_ends_in_the_right_place(text, sentence):
+    assert [r["sentence"] for r in find_markers(text)] == [sentence]
+
+
+def test_marker_long_nonmatching_input_is_linear():
+    import time
+
+    for text in ("Budget" + " " * 40000 + "pending.", "max" + " " * 40000 + ": x"):
+        t = time.perf_counter()
+        assert find_markers(text) == []
+        assert time.perf_counter() - t < 1.0
 
 
 def test_marker_one_row_per_kind_per_sentence():

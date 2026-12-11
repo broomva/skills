@@ -98,9 +98,9 @@ receipt is an *attestation* the script cannot verify, so an actor that writes
 its own receipt has proved nothing. Have a runner emit it.
 
 **The structure can be the cost.** The table assumes the mechanism is worth
-keeping. In Anthropic's illustrative benchmark, a per-call model reviewer,
-a delegation mandate and an undersized shown budget cost more than any
-emphasis word. Audit structure with
+keeping. In Anthropic's illustrative benchmark, a per-call model reviewer and a
+delegation mandate raised cost far more than an emphasis word, and a budget
+shown too small cut resolution. Audit structure with
 [`references/harness-audit.md`](references/harness-audit.md); deterministic and
 safety checks stay.
 
@@ -135,15 +135,16 @@ applies to this skill too.
    (`keel`).
 3. **Harness pass** — read the `markers` block, then the hooks, dispatch
    rules and limits no script reads ([`references/harness-audit.md`](references/harness-audit.md)).
+   Each finding becomes a proposed code or config change naming its location
+   and the model it was tuned for, applied only after it is measured.
 4. **Cut and rewrite** — delete probed-anchored and redundant rows, relocate
    not-a-check rows, rewrite survivors into judgement form.
 5. **Verify** — re-run the script: budget, rules-ratio and contradictions down.
    Confirm behavior held: each deleted rule was enforced elsewhere or unwanted.
    Measure each harness change on real tasks, one at a time.
 
-Step 5 is where this earns its keep. A cut that lowers the token count while
-silently dropping a behavior nothing else enforces is a regression wearing a
-green number — so state, per deleted section, which mechanism now carries it.
+Step 5 earns its keep: a lower count that silently drops a behavior is a
+regression, so name the mechanism that now carries each deleted section.
 
 ## Prompt mode
 
@@ -184,9 +185,9 @@ surfaces where this one prunes them.
 
 | Excuse | Reality |
 |---|---|
-| "The rule is important, so keep it." | Importance is not the predicate — enforcement is. An important rule that a hook already enforces is still decorative *prose*. Delete the prose, keep the hook. |
+| "The rule is important, so keep it." | Enforcement is the predicate, not importance. Prose for a rule a hook enforces is decorative: delete it, keep the hook. |
 | "Token count went down, done." | A lower number with a silently dropped behavior is a regression. Name the carrier for every deletion. |
-| "It's only 400 tokens." | It is 400 tokens on *every* request, competing with the user's actual ask, and colliding with its neighbours. |
+| "It's only 400 tokens." | On *every* request, competing with the user's ask and colliding with its neighbours. |
 | "I'll just tighten the wording." | The finding was that refinement is the wrong move. If judgement now exceeds the rule, the rule goes. |
 | "The script didn't flag it, so it's fine." | The script flags *shape*, not correctness. Zero contradictions means none were lexically detectable. |
 
