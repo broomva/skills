@@ -1530,7 +1530,12 @@ def _kinds(text: str) -> list[str]:
         ("Double-check your work before replying.", "ritual"),
         ("After any refund, look the order up again.", "ritual"),
         ("Before every tool call, a reviewer model approves it.", "per_step_review"),
-        ("A checker must validate each tool call.", "per_step_review"),
+        ("A critic model must approve each tool call.", "per_step_review"),
+        ("Before every\ntool call, a reviewer model approves it.", "per_step_review"),
+        ("Plan before acting.", "scaffold"),
+        ("Use <brainstorm> tags.", "scaffold"),
+        ("Always hand searches to a sub-agent.", "forced_delegation"),
+        ("Budget: 6,000 tokens.", "stated_limit"),
         ("Always send fact-finding to the research specialist.", "forced_delegation"),
         ("Never search yourself; delegate to a sub-agent.", "forced_delegation"),
         ("Budget ≤12 tool calls per tick.", "stated_limit"),
@@ -1557,6 +1562,19 @@ def test_marker_detected(text, kind):
         # A named check with a known failure is context, not a ritual.
         "The import script exits 0 on partial failure; read its log.",
         "Match the style of the surrounding code and prefer small changes.",
+        # A quotation holding a full stop is still one mention.
+        'The guide says "IMPORTANT: read the log. MUST check it again."',
+        # A fence inside a blockquote is still code.
+        "> ```\n> IMPORTANT: sample output\n> ```\n",
+        "> ~~~\n> IMPORTANT: sample output\n> ~~~\n",
+        "- step one:\n\n  ~~~\n  IMPORTANT: sample output\n  ~~~\n",
+        # Delegation turned off or made optional is the recommended form.
+        "You must not delegate uploads to a sub-agent.",
+        "You can always hand a search to a sub-agent when it helps.",
+        # A capitalised identifier is not emphasis.
+        "When the budget returns REVIEW-REQUIRED, run the continuation review.",
+        # A deterministic check on every call is kept, not a model reviewer.
+        "Before every tool call, run the permission checker.",
     ],
 )
 def test_marker_not_detected(text):
@@ -1566,6 +1584,15 @@ def test_marker_not_detected(text):
 def test_marker_skips_fenced_code():
     text = "Intro line here.\n\n```\nIMPORTANT: this is sample output\n```\n"
     assert find_markers(text) == []
+
+
+def test_marker_span_scan_is_not_quadratic():
+    import time
+
+    line = " ".join(['"IMPORTANT"'] * 4000)
+    t = time.perf_counter()
+    assert find_markers(line) == []
+    assert time.perf_counter() - t < 2.0
 
 
 def test_marker_one_row_per_kind_per_sentence():

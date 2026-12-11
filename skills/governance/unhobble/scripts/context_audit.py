@@ -44,6 +44,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import bisect
 import difflib
 import hashlib
 import heapq
@@ -423,8 +424,8 @@ def count_examples(text: str) -> int:
 # Each marker is a phrase shape the guide names as costing more than it buys on
 # current models. Like every other column these are evidence, not verdicts: a
 # booster on a safety gate may be the one place emphasis still earns its keep,
-# and a limit stated in prose is only a problem when it disagrees with the
-# limit the harness actually enforces. references/harness-audit.md adjudicates.
+# and a stated limit needs its kind identified before anything is said about it
+# (references/harness-audit.md).
 #
 # Boosters are matched case-SENSITIVELY on purpose. "must" in running prose is
 # a directive and the polarity column already counts it; "MUST" is emphasis
@@ -433,8 +434,10 @@ _MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
     (
         "booster",
         re.compile(
-            r"\b(?:IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|REQUIRED|MANDATORY|"
-            r"DO NOT|DON'T|UNDER NO CIRCUMSTANCES)\b"
+            # Hyphen-joined capitals are identifiers (REVIEW-REQUIRED is an
+            # exit-code name), not emphasis.
+            r"(?<![\w-])(?:IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|REQUIRED|MANDATORY|"
+            r"DO NOT|DON'T|UNDER NO CIRCUMSTANCES)(?![\w-])"
             r"|(?i:\bbe (?:extra|very|especially) careful\b"
             r"|\bit is (?:absolutely |extremely )?(?:crucial|critical|vital|imperative)\b"
             r"|\bunder no circumstances\b)"
@@ -443,12 +446,14 @@ _MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
     (
         "scaffold",
         re.compile(
-            r"<\s*/?\s*(?:scratchpad|thinking|reasoning|plan)\s*>"
+            r"<\s*/?\s*(?:scratchpad|thinking|think|reasoning|plan|planning|"
+            r"brainstorm|analysis|inner_monologue)\s*>"
             r"|\bthink (?:it through )?step[- ]by[- ]step\b"
             r"|\b(?:write|lay|spell) out (?:your|the|all of your) "
             r"(?:reasoning|thinking|thought process)\b"
             r"|\b(?:show|explain) your (?:reasoning|thinking|work) (?:first|before)\b"
             r"|\bchain[- ]of[- ]thought\b"
+            r"|\bplan (?:it )?(?:out )?before (?:acting|you act|answering|you answer|responding)\b"
             r"|\bbefore (?:answering|acting|responding|you answer|you act)\b[^.]{0,40}"
             r"\b(?:plan|think|reason)\b",
             re.IGNORECASE,
@@ -465,11 +470,15 @@ _MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
         ),
     ),
     (
+        # A MODEL reviewing each step. A deterministic check that runs on
+        # every tool call (a permission gate, a schema validator) is what the
+        # guide keeps, so the reviewing word has to name model judgement.
         "per_step_review",
         re.compile(
             r"\b(?:before|after) (?:every|each) (?:tool call|tool use|step|action|edit|command)\b"
-            r"[^.]{0,60}\b(?:review|reviewer|check|verify|validate|approve)"
-            r"|\b(?:review|reviewer|check|verify|validate|approve)\w*\b[^.]{0,60}"
+            r"[^.]{0,60}\b(?:review|reviewer|critic|judge|grader|approve|"
+            r"(?:second|another|separate) (?:model|agent|llm))"
+            r"|\b(?:review|reviewer|critic|judge|grader|approve)\w*\b[^.]{0,60}"
             r"\b(?:every|each) (?:tool call|tool use|step|action|edit|command)\b",
             re.IGNORECASE,
         ),
@@ -478,7 +487,8 @@ _MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
         "forced_delegation",
         re.compile(
             r"\b(?:always|must|only ever)\b[^.]{0,40}"
-            r"\b(?:delegate|hand (?:it )?off|send|route|dispatch)\b[^.]{0,40}"
+            r"\b(?:delegate|hand(?: it)?(?: off)?|pass|send|route|dispatch|assign|"
+            r"offload|forward)\b[^.]{0,40}"
             r"\b(?:sub-?agents?|specialists?|child (?:agent|task)s?|workers?)\b"
             r"|\bnever\b[^.]{0,30}\byourself\b[^.]{0,40}"
             r"\b(?:delegate|sub-?agents?|specialists?)\b",
@@ -488,8 +498,9 @@ _MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
     (
         "stated_limit",
         re.compile(
-            r"(?:[<>]=?|≤|≥|\bat most|\bno more than|\bup to|\bunder|\bbelow|\bwithin|\bmax(?:imum)?|"
-            r"\bbudget(?: of)?|\blimit(?: of)?|\bcap(?: of)?)\s*~?\d[\d,]*\s*"
+            r"(?:[<>]=?|≤|≥|\bat most|\bno more than|\bup to|\bunder|\bbelow|\bwithin|"
+            r"\bmax(?:imum)?|\bbudget(?: of)?|\blimit(?: of)?|\bcap(?: of)?)"
+            r"\s*[:=]?\s*~?\d[\d,]*\s*"
             r"(?:k\s*)?(?:tool[- ]calls?|calls|tokens|turns|iterations)\b"
             # Time only beside a budget word. "Tasks > 30 minutes" sizes the
             # work and "back off up to 5 min" paces a retry; neither rations
@@ -505,47 +516,99 @@ _MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
 
 MARKER_KINDS = tuple(name for name, _ in _MARKER_PATTERNS)
 
+# "You must not delegate", "always ... unless", "you may hand it to a
+# sub-agent": a mandate turned off or made optional is the guide's
+# recommended form, not the anti-pattern.
+_DELEGATION_RELEASE = re.compile(
+    r"\b(?:not|never|n't|no need|unless|may|can|could|optionally|if (?:it|you) helps?)\b",
+    re.IGNORECASE,
+)
 
-_MARKER_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+def _keep_match(kind: str, match: str, lead: str) -> bool:
+    """`lead` runs from the sentence start to the match end, so a release
+    word before the mandate ("you can always hand ...") is seen too."""
+    if kind == "forced_delegation" and not match.lower().startswith("never"):
+        return not _DELEGATION_RELEASE.search(lead)
+    return True
 
 
-def _marker_sentences(text: str) -> list[str]:
-    out: list[str] = []
-    for _, line, in_fence, _ in _scan_fences(text.splitlines()):
-        if in_fence:
+# A blockquote or list prefix in front of a fence still opens a fence.
+_MARKER_FENCE = re.compile(r"^(?:\s*>)*\s*(?:[-*+]\s+|\d+[.)]\s+)?(\x60{3,}|~{3,})")
+# A line that starts its own unit rather than continuing a wrapped paragraph.
+_UNIT_START = re.compile(r"^\s*(?:>\s*)*(?:[-*+]\s|\d+[.)]\s|\||#{1,6}\s)")
+_MARKER_SENT_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def _marker_units(text: str) -> list[str]:
+    """Paragraphs, list items and table rows, with wrapped lines rejoined.
+
+    A Markdown line wrap is not a sentence boundary: "Before every\\ntool
+    call, ..." is one instruction. Fenced code, including a fence opened
+    inside a blockquote or a list item, is dropped.
+    """
+    units: list[str] = []
+    cur: list[str] = []
+    fence: tuple[str, int] | None = None
+
+    def flush() -> None:
+        if cur:
+            units.append(" ".join(cur))
+            cur.clear()
+
+    for line in text.splitlines():
+        m = _MARKER_FENCE.match(line)
+        if m:
+            run = m.group(1)
+            if fence is None:
+                flush()
+                fence = (run[0], len(run))
+                continue
+            if run[0] == fence[0] and len(run) >= fence[1]:
+                fence = None
+                continue
+        if fence is not None:
             continue
-        for piece in _MARKER_SPLIT.split(line):
-            piece = piece.strip(" \t-*|>#")
-            if piece:
-                out.append(piece)
-    return out
+        if not line.strip():
+            flush()
+            continue
+        if _UNIT_START.match(line) or (cur and cur[-1].lstrip().startswith("|")):
+            flush()
+        cur.append(line.strip())
+    flush()
+    return units
 
 
 def find_markers(text: str) -> list[dict]:
     """Every marker use in `text`, one row per (kind, sentence).
 
-    Quoted and code spans are mentions, not uses — the same rule the polarity
-    column applies — so a surface that quotes `IMPORTANT` while arguing
-    against it is not counted as shouting. Fenced code is skipped by
-    the scan. A sentence carrying two kinds yields two rows; a sentence
-    repeating one kind yields one.
-
-    Sentences split on terminal punctuation only. The polarity splitter also
-    breaks on colons and drops short pieces, which would discard exactly the
-    shape the guide measured: "IMPORTANT: ..." leaves a nine-character head.
+    Quoted and code spans are mentions, not uses (the polarity column's rule),
+    so a surface that quotes `IMPORTANT` while arguing against it is not
+    counted. Spans are found on the whole unit BEFORE it is cut into
+    sentences: cutting first splits a quotation that holds a full stop and
+    lets its second half read as a use.
     """
     rows: list[dict] = []
-    for sent in _marker_sentences(text):
-        clean = _URL.sub(" ", sent)
+    for unit in _marker_units(text):
+        clean = _URL.sub(lambda m: " " * len(m.group(0)), unit)
         spans = _spans(clean)
+        starts = [a for a, _ in spans]
+        bounds = [0] + [m.end() for m in _MARKER_SENT_END.finditer(clean)] + [len(clean)]
+        seen: set[tuple[str, int]] = set()
         for kind, pattern in _MARKER_PATTERNS:
-            hits = [
-                m.group(0)
-                for m in pattern.finditer(clean)
-                if not any(a <= m.start() < b for a, b in spans)
-            ]
-            if hits:
-                rows.append({"kind": kind, "match": hits[0], "sentence": sent[:200]})
+            for m in pattern.finditer(clean):
+                i = bisect.bisect_right(starts, m.start()) - 1
+                if i >= 0 and m.start() < spans[i][1]:
+                    continue
+                j = bisect.bisect_right(bounds, m.start()) - 1
+                if not _keep_match(kind, m.group(0), clean[bounds[j] : m.end()]):
+                    continue
+                if (kind, j) in seen:
+                    continue
+                seen.add((kind, j))
+                # URLs were blanked length-for-length, so offsets map back.
+                sent = unit[bounds[j] : bounds[j + 1]].strip(" \t-*|>#")
+                rows.append({"kind": kind, "match": m.group(0), "sentence": sent[:200]})
     return rows
 
 
@@ -1700,10 +1763,11 @@ def render(report: dict) -> str:
         for h in mk["hits"][:15]:
             add(f"- `{h['kind']}` {h['section']} — {h['sentence']}")
         add(
-            "\nA marker is a phrase shape, not a verdict. A stated limit is a "
-            "problem only when it disagrees with what the harness enforces; a "
-            "booster on a safety gate may still earn its place. Adjudicate with "
-            "`references/harness-audit.md`.\n"
+            "\nA marker is a phrase shape, not a verdict. Identify what a stated "
+            "limit is (a task budget the model plans around, a runtime backstop, "
+            "or a context countdown) before judging it, and measure its value "
+            "rather than guess one. A booster on a safety gate may still earn its "
+            "place. Adjudicate with `references/harness-audit.md`.\n"
         )
 
     if report.get("contradictions"):
