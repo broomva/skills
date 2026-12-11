@@ -4,9 +4,9 @@ category: governance
 description: >
   Audit and rightsize a context surface — CLAUDE.md, AGENTS.md, a SKILL.md, a
   system or single prompt — against the Claude-5 context-engineering
-  reversals. Measures the surface (token budget, share phrased as
-  hard rules vs judgment, near-duplicate sections, contradiction candidates,
-  filesystem-derivable content, progressive-disclosure gaps), then adjudicates
+  reversals and Anthropic's harness anti-patterns. Measures the surface (token
+  budget, hard-rule share, duplicates, contradictions, derivable content,
+  boosters, reasoning scaffolds, stated limits), then adjudicates
   each section keep / relocate / delete using a grounding-aware predicate:
   prose backed by an independent mechanism is decorative and free to cut, prose
   that is the only carrier of a behavior is a real bet. Also rewrites prompts
@@ -20,7 +20,8 @@ description: >
   was written for an older model. Triggers on unhobble, rightsize, trim my
   CLAUDE.md, audit my CLAUDE.md, is my CLAUDE.md too long, context
   engineering, prune governance, over-constrained, improve this prompt, my
-  agent ignores instructions, conflicting instructions, prompt too long.
+  agent ignores instructions, conflicting instructions, prompt too long,
+  harness audit, per-step reviewer, mandatory delegation.
 license: MIT
 metadata:
   author: "Broomva <carlosdavidescobar@gmail.com>"
@@ -61,7 +62,7 @@ python3 scripts/context_audit.py <path> --json               # machine-readable
 
 You get per-section tokens, directive form, a **rules-ratio** (share of
 directives phrased as hard rules), near-duplicate clusters, contradiction
-candidates, derivable-content flags, and anchored-candidate marks — paired with
+candidates, derivable-content flags, harness markers, and anchored-candidate marks — paired with
 a firing column that stays unresolved until a probe says otherwise. Then you
 adjudicate.
 
@@ -96,6 +97,13 @@ scheduled, independent of the agent, and emitting nothing. A third: a probe
 receipt is an *attestation* the script cannot verify, so an actor that writes
 its own receipt has proved nothing. Have a runner emit it.
 
+**The mechanism can be the cost.** The table assumes the mechanism is worth
+keeping. A per-tool-call model reviewer, mandatory delegation, or a stated
+budget that disagrees with the enforced one does in code what a booster does in
+prose, and Anthropic measured these as its largest costs. Audit them with
+[`references/harness-audit.md`](references/harness-audit.md); deterministic and
+safety checks stay.
+
 ## The six reversals
 
 Applied when rewriting whatever survives. Each with a before/after in
@@ -125,13 +133,15 @@ applies to this skill too.
    candidate owes two answers before it is free: does the mechanism fire
    (probe it), and does its signal lie outside the governed actor's reach
    (`keel`).
-3. **Cut and rewrite** — delete the probed-anchored and not-a-check rows,
+3. **Harness pass** — read the `markers` block, then the hooks, dispatch
+   rules and budgets no script reads ([`references/harness-audit.md`](references/harness-audit.md)).
+4. **Cut and rewrite** — delete the probed-anchored and not-a-check rows,
    rewrite survivors into judgement form, move detail behind references.
-4. **Verify** — re-run the script. Budget down, rules-ratio down, contradiction
+5. **Verify** — re-run the script. Budget down, rules-ratio down, contradiction
    count down. Then confirm behavior held: the deleted rules were either
    enforced elsewhere or genuinely unwanted.
 
-Step 4 is where this earns its keep. A cut that lowers the token count while
+Step 5 is where this earns its keep. A cut that lowers the token count while
 silently dropping a behavior nothing else enforces is a regression wearing a
 green number — so state, per deleted section, which mechanism now carries it.
 
@@ -162,13 +172,10 @@ heuristics over shape. The rules-ratio counts sentences, so one dense paragraph
 of judgement can outweigh ten terse prohibitions. The numbers are there to
 direct attention, not to substitute for reading.
 
-Two hard limits worth knowing rather than discovering. Near-duplicate detection
-compares section pairs exhaustively, so it is quadratic in section count —
-above 2500 sections the heaviest are compared and the report says how many were
-skipped. And `anchored_candidate` reports only that a referenced file *exists*,
-tagged `repo` / `user` / `command` scope. Firing is a separate column, `Fires?`,
-which stays `?` until a probe receipt resolves it — nothing about a file's shape
-says whether it emits a signal.
+Two hard limits. Near-duplicate detection is quadratic, so above 2500 sections
+only the heaviest are compared and the report says how many were skipped. And
+`anchored_candidate` reports only that a referenced file *exists*; `Fires?`
+stays `?` until a probe receipt resolves it.
 
 ## Scope
 
@@ -213,17 +220,17 @@ confusion the adjudication table exists to resolve.
 
 ## Validation
 
-`tests/` covers segmentation, polarity classification, shingle duplication,
-contradiction pairing, the anchored-candidate rule — markdown references stay
-unanchored, since a citation carries no enforcement — and the probe states,
-including that a receipt with no negative control stays `incomplete`.
+`tests/` covers segmentation, polarity, duplication, contradictions, harness
+markers, the anchored-candidate rule (a markdown citation stays unanchored) and
+the probe states, including that a receipt with no negative control stays
+`incomplete`.
 
-Dogfood: CI audits this skill's own `SKILL.md` under `--max-rules-ratio`, so
-the skill fails its build if it drifts into the prohibition style it argues
-against.
+Dogfood: CI audits this `SKILL.md` under `--max-rules-ratio` and a token
+budget, so the skill fails its build if it drifts into what it argues against.
 
 ## References
 
 - [`references/reversals.md`](references/reversals.md) — the six reversals with before/after.
 - [`references/adjudication.md`](references/adjudication.md) — the tier table, worked, with the keel receipt.
 - [`references/mechanism-probe.md`](references/mechanism-probe.md) — the three-leg probe, with three hooks that existed and were dead.
+- [`references/harness-audit.md`](references/harness-audit.md) — when the mechanism is the cost: reviewers, delegation, budgets, what stays.

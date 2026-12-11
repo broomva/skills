@@ -29,6 +29,10 @@ Signals, each mapped to the reversal it serves:
                 one has (see references/mechanism-probe.md)
   contradiction topics carrying both a prohibition and
                 a permission/judgment, across sections  (the article's own diagnostic)
+  markers       boosters, reasoning scaffolds, generic
+                self-check rituals, per-step reviewers,
+                forced delegation, and limits stated in
+                prose (harness pass; references/harness-audit.md)
 
 Usage:
     context_audit.py <path> [<path> ...] [--budget N] [--json] [--repo-root DIR]
@@ -137,6 +141,7 @@ class Section:
     examples: int = 0
     derivable: bool = False
     mechanism_refs: list = field(default_factory=list)
+    markers: dict = field(default_factory=dict)
 
     @property
     def key(self) -> str:
@@ -409,6 +414,146 @@ def count_examples(text: str) -> int:
         elif _EXAMPLE_LEAD.match(line):
             leads += 1
     return fences + rows + leads
+
+
+# --------------------------------------------------------------------------
+# Harness markers  (Anthropic, "Unhobbling agent harnesses", Dec 2026)
+# --------------------------------------------------------------------------
+
+# Each marker is a phrase shape the guide names as costing more than it buys on
+# current models. Like every other column these are evidence, not verdicts: a
+# booster on a safety gate may be the one place emphasis still earns its keep,
+# and a limit stated in prose is only a problem when it disagrees with the
+# limit the harness actually enforces. references/harness-audit.md adjudicates.
+#
+# Boosters are matched case-SENSITIVELY on purpose. "must" in running prose is
+# a directive and the polarity column already counts it; "MUST" is emphasis
+# layered on top of the directive, which is the thing the guide measured.
+_MARKER_PATTERNS: list[tuple[str, re.Pattern]] = [
+    (
+        "booster",
+        re.compile(
+            r"\b(?:IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|REQUIRED|MANDATORY|"
+            r"DO NOT|DON'T|UNDER NO CIRCUMSTANCES)\b"
+            r"|(?i:\bbe (?:extra|very|especially) careful\b"
+            r"|\bit is (?:absolutely |extremely )?(?:crucial|critical|vital|imperative)\b"
+            r"|\bunder no circumstances\b)"
+        ),
+    ),
+    (
+        "scaffold",
+        re.compile(
+            r"<\s*/?\s*(?:scratchpad|thinking|reasoning|plan)\s*>"
+            r"|\bthink (?:it through )?step[- ]by[- ]step\b"
+            r"|\b(?:write|lay|spell) out (?:your|the|all of your) "
+            r"(?:reasoning|thinking|thought process)\b"
+            r"|\b(?:show|explain) your (?:reasoning|thinking|work) (?:first|before)\b"
+            r"|\bchain[- ]of[- ]thought\b"
+            r"|\bbefore (?:answering|acting|responding|you answer|you act)\b[^.]{0,40}"
+            r"\b(?:plan|think|reason)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ritual",
+        re.compile(
+            r"\bdouble[- ]check (?:your|the|all|everything)\b"
+            r"|\b(?:re-?check|re-?verify|verify) your (?:work|answer|output)\b"
+            r"|\b(?:check|look (?:it|them|the \w+) up) again\b"
+            r"|\bmake sure (?:you(?:'ve| have)? )?(?:got|gotten) (?:it|everything) right\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "per_step_review",
+        re.compile(
+            r"\b(?:before|after) (?:every|each) (?:tool call|tool use|step|action|edit|command)\b"
+            r"[^.]{0,60}\b(?:review|reviewer|check|verify|validate|approve)"
+            r"|\b(?:review|reviewer|check|verify|validate|approve)\w*\b[^.]{0,60}"
+            r"\b(?:every|each) (?:tool call|tool use|step|action|edit|command)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "forced_delegation",
+        re.compile(
+            r"\b(?:always|must|only ever)\b[^.]{0,40}"
+            r"\b(?:delegate|hand (?:it )?off|send|route|dispatch)\b[^.]{0,40}"
+            r"\b(?:sub-?agents?|specialists?|child (?:agent|task)s?|workers?)\b"
+            r"|\bnever\b[^.]{0,30}\byourself\b[^.]{0,40}"
+            r"\b(?:delegate|sub-?agents?|specialists?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "stated_limit",
+        re.compile(
+            r"(?:[<>]=?|≤|≥|\bat most|\bno more than|\bup to|\bunder|\bbelow|\bwithin|\bmax(?:imum)?|"
+            r"\bbudget(?: of)?|\blimit(?: of)?|\bcap(?: of)?)\s*~?\d[\d,]*\s*"
+            r"(?:k\s*)?(?:tool[- ]calls?|calls|tokens|turns|iterations)\b"
+            # Time only beside a budget word. "Tasks > 30 minutes" sizes the
+            # work and "back off up to 5 min" paces a retry; neither rations
+            # the model, and both were most of the hits on a 128-skill corpus.
+            r"|\b(?:budget|timebox|time limit|time cap)\w*\b[^.]{0,20}?\d[\d,]*\s*"
+            r"(?:minutes?|mins?|seconds?|hours?)\b"
+            r"|\b\d[\d,]*[- ](?:tool[- ]call|token|turn|minute|second|hour)\s+"
+            r"(?:budget|limit|cap|timebox)\b",
+            re.IGNORECASE,
+        ),
+    ),
+]
+
+MARKER_KINDS = tuple(name for name, _ in _MARKER_PATTERNS)
+
+
+_MARKER_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+
+def _marker_sentences(text: str) -> list[str]:
+    out: list[str] = []
+    for _, line, in_fence, _ in _scan_fences(text.splitlines()):
+        if in_fence:
+            continue
+        for piece in _MARKER_SPLIT.split(line):
+            piece = piece.strip(" \t-*|>#")
+            if piece:
+                out.append(piece)
+    return out
+
+
+def find_markers(text: str) -> list[dict]:
+    """Every marker use in `text`, one row per (kind, sentence).
+
+    Quoted and code spans are mentions, not uses — the same rule the polarity
+    column applies — so a surface that quotes `IMPORTANT` while arguing
+    against it is not counted as shouting. Fenced code is skipped by
+    the scan. A sentence carrying two kinds yields two rows; a sentence
+    repeating one kind yields one.
+
+    Sentences split on terminal punctuation only. The polarity splitter also
+    breaks on colons and drops short pieces, which would discard exactly the
+    shape the guide measured: "IMPORTANT: ..." leaves a nine-character head.
+    """
+    rows: list[dict] = []
+    for sent in _marker_sentences(text):
+        clean = _URL.sub(" ", sent)
+        spans = _spans(clean)
+        for kind, pattern in _MARKER_PATTERNS:
+            hits = [
+                m.group(0)
+                for m in pattern.finditer(clean)
+                if not any(a <= m.start() < b for a, b in spans)
+            ]
+            if hits:
+                rows.append({"kind": kind, "match": hits[0], "sentence": sent[:200]})
+    return rows
+
+
+def marker_counts(rows: list[dict]) -> dict:
+    counts = {k: 0 for k in MARKER_KINDS}
+    for r in rows:
+        counts[r["kind"]] += 1
+    return counts
 
 
 # --------------------------------------------------------------------------
@@ -1213,6 +1358,10 @@ def collect_paths(inputs: Iterable[str]) -> list[Path]:
     return out
 
 
+def _marker_block(rows: list[dict]) -> dict:
+    return {"counts": marker_counts(rows), "total": len(rows), "hits": rows}
+
+
 def audit(
     inputs: Iterable[str],
     budget: int = DEFAULT_BUDGET,
@@ -1236,6 +1385,7 @@ def audit(
             s.polarity, s.dominant = polarity_profile(s.text)
             s.examples = count_examples(s.text)
             s.derivable = is_derivable(s)
+            s.markers = {"rows": find_markers(s.text)}
         file_tokens = estimate_tokens(text)
         per_file.append(
             {
@@ -1283,6 +1433,7 @@ def audit(
             "polarity": s.polarity,
             "examples": s.examples,
             "derivable": s.derivable,
+            "markers": marker_counts(s.markers.get("rows", [])),
             "mechanism_refs": s.mechanism_refs,
             # Existence. Retained verbatim — it is still the input to the
             # question, it is just no longer the answer to it.
@@ -1333,6 +1484,13 @@ def audit(
             1 for r in section_rows if fires_cell(r) == "yes*"
         ),
         "sections": section_rows,
+        "markers": _marker_block(
+            [
+                {**r, "section": s.key}
+                for s in all_sections
+                for r in s.markers.get("rows", [])
+            ]
+        ),
         "duplication": find_duplicates(all_sections, dup_threshold),
         "contradictions": contradictions[:max_contradictions],
         "contradictions_total": len(contradictions),
@@ -1356,6 +1514,9 @@ def audit_prompt(text: str, max_contradictions: int = 20) -> dict:
         "rules_ratio": rules_ratio(counts),
         "dominant": dominant,
         "examples": count_examples(text),
+        "markers": _marker_block(
+            [{**r, "section": s.heading} for s in secs for r in find_markers(s.text)]
+        ),
         "contradictions": contradictions[:max_contradictions],
         "contradictions_total": len(contradictions),
         "duplication": find_duplicates(secs, 0.3, min_tokens=25),
@@ -1489,12 +1650,13 @@ def render(report: dict) -> str:
         n_sec = len(report["sections"])
         more = f" — showing 30 of {n_sec}" if n_sec > 30 else ""
         add(f"## Sections by weight{more}\n")
-        add("| Section | Tok | Form | Rules | Ex | Derivable | Anchored? | Fires? |")
-        add("|---|---:|---|---:|---:|:-:|:-:|:-:|")
+        add("| Section | Tok | Form | Rules | Ex | Mk | Derivable | Anchored? | Fires? |")
+        add("|---|---:|---|---:|---:|---:|:-:|:-:|:-:|")
         for s in report["sections"][:30]:
             add(
                 f"| {s['heading'][:44]} | {s['tokens']} | {s['dominant']} | "
                 f"{s['rules_ratio']} | {s['examples']} | "
+                f"{sum((s.get('markers') or {}).values()) or ''} | "
                 f"{'yes' if s['derivable'] else ''} | "
                 # Keyed on anchor_state, not `anchored_candidate`: a probed
                 # command is a live mechanism whose file existence was never
@@ -1524,6 +1686,25 @@ def render(report: dict) -> str:
                 "it — `references/mechanism-probe.md`.\n"
             )
         L.extend(_render_receipts(report.get("probe_receipts") or {}))
+
+    mk = report.get("markers") or {}
+    if mk.get("total"):
+        c = mk["counts"]
+        shown = min(15, mk["total"])
+        suffix = f" — showing {shown} of {mk['total']}" if mk["total"] > shown else ""
+        add(f"## Harness markers{suffix}\n")
+        add(
+            " · ".join(f"{k.replace('_', ' ')} {c[k]}" for k in MARKER_KINDS if c.get(k))
+            + "\n"
+        )
+        for h in mk["hits"][:15]:
+            add(f"- `{h['kind']}` {h['section']} — {h['sentence']}")
+        add(
+            "\nA marker is a phrase shape, not a verdict. A stated limit is a "
+            "problem only when it disagrees with what the harness enforces; a "
+            "booster on a safety gate may still earn its place. Adjudicate with "
+            "`references/harness-audit.md`.\n"
+        )
 
     if report.get("contradictions"):
         shown = min(10, len(report["contradictions"]))

@@ -16,6 +16,8 @@ from context_audit import (  # noqa: E402
     audit,
     is_live_mechanism,
     audit_prompt,
+    find_markers,
+    MARKER_KINDS,
     classify_sentence,
     cover_hits,
     cover_matches,
@@ -1503,3 +1505,93 @@ def test_fallback_estimator_constant_is_pinned(monkeypatch):
     assert ca.estimate_tokens("x" * 4100) == 1000
     # And the constant stays inside the band the docstring claims.
     assert 3.6 <= ca._CHARS_PER_TOKEN <= 4.6
+
+
+# --------------------------------------------------------------------------
+# Harness markers (BRO-4446)
+# --------------------------------------------------------------------------
+
+
+def _kinds(text: str) -> list[str]:
+    return [r["kind"] for r in find_markers(text)]
+
+
+@pytest.mark.parametrize(
+    "text, kind",
+    [
+        ("IMPORTANT: look up the order before replying.", "booster"),
+        ("You MUST cite the ticket.", "booster"),
+        ("Be extra careful on every ticket.", "booster"),
+        ("It is absolutely critical that you read the log.", "booster"),
+        ("Think step by step before you answer.", "scaffold"),
+        ("Put your notes inside <scratchpad> tags.", "scaffold"),
+        ("Write out your reasoning, then give the answer.", "scaffold"),
+        ("Before answering, plan the steps you will take.", "scaffold"),
+        ("Double-check your work before replying.", "ritual"),
+        ("After any refund, look the order up again.", "ritual"),
+        ("Before every tool call, a reviewer model approves it.", "per_step_review"),
+        ("A checker must validate each tool call.", "per_step_review"),
+        ("Always send fact-finding to the research specialist.", "forced_delegation"),
+        ("Never search yourself; delegate to a sub-agent.", "forced_delegation"),
+        ("Budget ≤12 tool calls per tick.", "stated_limit"),
+        ("Keep the reply under 400 tokens.", "stated_limit"),
+        ("Use a 40-turn limit.", "stated_limit"),
+        ("Timebox each review to 20 minutes.", "stated_limit"),
+    ],
+)
+def test_marker_detected(text, kind):
+    assert kind in _kinds(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Lower-case directives are the polarity column's job, not emphasis.
+        "You must cite the ticket and never skip the log.",
+        # Quoted or code spans are mentions.
+        "Words like `IMPORTANT` and `MUST` over-trigger current models.",
+        'The guide quotes "think step by step" as a scaffold to drop.',
+        # A size threshold on the work is not a budget on the model.
+        "For tasks > 30 minutes, update the plan before coding.",
+        "Back off for 60s, then retry up to 5 min.",
+        # A named check with a known failure is context, not a ritual.
+        "The import script exits 0 on partial failure; read its log.",
+        "Match the style of the surrounding code and prefer small changes.",
+    ],
+)
+def test_marker_not_detected(text):
+    assert _kinds(text) == []
+
+
+def test_marker_skips_fenced_code():
+    text = "Intro line here.\n\n```\nIMPORTANT: this is sample output\n```\n"
+    assert find_markers(text) == []
+
+
+def test_marker_one_row_per_kind_per_sentence():
+    rows = find_markers("IMPORTANT: you MUST think step by step.")
+    assert sorted(r["kind"] for r in rows) == ["booster", "scaffold"]
+
+
+def test_audit_prompt_reports_markers():
+    report = audit_prompt("IMPORTANT: double-check your work. Budget 12 tool calls.")
+    assert report["markers"]["counts"]["booster"] == 1
+    assert report["markers"]["counts"]["ritual"] == 1
+    assert report["markers"]["counts"]["stated_limit"] == 1
+    assert report["markers"]["total"] == 3
+    assert set(report["markers"]["counts"]) == set(MARKER_KINDS)
+
+
+def test_audit_prompt_clean_has_zero_markers():
+    report = audit_prompt("Match the surrounding code. Prefer small, reversible changes.")
+    assert report["markers"]["total"] == 0
+
+
+def test_audit_surface_markers_per_section(tmp_path):
+    f = tmp_path / "CLAUDE.md"
+    f.write_text("# A\n\nIMPORTANT: read the log.\n\n# B\n\nPrefer small changes here.\n")
+    report = audit([str(f)], repo_root=tmp_path)
+    by = {s["heading"]: s["markers"] for s in report["sections"]}
+    assert by["A"]["booster"] == 1
+    assert sum(by["B"].values()) == 0
+    assert report["markers"]["hits"][0]["section"].endswith("#A")
