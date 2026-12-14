@@ -27,6 +27,7 @@ name: merge-gate
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
 
 concurrency:
   group: merge-gate-${{ github.event.pull_request.number }}
@@ -55,6 +56,29 @@ jobs:
     # loop's own bound -- not either number on its own.
     timeout-minutes: 65
     steps:
+      - name: Check public contribution
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          scan_dir="$RUNNER_TEMP/publication"
+          git init --quiet "$scan_dir"
+          cd "$scan_dir"
+          git fetch --quiet --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$BASE" "$HEAD"
+          # Only the introduction of the scanner needs the bootstrap copy.
+          # Subsequent PRs run the policy from their immutable base.
+          if git cat-file -e "$BASE:scripts/check_publication.py" 2>/dev/null; then
+            source_commit="$BASE"
+          elif [[ "$BASE" == "e0e08fec14a0c8749f1e3a5762e487857966f234" ]]; then
+            source_commit="$HEAD"
+          else
+            echo "::error::Publication checker missing from the PR base."
+            exit 1
+          fi
+          git show "$source_commit:scripts/check_publication.py" > "$RUNNER_TEMP/check_publication.py"
+          python3 "$RUNNER_TEMP/check_publication.py" pull-request "$GITHUB_EVENT_PATH"
       - name: Require all other checks green (or skipped)
         env:
           GH_TOKEN: ${{ github.token }}
