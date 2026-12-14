@@ -40,3 +40,12 @@ python3 skills/governance/checkable/scripts/checkable.py index --require-roster
   not descend from it.
 - A skill stands alone. It must not need a private repository or one person's machine to work.
 - Delivery is a branch and a pull request. The `Merge Gate` check waits for the other checks.
+
+## Public contribution preflight
+
+- Run the [publication checks](docs/publication-preflight.md) before pushing or
+  creating or editing public GitHub text. Inspect the exact outgoing title, body,
+  comments, release notes and attachments, including bot inputs.
+- Use fictional fixtures and public references. Keep private terms in the
+  authorized local inventory. Replace sensitive text at its source and rerun
+  the check before sending. Review images and attachments before uploading.

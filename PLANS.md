@@ -861,3 +861,16 @@ Dependency trace:
 Validation: CLI valid/invalid fixtures, regressions, mutation checks, source
 lint, Autoany Rust/Python tests, and independent read-only review on pinned SHAs.
 No merge is requested; stop at linked PRs with review/check state disclosed.
+
+## Public contribution preflight (BRO-4377)
+
+- **Scope:** Skills pilot for private data in Git and GitHub publication text.
+- **Constraints:** Use synthetic fixtures, emit redacted diagnostics, and preserve
+  existing Git and GitHub entry points for work outside the pilot.
+- **Milestones:** Land the shared checks with staged, commit-message and push
+  hooks. Wire the same checks into the required merge workflow and document
+  preflight for GitHub text and attachments.
+- **Verification:** Replay synthetic disclosures through each covered boundary,
+  verify accepted examples, and run the repository linters and workflow syntax check.
+- The primer routes through the governance merge tier. Use the existing Bstack
+  evaluator in Skills CI to verify the stability check before merging.
