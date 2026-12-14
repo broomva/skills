@@ -1,0 +1,47 @@
+name: L3 stability gate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - AGENTS.md
+      - CLAUDE.md
+      - METALAYER.md
+      - .control/policy.yaml
+      - .control/rcs-parameters.toml
+      - docs/references/agent-operating-protocols.md
+      - docs/references/current-work.md
+      - docs/references/workspace-context.md
+      - .github/workflows/l3-stability.yml
+
+permissions:
+  contents: read
+
+jobs:
+  stability-check:
+    name: stability-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate primer changes with Bstack Gate G2
+        env:
+          BSTACK_SHA: 944a823e11273dcd830d416b672c90644139d5e0
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          bstack="$RUNNER_TEMP/bstack-stability"
+          git init --quiet "$bstack"
+          git -C "$bstack" fetch --quiet --depth=1 --no-tags https://github.com/broomva/bstack.git "$BSTACK_SHA"
+          git -C "$bstack" checkout --quiet --detach "$BSTACK_SHA"
+
+          # Skills uses Bstack's shipped parameters unless the PR supplies its own.
+          # Treat candidate files as data and execute only the pinned evaluator.
+          candidate="$RUNNER_TEMP/stability-input"
+          git init --quiet "$candidate"
+          git -C "$candidate" fetch --quiet --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$HEAD"
+          config="$bstack/assets/templates/rcs-parameters.toml.template"
+          if git -C "$candidate" cat-file -e "$HEAD:.control/rcs-parameters.toml" 2>/dev/null; then
+            config="$RUNNER_TEMP/skills-rcs-parameters.toml"
+            git -C "$candidate" show "$HEAD:.control/rcs-parameters.toml" > "$config"
+          fi
+          bash "$bstack/scripts/compute-lambda.sh" --config="$config" --human

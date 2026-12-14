@@ -872,3 +872,5 @@ No merge is requested; stop at linked PRs with review/check state disclosed.
   preflight for GitHub text and attachments.
 - **Verification:** Replay synthetic disclosures through each covered boundary,
   verify accepted examples, and run the repository linters and workflow syntax check.
+- The primer routes through the governance merge tier. Use the existing Bstack
+  evaluator in Skills CI to verify the stability check before merging.
