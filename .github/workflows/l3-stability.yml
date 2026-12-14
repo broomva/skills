@@ -22,13 +22,14 @@ jobs:
     name: stability-check
     runs-on: ubuntu-latest
     steps:
-      - name: Evaluate primer changes with Bstack Gate G2
+      - name: Evaluate RCS parameters with Bstack Gate G2
         env:
           BSTACK_SHA: 944a823e11273dcd830d416b672c90644139d5e0
           HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$HEAD" =~ ^[0-9a-f]{40}$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
           bstack="$RUNNER_TEMP/bstack-stability"
           git init --quiet "$bstack"
           git -C "$bstack" fetch --quiet --depth=1 --no-tags https://github.com/broomva/bstack.git "$BSTACK_SHA"
@@ -38,14 +39,37 @@ jobs:
           # Treat candidate files as data and execute only the pinned evaluator.
           candidate="$RUNNER_TEMP/stability-input"
           git init --quiet "$candidate"
-          git -C "$candidate" fetch --quiet --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$HEAD"
+          git -C "$candidate" fetch --quiet --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" \
+            "refs/pull/$PR_NUMBER/head:refs/publication/head"
+          if [[ "$(git -C "$candidate" rev-parse refs/publication/head)" != "$HEAD" ]]; then
+            echo "::error::The pull request moved after this event. Check the new run."
+            exit 1
+          fi
           config="$bstack/assets/templates/rcs-parameters.toml.template"
           if git -C "$candidate" cat-file -e "$HEAD:.control/rcs-parameters.toml" 2>/dev/null; then
             config="$RUNNER_TEMP/skills-rcs-parameters.toml"
             git -C "$candidate" show "$HEAD:.control/rcs-parameters.toml" > "$config"
           fi
           # The evaluator can quote PR-supplied parameter labels. Keep them out of CI logs.
-          if ! bash "$bstack/scripts/compute-lambda.sh" --config="$config" >/dev/null 2>&1; then
+          report="$RUNNER_TEMP/skills-rcs-stability.json"
+          if ! bash "$bstack/scripts/compute-lambda.sh" --config="$config" >"$report" 2>/dev/null ||
+             ! python3 -I - "$report" >/dev/null 2>&1 <<'PY'
+          import json
+          import math
+          import sys
+
+          with open(sys.argv[1]) as report:
+              data = json.load(report)
+          levels = data["levels"]
+          ids = [level["id"] for level in levels]
+          required = {"L0", "L1", "L2", "L3"}
+          valid = (data["all_stable"] is True and set(ids) >= required
+                   and len(ids) == len(set(ids))
+                   and all(level["stable"] is True and math.isfinite(level["lambda"])
+                           and level["lambda"] > 0 for level in levels))
+          sys.exit(0 if valid else 1)
+          PY
+          then
             echo "::error::Bstack could not verify stable RCS parameters."
             exit 1
           fi

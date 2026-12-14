@@ -6,7 +6,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
+from itertools import takewhile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,6 +138,10 @@ class TestPublication(unittest.TestCase):
         pr["body"] = None
         path.write_text(json.dumps({"pull_request": pr}))
         self.assertEqual(self.scan("pull-request", path).returncode, 0)
+        pr["head"]["ref"] = f"review/{CONTACT.split()[-1]}"
+        path.write_text(json.dumps({"pull_request": pr}))
+        self.assert_blocked(self.scan("pull-request", path), "private-contact")
+        pr["head"]["ref"] = "docs"
         self.document(CONTACT)
         self.git("commit", "-qm", "Synthetic disclosure")
         self.document("clean again")
@@ -176,10 +182,105 @@ class TestPublication(unittest.TestCase):
         write_event()
         self.assert_blocked(self.scan("pull-request", path), "private-contact")
 
-    def install_hooks(self):
+    def test_push_hook_blocks_an_address_in_the_destination_ref(self):
+        remote = self.root / "origin.git"
+        self.git("init", "--bare", "-q", str(remote))
+        self.git("remote", "add", "origin", str(remote))
+        self.install_hooks()
+        ref = f"refs/heads/{CONTACT.split()[-1]}"
+        result = self.git("push", "origin", f"HEAD:{ref}", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[private-contact] in outgoing Git ref", result.stderr)
+        self.assertEqual(self.git("ls-remote", "origin").stdout, "")
+
+    def test_merge_gate_fetches_a_fork_head_via_the_pull_request_ref(self):
+        self.copy_scanner()
+        self.git("add", "scripts")
+        self.git("commit", "-qm", "Trusted base scanner")
+        base = self.git("rev-parse", "HEAD").stdout.strip()
+        upstream = self.make_upstream()
+        self.git("switch", "-qc", "fork")
+        self.git("rm", "scripts/check_publication.py")
+        self.document("safe fork contribution")
+        self.git("commit", "-qm", "Fork change")
+        self.git("push", "-q", str(upstream), "HEAD:refs/pull/42/head")
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        event = self.root / "event.json"
+        event.write_text(json.dumps({"pull_request": {
+            "title": "Fixture title", "body": None, "base": {"sha": base},
+            "head": {"sha": head, "ref": "fork"},
+        }}))
+        result = self.run_first_workflow_step(
+            "merge-gate.yml", BASE=base, HEAD=head, GITHUB_EVENT_PATH=str(event))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        stale = self.run_first_workflow_step(
+            "merge-gate.yml", BASE=base, HEAD=base, GITHUB_EVENT_PATH=str(event))
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn("moved after this event", stale.stdout)
+
+    def test_stability_workflow_rejects_missing_levels_even_if_evaluator_passes(self):
+        upstream = self.make_upstream()
+        evaluator = self.root / "bstack"
+        self.git("init", "-q", "-b", "main", str(evaluator))
+        (evaluator / "assets/templates").mkdir(parents=True)
+        (evaluator / "scripts").mkdir()
+        # Return the supplied evidence with success, even if it has no levels.
+        (evaluator / "scripts/compute-lambda.sh").write_text('cat "${1#--config=}"\n')
+        healthy = {"levels": [{"id": f"L{i}", "lambda": 1.0, "stable": True} for i in range(4)],
+                   "all_stable": True}
+        (evaluator / "assets/templates/rcs-parameters.toml.template").write_text(json.dumps(healthy))
+        self.git("-C", str(evaluator), "add", ".")
+        self.git("-C", str(evaluator), "-c", "user.name=Fixture", "-c",
+                 "user.email=fixture@example.invalid", "commit", "-qm", "Pinned evaluator")
+        pin = self.git("-C", str(evaluator), "rev-parse", "HEAD").stdout.strip()
+        self.add_git_redirect("https://github.com/broomva/bstack.git", evaluator)
+        self.git("push", "-q", str(upstream), "HEAD:refs/pull/42/head")
+        base_args = {"BSTACK_SHA": pin, "HEAD": self.git("rev-parse", "HEAD").stdout.strip()}
+        healthy_result = self.run_first_workflow_step("l3-stability.yml", **base_args)
+        self.assertEqual(healthy_result.returncode, 0, healthy_result.stderr)
+
+        self.repo.joinpath(".control").mkdir()
+        config = self.repo / ".control/rcs-parameters.toml"
+        config.write_text(json.dumps({"levels": [], "all_stable": True}))
+        self.git("add", ".control")
+        self.git("commit", "-qm", "Incomplete stability parameters")
+        self.git("push", "-q", str(upstream), "HEAD:refs/pull/42/head")
+        base_args["HEAD"] = self.git("rev-parse", "HEAD").stdout.strip()
+        incomplete = self.run_first_workflow_step("l3-stability.yml", **base_args)
+        self.assertNotEqual(incomplete.returncode, 0)
+        self.assertIn("could not verify stable RCS parameters", incomplete.stdout)
+
+    def add_git_redirect(self, url, target):
+        index = int(self.env.get("GIT_CONFIG_COUNT", "0"))
+        self.env[f"GIT_CONFIG_KEY_{index}"] = f"url.{target.as_uri()}.insteadOf"
+        self.env[f"GIT_CONFIG_VALUE_{index}"] = url
+        self.env["GIT_CONFIG_COUNT"] = str(index + 1)
+
+    def make_upstream(self):
+        upstream = self.root / "upstream.git"
+        self.git("init", "--bare", "-q", str(upstream))
+        self.git("push", "-q", str(upstream), "HEAD:refs/heads/main")
+        self.add_git_redirect("https://github.com/fixture/repo.git", upstream)
+        return upstream
+
+    def run_first_workflow_step(self, workflow, **variables):
+        source = (ROOT / ".github/workflows" / workflow).read_text()
+        step_lines = source.split("        run: |\n", 1)[1].splitlines()
+        script = textwrap.dedent("\n".join(takewhile(lambda line: not line or line.startswith("          "),
+                                                    step_lines)))
+        with tempfile.TemporaryDirectory(dir=self.root) as runner:
+            env = dict(self.env, GITHUB_REPOSITORY="fixture/repo", PR_NUMBER="42",
+                       RUNNER_TEMP=runner, **variables)
+            return subprocess.run(["bash", "-c", script], cwd=runner, env=env,
+                                  capture_output=True, text=True)
+
+    def copy_scanner(self):
         scripts = self.repo / "scripts"
         scripts.mkdir()
         shutil.copy2(SCANNER, scripts / SCANNER.name)
+
+    def install_hooks(self):
+        self.copy_scanner()
         shutil.copytree(ROOT / ".githooks", self.repo / ".githooks")
         self.git("config", "core.hooksPath", ".githooks")
 

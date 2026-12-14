@@ -60,13 +60,20 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
           scan_dir="$RUNNER_TEMP/publication"
           git init --quiet "$scan_dir"
           cd "$scan_dir"
-          git fetch --quiet --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$BASE" "$HEAD"
+          # GitHub exposes fork commits through the target repository's PR ref.
+          git fetch --quiet --no-tags "https://github.com/$GITHUB_REPOSITORY.git" \
+            "$BASE" "refs/pull/$PR_NUMBER/head:refs/publication/head"
+          if [[ "$(git rev-parse refs/publication/head)" != "$HEAD" ]]; then
+            echo "::error::The pull request moved after this event. Check the new run."
+            exit 1
+          fi
           # Only the introduction of the scanner needs the bootstrap copy.
           # Subsequent PRs run the policy from their immutable base.
           if git cat-file -e "$BASE:scripts/check_publication.py" 2>/dev/null; then

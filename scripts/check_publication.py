@@ -176,7 +176,7 @@ class Scanner:
             _local_ref, local_sha, remote_ref, _remote_sha = update.split()
             if is_zero(local_sha):
                 continue
-            self.text(remote_ref, "outgoing Git ref")
+            self.text(remote_ref, "outgoing Git ref", publication_text=True)
             tip = local_sha
             kind = git("cat-file", "-t", tip).strip()
             while kind == b"tag":
@@ -204,7 +204,7 @@ class Scanner:
         pr = json.loads(event_path.read_bytes())["pull_request"]
         for field in ("title", "body"):
             self.text(pr[field] or "", f"PR {field}", publication_text=True)
-        self.text(pr["head"]["ref"], "PR source branch")
+        self.text(pr["head"]["ref"], "PR source branch", publication_text=True)
         self.commits([pr["head"]["sha"]], [pr["base"]["sha"]])
 
 
