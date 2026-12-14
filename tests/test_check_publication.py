@@ -49,7 +49,9 @@ class TestPublication(unittest.TestCase):
 
     def test_exact_publication_draft_has_redacted_findings(self):
         self.assert_blocked(self.scan("text", data=CONTACT), "private-contact")
-        accepted = "client " + "email: sample@example.invalid"
+        self.assert_blocked(self.scan("text", data=f"Copy {CONTACT.split()[-1]} on the thread."),
+                            "private-contact")
+        accepted = "Sample@example.invalid or 1234+fixture@users.noreply.github.com"
         self.assertEqual(self.scan("text", data=accepted).returncode, 0)
 
     def test_documented_sensitive_classes(self):
@@ -127,7 +129,7 @@ class TestPublication(unittest.TestCase):
         self.git("commit", "-qm", "Public docs")
         head = self.git("rev-parse", "HEAD").stdout.strip()
         path = self.root / "event.json"
-        pr = {"title": "Fixture title", "body": CONTACT,
+        pr = {"title": "Fixture title", "body": f"Contact {CONTACT.split()[-1]} for details.",
               "head": {"sha": head, "ref": "docs"}, "base": {"sha": base}}
         path.write_text(json.dumps({"pull_request": pr}))
         self.assert_blocked(self.scan("pull-request", path), "private-contact")

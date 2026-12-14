@@ -3,7 +3,9 @@
 The same Python check runs on the Git index, commit messages, outgoing commits,
 and Skills pull requests. It flags recognizable private workspace paths,
 annotated private repositories and contact details, labeled sensitive records,
-private keys and common credential filenames. Git attribution fields are
+private keys and common credential filenames. Public drafts, PR text, commit
+messages and tag messages also flag unlabeled email addresses outside reserved
+example domains or GitHub's attribution domain. Git attribution fields are
 independent of the content policy. Keep a dedicated secrets scanner in the
 delivery path for provider tokens and other credentials.
 

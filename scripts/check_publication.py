@@ -10,10 +10,10 @@ import sys
 from pathlib import Path
 
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
+EMAIL = r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)"
 CONTACT = (
     r"\b(?:private|personal|client|customer|patient|employee)[ _-]+"
-    r"e[ _-]?mail(?:[ _-]+address)?[\s`'\"*]*[:=][\s`'\"]*"
-    r"([\w.+-]+@([\w-]+(?:\.[\w-]+)+))"
+    r"e[ _-]?mail(?:[ _-]+address)?[\s`'\"*]*[:=][\s`'\"]*" + EMAIL
 )
 EXAMPLE_DOMAINS = {"example.com", "example.org", "example.net", "example.test", "example.invalid"}
 RULES = {
@@ -44,6 +44,8 @@ PRIVATE_FILE = re.compile(
     rb"|id_(?:rsa|ed25519)|credentials\.json)$"
 )
 PRIVATE_CONTACT = re.compile(CONTACT, re.IGNORECASE)
+PUBLICATION_EMAIL = re.compile(EMAIL, re.IGNORECASE)
+PUBLIC_METADATA_DOMAINS = EXAMPLE_DOMAINS | {"users.noreply.github.com"}
 MAX_TEXT_BYTES = 8 * 1024 * 1024
 
 
@@ -84,10 +86,12 @@ class Scanner:
         self.findings = 0
         self.seen_blobs = set()
 
-    def text(self, content, label):
+    def text(self, content, label, *, publication_text=False):
+        contacts = PUBLICATION_EMAIL if publication_text else PRIVATE_CONTACT
+        public_domains = PUBLIC_METADATA_DOMAINS if publication_text else EXAMPLE_DOMAINS
         for line_number, line in enumerate(content.splitlines(), 1):
             rules = [name for name, pattern in RULES.items() if pattern.search(line)]
-            if any(match[2].casefold() not in EXAMPLE_DOMAINS for match in PRIVATE_CONTACT.finditer(line)):
+            if any(match[1].casefold() not in public_domains for match in contacts.finditer(line)):
                 rules.append("private-contact")
             if self.terms and any(term in line.casefold() for term in self.terms):
                 rules.append("private-inventory")
@@ -99,14 +103,14 @@ class Scanner:
         if self.findings <= 40:
             print(f"Publication blocked [{rule}] in {label}, line {line_number}.", file=sys.stderr)
 
-    def bytes(self, data, label):
+    def bytes(self, data, label, *, publication_text=False):
         if len(data) > MAX_TEXT_BYTES:
             raise ScanError
         if data.startswith((b"\xff\xfe", b"\xfe\xff")):
             text = data.decode("utf-16", "replace")
         else:
             text = data.decode("utf-8-sig", "replace")
-        self.text(text, label)
+        self.text(text, label, publication_text=publication_text)
 
     def changes(self, raw):
         entries = raw.split(b"\0")
@@ -159,7 +163,8 @@ class Scanner:
         data = ("\n".join(revisions) + "\n").encode("ascii")
         for commit in git("rev-list", "--stdin", data=data).decode("ascii").splitlines():
             label = f"commit {oid(commit)[:12]}"
-            self.bytes(git("show", "-s", "--format=%B", commit, "--"), f"{label} message")
+            self.bytes(git("show", "-s", "--format=%B", commit, "--"),
+                       f"{label} message", publication_text=True)
             # Combined diffs inspect merge resolutions without replaying paths
             # inherited unchanged from one of the merge parents.
             self.changes(git("diff-tree", "--no-commit-id", "--root", "-c", "-r",
@@ -178,7 +183,7 @@ class Scanner:
                 tag = git("cat-file", "tag", tip)
                 headers, _, message = tag.partition(b"\n\n")
                 self.bytes(headers, "annotated tag headers")
-                self.bytes(message, "annotated tag message")
+                self.bytes(message, "annotated tag message", publication_text=True)
                 tip = oid(headers.splitlines()[0].removeprefix(b"object ").decode("ascii"))
                 kind = git("cat-file", "-t", tip).strip()
             if kind != b"commit":
@@ -198,7 +203,7 @@ class Scanner:
     def pull_request(self, event_path):
         pr = json.loads(event_path.read_bytes())["pull_request"]
         for field in ("title", "body"):
-            self.text(pr[field] or "", f"PR {field}")
+            self.text(pr[field] or "", f"PR {field}", publication_text=True)
         self.text(pr["head"]["ref"], "PR source branch")
         self.commits([pr["head"]["sha"]], [pr["base"]["sha"]])
 
@@ -215,11 +220,11 @@ def main():
     try:
         guard = Scanner()
         if args.mode == "text":
-            guard.bytes(sys.stdin.buffer.read(MAX_TEXT_BYTES + 1), "publication draft")
+            guard.bytes(sys.stdin.buffer.read(MAX_TEXT_BYTES + 1), "publication draft", publication_text=True)
         elif args.mode == "staged":
             guard.staged()
         elif args.mode == "commit-message":
-            guard.bytes(args.file.read_bytes(), "commit message")
+            guard.bytes(args.file.read_bytes(), "commit message", publication_text=True)
         elif args.mode == "pre-push":
             guard.push(args.remote_url, sys.stdin.read())
         else:
