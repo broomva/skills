@@ -49,7 +49,8 @@ values and reserved domains when an example needs realistic structure.
 
 - Local Git hooks block the action when installed. The Skills Merge Gate checks
   PR title, body, branch name, and introduced commit history. It uses the
-  checker from the event's base commit after initial rollout.
+  checker from the event's base commit after initial rollout. Changes to the
+  workflow itself remain subject to independent merge policy review.
 - GitHub accepts the PR text or uploaded branch before CI runs. Use the local
   preflight for the first publication and every edit.
 - Direct browser/API comments, outside bots, binary content and attachments

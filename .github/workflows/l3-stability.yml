@@ -44,4 +44,9 @@ jobs:
             config="$RUNNER_TEMP/skills-rcs-parameters.toml"
             git -C "$candidate" show "$HEAD:.control/rcs-parameters.toml" > "$config"
           fi
-          bash "$bstack/scripts/compute-lambda.sh" --config="$config" --human
+          # The evaluator can quote PR-supplied parameter labels. Keep them out of CI logs.
+          if ! bash "$bstack/scripts/compute-lambda.sh" --config="$config" >/dev/null 2>&1; then
+            echo "::error::Bstack could not verify stable RCS parameters."
+            exit 1
+          fi
+          echo "Bstack verified stable RCS parameters."
