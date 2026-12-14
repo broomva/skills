@@ -10,10 +10,14 @@ import sys
 from pathlib import Path
 
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
-EMAIL = r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)"
+EMAIL = r"(?<![\w.+-])[\w.+-]+@([\w-]+(?:\.[\w-]+)+)"
+RECORD_FIELD = r"(?:^\s*(?:-\s+)?|[{,]\s*)[\"']?"
+FIELD_VALUE = r"[\s`'\"*]*[:=][\s`'\"]*"
+EMAIL_FIELD = r"e[ _-]?mail(?:[ _-]+address)?"
+RECORD_ID_FIELD = r"(?:ssn|social[ _-]+security[ _-]+number)"
 CONTACT = (
-    r"\b(?:private|personal|client|customer|patient|employee)[ _-]+"
-    r"e[ _-]?mail(?:[ _-]+address)?[\s`'\"*]*[:=][\s`'\"]*" + EMAIL
+    rf"(?:\b(?:private|personal|client|customer|patient|employee)[ _-]+|{RECORD_FIELD})"
+    + EMAIL_FIELD + FIELD_VALUE + EMAIL
 )
 EXAMPLE_DOMAINS = {"example.com", "example.org", "example.net", "example.test", "example.invalid"}
 RULES = {
@@ -33,9 +37,8 @@ RULES = {
         r"(?:\.ssh|\.aws|\.gnupg|\.config|\.local|Library)(?:/|\b)",
     ),
     "private-record": re.compile(
-        r"\b(?:patient|customer|employee)[ _-]+(?:record[ _-]+)?"
-        r"(?:ssn|social[ _-]+security[ _-]+number)[\s`'\"*]*[:=][\s`'\"]*"
-        r"\d{3}-\d{2}-\d{4}\b",
+        rf"(?:\b(?:patient|customer|employee)[ _-]+(?:record[ _-]+)?|{RECORD_FIELD})"
+        + RECORD_ID_FIELD + FIELD_VALUE + r"(?:\d{3}-\d{2}-\d{4}|\d{9})\b",
         re.IGNORECASE,
     ),
 }
@@ -45,6 +48,11 @@ PRIVATE_FILE = re.compile(
 )
 PRIVATE_CONTACT = re.compile(CONTACT, re.IGNORECASE)
 PUBLICATION_EMAIL = re.compile(EMAIL, re.IGNORECASE)
+GITHUB_SSH_REMOTE = re.compile(
+    r"(?:(?<=ssh://)git@github\.com/|(?<![\w.+-])git@github\.com:)"
+    r"[\w.-]+/[\w.-]+(?=$|[^\w./-])",
+    re.IGNORECASE,
+)
 PUBLIC_METADATA_DOMAINS = EXAMPLE_DOMAINS | {"users.noreply.github.com"}
 MAX_TEXT_BYTES = 8 * 1024 * 1024
 
@@ -91,7 +99,8 @@ class Scanner:
         public_domains = PUBLIC_METADATA_DOMAINS if publication_text else EXAMPLE_DOMAINS
         for line_number, line in enumerate(content.splitlines(), 1):
             rules = [name for name, pattern in RULES.items() if pattern.search(line)]
-            if any(match[1].casefold() not in public_domains for match in contacts.finditer(line)):
+            contact_text = GITHUB_SSH_REMOTE.sub(" ", line) if publication_text else line
+            if any(match[1].casefold() not in public_domains for match in contacts.finditer(contact_text)):
                 rules.append("private-contact")
             if self.terms and any(term in line.casefold() for term in self.terms):
                 rules.append("private-inventory")
@@ -184,7 +193,10 @@ class Scanner:
                 headers, _, message = tag.partition(b"\n\n")
                 self.bytes(headers, "annotated tag headers")
                 self.bytes(message, "annotated tag message", publication_text=True)
-                tip = oid(headers.splitlines()[0].removeprefix(b"object ").decode("ascii"))
+                target = headers.partition(b"\n")[0]
+                if not target.startswith(b"object "):
+                    raise ScanError
+                tip = oid(target.removeprefix(b"object ").decode("ascii"))
                 kind = git("cat-file", "-t", tip).strip()
             if kind != b"commit":
                 raise ScanError

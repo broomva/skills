@@ -23,8 +23,8 @@ class TestPublication(unittest.TestCase):
         self.root = Path(workspace.name)
         self.repo = self.root / "repo"
         self.repo.mkdir()
-        self.env = dict(os.environ)
-        self.env.pop("PUBLICATION_PRIVATE_TERMS_FILE", None)
+        self.env = {name: value for name, value in os.environ.items()
+                    if not name.startswith("GIT_") and name != "PUBLICATION_PRIVATE_TERMS_FILE"}
         self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Synthetic Contributor")
@@ -55,6 +55,39 @@ class TestPublication(unittest.TestCase):
                             "private-contact")
         accepted = "Sample@example.invalid or 1234+fixture@users.noreply.github.com"
         self.assertEqual(self.scan("text", data=accepted).returncode, 0)
+
+    def test_public_github_clone_urls_are_not_email_addresses(self):
+        clone_urls = (
+            "git clone git@github.com:broomva/skills.git",
+            "git clone ssh://git@github.com/broomva/skills.git",
+        )
+        for url in clone_urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.scan("text", data=url).returncode, 0)
+                self.assert_blocked(self.scan("text", data=f"{url} ({CONTACT.split()[-1]})"),
+                                    "private-contact")
+        for address in ("person@github.com", "git@github.com", "somegit@github.com:repo/name"):
+            self.assert_blocked(self.scan("text", data=address), "private-contact")
+
+    def test_staged_nested_yaml_and_json_fields(self):
+        email = CONTACT.split()[-1]
+        email_field = "email"
+        ssn_field = "ssn"
+        synthetic_id = "000" + "-12-0000"
+        examples = {
+            "nested YAML email": (f"client:\n  {email_field}: {email}", "private-contact"),
+            "nested JSON email": (json.dumps({"client": {email_field: email}}, indent=2), "private-contact"),
+            "inline JSON email": (json.dumps({"client": {email_field: email}}), "private-contact"),
+            "nested YAML record": (f"customer:\n  {ssn_field}: {synthetic_id}", "private-record"),
+            "nested JSON record": (json.dumps({"customer": {ssn_field: synthetic_id}}, indent=2),
+                                   "private-record"),
+        }
+        for name, (data, rule) in examples.items():
+            with self.subTest(name=name):
+                self.document(data)
+                self.assert_blocked(self.scan("staged"), rule)
+        self.document("client:\n  " + email_field + ": info@example.invalid")
+        self.assertEqual(self.scan("staged").returncode, 0)
 
     def test_documented_sensitive_classes(self):
         examples = {

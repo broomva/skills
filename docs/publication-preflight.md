@@ -5,7 +5,9 @@ and Skills pull requests. It flags recognizable private workspace paths,
 annotated private repositories and contact details, labeled sensitive records,
 private keys and common credential filenames. Public drafts, PR text, commit
 messages and tag messages also flag unlabeled email addresses outside reserved
-example domains or GitHub's attribution domain. Git attribution fields are
+example domains or GitHub's attribution domain. Standard GitHub SSH clone
+URLs are accepted. Labeled email and sensitive ID fields are checked within
+nested YAML and JSON text. Git attribution fields are
 independent of the content policy. Keep a dedicated secrets scanner in the
 delivery path for provider tokens and other credentials.
 
