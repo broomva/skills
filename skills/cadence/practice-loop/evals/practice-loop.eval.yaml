@@ -1,0 +1,9 @@
+lens: practice-loop
+should_fire:
+  - "/practice-loop check in"
+  - "Try a 30-day agent practice experiment with me"
+  - "Can we resume my practice loop?"
+should_not_fire:
+  - "Summarize the week's commits"
+  - "Review the team's agent usage"
+  - "Build a 30-day calendar"

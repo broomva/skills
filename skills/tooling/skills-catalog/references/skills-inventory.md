@@ -1,6 +1,6 @@
 # Skills Inventory
 
-> 124 skills across 23 category buckets, mirroring the `skills/<category>/` directory layout. Regenerated from the README discovery surface (canonical). Last updated: 2026-09-24.
+> 125 skills across 23 category buckets, mirroring the `skills/<category>/` directory layout. Regenerated from the README discovery surface (canonical). Last updated: 2026-09-24.
 
 ## Governance & control — `skills/governance/` (13)
 
@@ -52,7 +52,7 @@
 | `prove-the-negative` | Verify a claim whose evidence is an ABSENCE — pairs every denial with a positive control that must succeed, because "everything is denied" and "nothing ran at all" are the same observation; returns INVALID rather than PASS when the controls did not fire |
 | `attempt-audit` | Find absence-assertions that carry no attempt-record — code returning the same empty value whether the work ran and found nothing or was skipped entirely |
 | `skillify` | Skillify-as-a-verb — distill a working session (or a pointed-at chat history) into a permanent, TESTED, registered skill at the end of a workflow |
-| `skills-catalog` | Canonical reference inventory of the 124 skills across 23 category buckets, with a Remotion video showcase generator and X thread copy |
+| `skills-catalog` | Canonical reference inventory of the 125 skills across 23 category buckets, with a Remotion video showcase generator and X thread copy |
 | `mod-anything` | Change or extend software or a device the user owns but whose source they don't control (a desktop app, a website, a game, a device protocol, a CLI) by the cheapest route that reaches the idea. The… |
 | `agent-native-apps` | Build an agent-native app — a small web app installed as its own macOS app (Dock icon, menu bar) through Electron app shims, with a T3 Code thread, Claude Code or Codex wired in as the app's agent behind a tiered, version-bound permission gate; ships a host kit, a scaffold, a validator and an end-to-end check |
 | `post-quantum-migration` | Migrate a codebase toward post-quantum cryptography and show the evidence. Inventories where a repository names RSA, elliptic curves, Diffie-Hellman, old TLS versions and classical token algorithms… |
@@ -89,7 +89,7 @@
 | `strategy-critique` | Reads a strategy doc and writes a red-team critique with gaps, risks, and missing assumptions |
 | `agentic-leadership` | Work the way "The New Baseline" playbook describes: every delegated piece of work runs under a five-term contract (intent, bounds, evidence, escalation, review), attention is rationed to what can be… |
 
-## Operating cadence — `skills/cadence/` (4)
+## Operating cadence — `skills/cadence/` (5)
 
 | Skill | What it does |
 |---|---|
@@ -97,6 +97,7 @@
 | `morning-briefing` | Reads open action items, this week's priorities, and recent vault updates, then produces a focused "start your day" brief |
 | `stakeholder-update` | Takes one set of project facts and generates three versions: technical for engineering, business-impact for leadership, and customer-facing for success teams |
 | `weekly-review` | Scans the vault for updates from the past week, surfaces what changed, and flags what needs attention |
+| `practice-loop` | Guide a 30-day experiment in how a person works with an agent. Track private check-ins and offer a small alternative when a selected pattern repeats. |
 
 ## Publishing & growth — `skills/publishing/` (9)
 
@@ -245,7 +246,7 @@
 
 ## Aggregates
 
-- **Total skills**: 124
+- **Total skills**: 125
 - **Total category buckets**: 23
 - **Largest bucket**: Orchestration & autonomy (15)
 - **Smallest buckets** (1): Science

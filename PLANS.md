@@ -1,5 +1,25 @@
 # PLANS.md
 
+## practice-loop
+
+Scope and constraints — Build a portable 30-day practice experiment under cadence.
+Keep human reports separate from explicit watcher inputs. Use synthetic data only,
+local private storage outside Git, and no hooks, background work or enrollment.
+The Python core owns dates, counts and consent. The guide owns questions and feedback.
+
+Milestones and verification
+
+- [x] Check overlap and choose an explicit input watcher. The existing drift check
+  and weekly review summarize work retrospectively.
+- [x] Exercise the guide and tracker across sessions, gaps, pause, corrections,
+  stop and the final comparison. Nine synthetic tests pass, including a leap-day transition.
+  The suite catches eight mutations.
+- [x] Register discovery surfaces and CI. The isolated install passed all nine
+  tests and the test and eval audit. Six routing cases, the strict skillify
+  gate, catalog, versions, plugin and roster checks pass. The public inventory
+  is the registry for this standalone skill.
+- [ ] Review the diff, run publication checks and open a pull request.
+
 ## reel-loop: YouTube Shorts platform mode (BRO-3132)
 
 Status: implemented on `feat/reel-loop-youtube-shorts-bro3132`; written by Codex, reviewed and fixed by Claude; P20 pending.
