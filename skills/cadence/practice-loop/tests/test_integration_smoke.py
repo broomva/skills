@@ -29,6 +29,23 @@ class Experiment(unittest.TestCase):
     def call(self, command, day=1):
         return practice.run(command.split(), date(2024, 2, 25) + timedelta(days=day - 1))
 
+    def test_invalid_start_creates_nothing(self):
+        for option in ("--focus-goal 0", "--recall-goal 1441"):
+            with self.assertRaises(ValueError):
+                self.call("start detour " + option)
+            self.assertFalse(self.folder.exists())
+
+    def test_failed_save_preserves_only_the_original_report(self):
+        self.call("start detour")
+        original = self.path.read_bytes()
+        files = set(self.folder.iterdir())
+        for operation in ("json.dump", "os.replace"):
+            with patch(operation, side_effect=OSError("save failed")):
+                with self.assertRaisesRegex(OSError, "save failed"):
+                    self.call("checkin --pressure 2")
+            self.assertEqual(self.path.read_bytes(), original)
+            self.assertEqual(set(self.folder.iterdir()), files)
+
     def test_calendar_smoke(self):
         start = self.call("start detour")
         self.assertEqual((start["focus_goal"], start["recall_goal"]), (45, 30))

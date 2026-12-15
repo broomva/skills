@@ -35,7 +35,10 @@ def parse(argv):
     report.add_argument("--clear", choices=FIELDS)
     for command in ("status", "review", "pause", "resume", "stop"):
         commands.add_parser(command)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == "start" and not all(1 <= n <= 1440 for n in (args.focus_goal, args.recall_goal)):
+        raise ValueError("Choose 1 to 1440 minutes per block.")
+    return args
 
 
 def summary(days, first):
@@ -108,8 +111,6 @@ def checkin(days, key, args):
 def transition(state, args, today):
     command = args.command
     if command == "start":
-        if not all(1 <= n <= 1440 for n in (args.focus_goal, args.recall_goal)):
-            raise ValueError("Choose 1 to 1440 minutes per block.")
         state.update(start=today.isoformat(), pattern=args.pattern, mode="active",
                      focus_goal=args.focus_goal, recall_goal=args.recall_goal, days={},
                      watch_date=None, count=0)
@@ -187,9 +188,13 @@ def run(argv=None, today=None):
         state = load_run(path) if path.exists() else {}
         result = transition(state, args, today or date.today())
         if args.command not in ("status", "review"):
-            with NamedTemporaryFile("w", dir=folder, delete=False) as output:
-                json.dump(state, output)
-            os.replace(output.name, path)
+            output = NamedTemporaryFile("w", dir=folder, delete=False)
+            try:
+                with output:
+                    json.dump(state, output)
+                os.replace(output.name, path)
+            finally:
+                Path(output.name).unlink(missing_ok=True)
         return result
 
 
