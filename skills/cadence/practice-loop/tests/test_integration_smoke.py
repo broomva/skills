@@ -69,6 +69,7 @@ class Experiment(unittest.TestCase):
         self.assertEqual(first["pressure"], {"days": 2, "mean": 3})
         self.assertIsNone(first["interactions"]["total"])
         self.assertEqual(first["resolved"]["total"], 0)
+        self.assertEqual(last["presented"], {"days": 1, "mean": 1, "total": 1})
         self.assertEqual(last["pressure"], {"days": 1, "mean": 1})
         self.assertEqual([last[k]["total"] for k in practice.METRICS[:-1]], [0, 2, 1, 1])
 
@@ -122,6 +123,21 @@ class Experiment(unittest.TestCase):
         self.call("checkin --clear opened")
         self.call("checkin --clear recall")
         self.assertEqual(self.call("review")["reports"], {})
+
+    def test_invalid_saved_data_is_never_evidence(self):
+        self.call("start detour")
+        state = json.loads(self.path.read_text())
+        for bad in ({"days": {"1": {"pressure": False, "opened": -1}}},
+                    {"days": {"1": {"interactions": True}}},
+                    {"days": {"31": {"focus": 20}}},
+                    {"days": {"1": {"unrecognized": 1}}},
+                    {"count": 2}, {"mode": "unknown"}):
+            original = json.dumps({**state, **bad})
+            self.path.write_text(original)
+            for command in ("review", "checkin --focus 30", "watch on"):
+                with self.assertRaises(ValueError):
+                    self.call(command)
+                self.assertEqual(self.path.read_text(), original)
 
     def test_private_home(self):
         with self.assertRaises(ValueError):

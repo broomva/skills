@@ -40,7 +40,7 @@ def parse(argv):
 
 def summary(days, first):
     result = {}
-    for field in METRICS:
+    for field in FIELDS:
         rows = (days.get(str(n), {}) for n in range(first, first + 7))
         values = [row[field] for row in rows if field in row]
         data = {"days": len(values), "mean": round(mean(values), 2) if values else None}
@@ -50,16 +50,53 @@ def summary(days, first):
     return result
 
 
+def validate_row(row):
+    if not isinstance(row, dict) or not row or set(row).difference(FIELDS):
+        raise ValueError("Invalid daily report.")
+    for field, value in row.items():
+        low, high = {"pressure": (1, 5), "presented": (0, 1)}.get(
+            field, (0, 1440 if field in MINUTES else 9999)
+        )
+        if type(value) is not int or not low <= value <= high:
+            raise ValueError(f"Use {low} to {high} for {field}.")
+
+
+def load_run(path):
+    state = json.loads(path.read_text())
+    required = {"start", "pattern", "mode", "focus_goal", "recall_goal", "days",
+                "watch_date", "count"}
+    if not isinstance(state, dict) or set(state) - {"suggested"} != required:
+        raise ValueError("Invalid run format.")
+    start = date.fromisoformat(state["start"])
+    for stamp in (state["watch_date"], state.get("suggested")):
+        if stamp is not None and not 0 <= (date.fromisoformat(stamp) - start).days < 30:
+            raise ValueError("Invalid watcher date.")
+    count = state["count"]
+    if (state["pattern"] not in ACTIONS or state["mode"] not in ("active", "paused", "stopped")
+            or type(count) is not int or not 0 <= count <= 2
+            or (count and not state["watch_date"])
+            or (state["watch_date"] and state["mode"] != "active")
+            or (count == 2 and state.get("suggested") != state["watch_date"])):
+        raise ValueError("Invalid run or watcher state.")
+    for goal in (state["focus_goal"], state["recall_goal"]):
+        if type(goal) is not int or not 1 <= goal <= 1440:
+            raise ValueError("Invalid block length.")
+    days = state["days"]
+    if not isinstance(days, dict) or set(days).difference(map(str, range(1, 31))):
+        raise ValueError("Invalid report dates.")
+    for row in days.values():
+        validate_row(row)
+    return state
+
+
 def checkin(days, key, args):
     updates = {k: getattr(args, k) for k in FIELDS if getattr(args, k) is not None}
     if not updates and not args.clear:
         raise ValueError("Supply at least one daily total or --clear FIELD.")
-    for field, value in updates.items():
-        low, high = {"pressure": (1, 5), "presented": (0, 1)}.get(
-            field, (0, 1440 if field in MINUTES else 9999)
-        )
-        if not low <= value <= high or field == args.clear:
-            raise ValueError(f"Use {low} to {high} for {field}, or clear it separately.")
+    if args.clear in updates:
+        raise ValueError("Clear a field separately from setting it.")
+    if updates:
+        validate_row(updates)
     row = {**days.get(key, {}), **updates}
     row.pop(args.clear, None)
     if row:
@@ -147,7 +184,7 @@ def run(argv=None, today=None):
             raise ValueError("Use a private regular file (mode 0600).")
         if args.command == "start" and path.exists():
             raise ValueError("A run already exists. Use status or review.")
-        state = json.loads(path.read_text()) if path.exists() else {}
+        state = load_run(path) if path.exists() else {}
         result = transition(state, args, today or date.today())
         if args.command not in ("status", "review"):
             with NamedTemporaryFile("w", dir=folder, delete=False) as output:
