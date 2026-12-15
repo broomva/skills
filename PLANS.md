@@ -12,9 +12,9 @@ Milestones and verification
 - [x] Check overlap and choose an explicit input watcher. The existing drift check
   and weekly review summarize work retrospectively.
 - [x] Exercise the guide and tracker across sessions, gaps, pause, corrections,
-  stop and the final comparison. Ten synthetic tests pass, including a leap-day transition.
+  stop and the final comparison. Eleven synthetic tests pass, including a leap-day transition.
   The suite catches eight mutations.
-- [x] Register discovery surfaces and CI. The isolated install passed all ten
+- [x] Register discovery surfaces and CI. The isolated install passed all eleven
   tests and the test and eval audit. Six routing cases, the strict skillify
   gate, catalog, versions, plugin and roster checks pass. The public inventory
   is the registry for this standalone skill.
@@ -22,7 +22,10 @@ Milestones and verification
   or updating totals and include optional measures in both windows. Catalog,
   marketplace and checkable tests pass (501), including a separate check of
   177 checker mutations.
-- [ ] Run final publication checks and open the pull request.
+- [x] Reproduce a second suggestion when the local date moves backward.
+  Require a later date and verify the next new day can still trigger.
+- [x] Prepare the branch and pull request text for publication checks.
+  Delivery is by pull request only.
 
 ## reel-loop: YouTube Shorts platform mode (BRO-3132)
 

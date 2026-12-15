@@ -90,6 +90,13 @@ class Experiment(unittest.TestCase):
         self.call("pause")
         self.assertFalse(self.call("resume")["watching"])
 
+    def test_revisiting_a_local_date_cannot_repeat_a_suggestion(self):
+        self.call("start detour")
+        for day, expected in [(1, True), (2, True), (1, False), (3, True)]:
+            self.call("watch on", day)
+            self.assertIsNone(self.call("observe detour", day)["suggestion"])
+            self.assertEqual(bool(self.call("observe detour", day)["suggestion"]), expected)
+
     def test_stop_while_watching(self):
         self.call("start overcommit")
         self.call("watch on")

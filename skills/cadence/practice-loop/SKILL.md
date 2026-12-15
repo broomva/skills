@@ -87,6 +87,8 @@ is no suggestion, stay quiet. Otherwise state the observed label and count,
 offer the returned action as a hypothesis and ask if the pattern fits. Wait.
 On correction use `watch off` to clear the count. Re-enable only by request.
 Turning it off and on cannot generate a second suggestion that day.
+If the local date moves backward, suggestions wait until a date later than
+the last suggestion.
 
 **Manual fallback** — Without Python or a private directory, offer a paper
 row per date with the same fields. The participant holds the log and may

@@ -12,7 +12,7 @@ mutations = [
     ('if not state["watch_date"]:', "if False:"),
     ('args.label == state["pattern"]', "True"),
     ('state["count"] == 2', 'state["count"] == 1'),
-    ('state.get("suggested") != stamp', "True"),
+    ('(state.get("suggested") or "") < stamp', "True"),
     ('state.get("watch_date") != stamp', "False"),
     ('mode="stopped"', 'mode="active"'),
     ("sum(values) if values else None", "sum(values)"),

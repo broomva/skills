@@ -140,7 +140,7 @@ def transition(state, args, today):
     elif command == "observe":
         if not state["watch_date"]:
             raise ValueError("Watcher off. Separate permission required today.")
-        if args.label == state["pattern"] and state.get("suggested") != stamp:
+        if args.label == state["pattern"] and (state.get("suggested") or "") < stamp:
             state["count"] += 1
             if state["count"] == 2:
                 state["suggested"] = stamp
