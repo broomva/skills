@@ -1,0 +1,30 @@
+name: test-practice-loop
+
+on:
+  pull_request:
+    paths:
+      - 'skills/cadence/practice-loop/**'
+      - '.github/workflows/test-practice-loop.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/cadence/practice-loop/**'
+      - '.github/workflows/test-practice-loop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python -m unittest discover -s skills/cadence/practice-loop/tests -v
+      - run: python skills/cadence/practice-loop/tests/mutate.py
+      - run: python -m pip install pyyaml
+      - run: python skills/orchestration/role-x/scripts/role-x.py eval --roles-dir skills/cadence/practice-loop/evals --lens practice-loop

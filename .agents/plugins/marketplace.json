@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "broomva-skills",
-      "description": "Every broomva/skills skill in one plugin: 124 skills across 23 category buckets. Large always-on footprint; prefer the per-category plugins when you only need a few.",
+      "description": "Every broomva/skills skill in one plugin: 125 skills across 23 category buckets. Large always-on footprint; prefer the per-category plugins when you only need a few.",
       "source": {
         "source": "local",
         "path": "./"
@@ -47,7 +47,7 @@
     },
     {
       "name": "cadence",
-      "description": "Operating cadence skills from broomva/skills: drift-check, morning-briefing, stakeholder-update, weekly-review.",
+      "description": "Operating cadence skills from broomva/skills: drift-check, morning-briefing, practice-loop, stakeholder-update, weekly-review.",
       "source": {
         "source": "local",
         "path": "./skills"
