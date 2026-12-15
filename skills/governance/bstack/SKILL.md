@@ -2,7 +2,7 @@
 name: bstack
 category: governance
 latent_only: true
-description: "bstack primer — the Broomva Stack: twenty irreducible automation primitives (P1–P20) that turn an agent-driven workspace into a self-operating system. This is the AGENT-READABLE PRIMER (primitive contract + short-name index + when each fires), NOT the CLI. The bstack CLI + governance substrate (bin/, doctor, templates, hooks) is a separate product installed by clone + bootstrap (git clone https://github.com/broomva/bstack && ./bin/bstack bootstrap) — do NOT `npx skills add broomva/bstack` (it drops bin/scripts, the repo-root SKILL.md case of vercel-labs/skills#1523). Use this primer to reason with the primitives: Bridge (P1), Gate (P2), Tickets (P3), Pipeline (P4), Fanout (P5), Bookkeeping (P6), Freshness (P7), Janitor (P8), Wait (P9), Hygiene (P10), Empirical (P11), Persist (P12), Dream (P13), Dep-Chain (P14), Snapshot (P15), Crystallize (P16), Lens (P17), Audience (P18), Orchestrate (P19), Cross-Review (P20). Triggers on 'bstack', 'Broomva Stack', 'the primitives', 'P1'..'P20', 'primitive contract', 'bstack bootstrap', 'governance metalayer', 'self-operating workspace', 'how do I install bstack', 'what does Pn mean'."
+description: "bstack primer — the Broomva Stack: twenty irreducible automation primitives (P1–P20) that turn an agent-driven workspace into a self-operating system. This primer covers the primitive contract, short-name index, and when each primitive fires. Install the bstack CLI and workspace governance through clone and bootstrap (git clone https://github.com/broomva/bstack && ./bin/bstack bootstrap). Use this primer to reason with the primitives: Bridge (P1), Gate (P2), Tickets (P3), Pipeline (P4), Fanout (P5), Bookkeeping (P6), Freshness (P7), Janitor (P8), Wait (P9), Hygiene (P10), Empirical (P11), Persist (P12), Dream (P13), Dep-Chain (P14), Snapshot (P15), Crystallize (P16), Lens (P17), Audience (P18), Orchestrate (P19), Cross-Review (P20). Triggers on 'bstack', 'Broomva Stack', 'the primitives', 'P1'..'P20', 'primitive contract', 'bstack bootstrap', 'governance metalayer', 'self-operating workspace', 'how do I install bstack', 'what does Pn mean'."
 license: MIT
 metadata:
   author: "Broomva <carlosdavidescobar@gmail.com>"
@@ -17,20 +17,17 @@ primitives that turn any agent-driven workspace into a self-operating system. Ea
 primitive closes one failure mode that otherwise drifts into entropy in unsupervised
 agent sessions.
 
-> **This file is the agent-readable *primer*, not the CLI.** It teaches you the
-> primitive contract so you can reason with it. The bstack CLI + governance substrate
-> (the `bstack` binary, `doctor`, templates, hooks, schemas) is a **separate product**:
+> Install or refresh this primer with `npx skills@latest add broomva/skills --skill bstack`.
+> Remote root-level skill installs have included supporting files since
+> [skills 1.5.18](https://github.com/vercel-labs/skills/issues/1523). Set up the
+> bstack CLI, workspace configuration, and hooks with clone and bootstrap:
 >
 > ```bash
 > git clone https://github.com/broomva/bstack.git
 > cd bstack && ./bin/bstack bootstrap
 > ```
 >
-> Do **not** `npx skills add broomva/bstack` — bstack has a repo-root `SKILL.md`
-> beside `bin/`, so skills.sh copies only that file and drops the CLI
-> ([vercel-labs/skills#1523](https://github.com/vercel-labs/skills/issues/1523)).
-> `bstack bootstrap` installs the companion-skill roster from **this monorepo**:
-> `npx skills add broomva/skills --skill <name>` per entry.
+> Bootstrap installs companion skills from this monorepo.
 
 ## Referencing primitives
 
