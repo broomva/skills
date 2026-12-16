@@ -89,6 +89,11 @@ python3 scripts/filmcraft.py route "recreate this reference trailer as a 30s lau
 
 # 3. Run unified visual + audio delivery gates on a finished MP4
 python3 scripts/filmcraft.py verify out/launch.mp4 --expected-dur 45 --beats 0,12,24 --json
+
+# 4. Optional Finish Gap (--against <ref>) and WCAG 2.3.1 flash (--check-flashes) gates (REAV MIT)
+python3 scripts/filmcraft.py finish out/launch.mp4 --against ref/trailer.mp4 --json
+python3 scripts/filmcraft.py flashes out/launch.mp4 --max-flashes 3 --json
+python3 scripts/filmcraft.py verify out/launch.mp4 --against ref/trailer.mp4 --check-flashes --json
 ```
 
 ### Exit codes
@@ -97,6 +102,8 @@ python3 scripts/filmcraft.py verify out/launch.mp4 --expected-dur 45 --beats 0,1
 |---|---|---|---|
 | `doctor` | All required binaries (`ffmpeg`, `ffprobe`, `node`, `python3`) found | One or more required binaries missing | CLI usage error |
 | `route` | Intent classified (check `in_scope` for audio-only/out-of-scope handoffs) | — | Empty/invalid CLI input |
+| `finish` | Target measured (and zero Finish Gaps when `--against <ref>` is supplied) | One or more Finish Gaps detected against `<ref>` | Missing file or ffprobe/ffmpeg error |
+| `flashes` | Peak luminance swings/s within WCAG 2.3.1 limit (`<= 2 * --max-flashes`) | Flash limit exceeded | Missing file, invalid limit, or decode error |
 | `verify` | All required gates **ran** and **passed** (and duration matched if given) | At least one required gate ran and **failed**, or duration mismatch | Target MP4 missing, or a required sibling gate script is absent (`skipped_missing_tool`) / errored |
 
 `verify` fails closed by design (prove-the-negative): if

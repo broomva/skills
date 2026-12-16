@@ -839,3 +839,176 @@ def test_verify_check_pops_pass_fail_and_missing_script(tmp_path: Path) -> None:
     receipt_miss, rc_miss = filmcraft.run_verify(mp4, skills_root=root_miss, check_pops=True, which_fn=lambda _: None)
     assert rc_miss == 2 and receipt_miss["ok"] is False
     assert "video_pops" in receipt_miss["missing_tools"]
+
+
+def _make_shaded_ref_mp4(path: Path) -> None:
+    """2s smoothly shaded moving studio-lit field with broadband stereo pink noise."""
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-f", "lavfi",
+            "-i", "color=c=black:s=320x180:r=10:d=2,geq=r='clip(128+95*sin(2*PI*(X+T*20)/120)*cos(2*PI*Y/90),0,255)':g='clip(120+85*sin(2*PI*(X+T*20)/120)*cos(2*PI*Y/90),0,255)':b='clip(140-80*cos(2*PI*(X+T*15)/140),0,255)'",
+            "-f", "lavfi", "-i", "anoisesrc=c=pink:r=48000:d=2:seed=1",
+            "-f", "lavfi", "-i", "anoisesrc=c=pink:r=48000:d=2:seed=2",
+            "-filter_complex", "[1:a][2:a]amerge=inputs=2[a]",
+            "-map", "0:v", "-map", "[a]",
+            "-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def _make_flat_grainy_mp4(path: Path) -> None:
+    """2s flat card with synthetic grain and mono 440 Hz sine (slide-deck anti-spoof control)."""
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-f", "lavfi", "-i", "color=c=#334455:s=320x180:r=10:d=2,noise=alls=8:allf=t",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+            "-map", "0:v", "-map", "1:a",
+            "-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-ac", "2", "-b:a", "128k",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def _make_strobe_mp4(path: Path) -> None:
+    """2s 5 Hz alternating black/white full-screen strobe (10 swings/s > WCAG 2.3.1 limit of 6)."""
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-f", "lavfi",
+            "-i", "color=c=black:s=160x120:r=10:d=2,geq=r='if(mod(N,2),250,5)':g='if(mod(N,2),250,5)':b='if(mod(N,2),250,5)'",
+            "-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_compare_finish_pure_thresholds() -> None:
+    fq = filmcraft._load_finish_qa()
+    ref = {
+        "picture": {"shaded_share": 0.60, "flat_share": 0.10, "tones_bits": 5.2, "colourfulness": 35.0},
+        "motion": {"still_share": 0.10, "change_median": 5.0},
+        "sound": {"bands_within_20db": 22, "side_to_mid_db": -6.0, "crest_db": 12.0},
+    }
+    assert fq.compare_finish(ref, ref)["pass"] is True
+
+    weak = {
+        "picture": {"shaded_share": 0.10, "flat_share": 0.85, "tones_bits": 1.1, "colourfulness": 10.0},
+        "motion": {"still_share": 0.80, "change_median": 0.1},
+        "sound": {"bands_within_20db": 4, "side_to_mid_db": -40.0, "crest_db": 3.0},
+    }
+    res = fq.compare_finish(weak, ref)
+    assert res["pass"] is False
+    codes = {g["code"] for g in res["gaps"]}
+    assert codes == {
+        "picture_shading_gap",
+        "motion_stillness_gap",
+        "sound_spectrum_gap",
+        "stereo_width_gap",
+    }
+
+    silent = {**ref, "sound": None}
+    res_silent = fq.compare_finish(silent, ref)
+    assert res_silent["pass"] is False
+    assert {g["code"] for g in res_silent["gaps"]} == {"missing_audio"}
+
+
+def test_finish_anti_grain_spoofing_and_compare_gap(tmp_path: Path) -> None:
+    ref = tmp_path / "ref.mp4"
+    flat_grainy = tmp_path / "flat_grainy.mp4"
+    _make_shaded_ref_mp4(ref)
+    _make_flat_grainy_mp4(flat_grainy)
+
+    # Exercise both pure-stdlib and (when available) numpy paths
+    for use_np in (False, True):
+        ok_rep, ok_rc = filmcraft.run_finish(ref, against=ref, use_numpy=use_np)
+        assert ok_rc == 0 and ok_rep["ok"] is True, ok_rep
+        assert ok_rep["target"]["picture"]["shaded_share"] > 0.40
+
+        gap_rep, gap_rc = filmcraft.run_finish(flat_grainy, against=ref, use_numpy=use_np)
+        assert gap_rc == 1 and gap_rep["ok"] is False, gap_rep
+        # De-graining (5x5 median + 3x3 avgblur) prevents synthetic grain from spoofing shading
+        assert gap_rep["target"]["picture"]["shaded_share"] < 0.15
+        codes = {g["code"] for g in gap_rep["comparison"]["gaps"]}
+        assert "picture_shading_gap" in codes
+        assert "sound_spectrum_gap" in codes
+        assert "stereo_width_gap" in codes
+
+
+def test_wcag_flashes_strobe_fails_and_steady_passes(tmp_path: Path) -> None:
+    strobe = tmp_path / "strobe.mp4"
+    steady = tmp_path / "steady.mp4"
+    _make_strobe_mp4(strobe)
+    _make_shaded_ref_mp4(steady)
+
+    for use_np in (False, True):
+        st_rep, st_rc = filmcraft.run_flashes(strobe, use_numpy=use_np)
+        assert st_rc == 1 and st_rep["ok"] is False, st_rep
+        assert st_rep["most_swings_in_a_second"] > st_rep["limit_swings_per_second"]
+
+        ok_rep, ok_rc = filmcraft.run_flashes(steady, use_numpy=use_np)
+        assert ok_rc == 0 and ok_rep["ok"] is True, ok_rep
+        assert ok_rep["most_swings_in_a_second"] <= ok_rep["limit_swings_per_second"]
+
+    miss_rep, miss_rc = filmcraft.run_flashes(tmp_path / "nonexistent.mp4")
+    assert miss_rc == 2 and miss_rep["ok"] is False
+
+
+def test_verify_against_and_check_flashes_gates(tmp_path: Path) -> None:
+    def _w(p: Path, code: str) -> None:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(code, encoding="utf-8")
+
+    skills_root = tmp_path / "skills"
+    _w(
+        skills_root / "motion-lab/scripts/video_qa.py",
+        'import json, sys\nprint(json.dumps({"pass": True}))\nsys.exit(0)\n',
+    )
+    _w(
+        skills_root / "soundcraft/scripts/audio_qa.py",
+        'import json, sys\nprint(json.dumps({"passed": True}))\nsys.exit(0)\n',
+    )
+
+    ref = tmp_path / "ref.mp4"
+    flat_grainy = tmp_path / "flat_grainy.mp4"
+    strobe = tmp_path / "strobe.mp4"
+    _make_shaded_ref_mp4(ref)
+    _make_flat_grainy_mp4(flat_grainy)
+    _make_strobe_mp4(strobe)
+
+    r_ok, rc_ok = filmcraft.run_verify(
+        ref, skills_root=skills_root, against=ref, check_flashes=True
+    )
+    assert rc_ok == 0 and r_ok["ok"] is True
+    assert r_ok["gates"]["finish_gap"]["passed"] is True
+    assert r_ok["gates"]["wcag_flashes"]["passed"] is True
+
+    r_gap, rc_gap = filmcraft.run_verify(
+        flat_grainy, skills_root=skills_root, against=ref
+    )
+    assert rc_gap == 1 and r_gap["ok"] is False
+    assert "finish_gap" in r_gap["failed_gates"]
+
+    r_fl, rc_fl = filmcraft.run_verify(
+        strobe, skills_root=skills_root, skip_audio=True, check_flashes=True
+    )
+    assert rc_fl == 1 and r_fl["ok"] is False
+    assert "wcag_flashes" in r_fl["failed_gates"]
+
+    # Missing reference fails closed with exit 2
+    r_err, rc_err = filmcraft.run_verify(
+        ref, skills_root=skills_root, against=tmp_path / "missing_ref.mp4"
+    )
+    assert rc_err == 2 and r_err["ok"] is False
+    assert "finish_gap" in r_err["errored_gates"]
+
