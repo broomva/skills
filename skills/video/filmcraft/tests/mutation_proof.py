@@ -128,6 +128,34 @@ MUTATIONS: list[tuple[str, str, str, str, str]] = [
         "    if False:",
         "test_verify_check_pops_pass_fail_and_missing_script",
     ),
+    (
+        "verify --against skipped (finish-gap gate silently dropped)",
+        "scripts/filmcraft.py",
+        "    if against is not None:" + chr(10) + "        fin_out, fin_rc = run_finish(abs_mp4, against=against, which_fn=which_fn)",
+        "    if False:" + chr(10) + "        fin_out, fin_rc = run_finish(abs_mp4, against=against, which_fn=which_fn)",
+        "test_verify_against_and_check_flashes_gates",
+    ),
+    (
+        "verify --check-flashes skipped (WCAG 2.3.1 flash gate silently dropped)",
+        "scripts/filmcraft.py",
+        "    if check_flashes:",
+        "    if False:",
+        "test_verify_against_and_check_flashes_gates",
+    ),
+    (
+        "finish_qa ignores picture shading gap",
+        "scripts/finish_qa.py",
+        "        if ratio < SHADED_RATIO_MIN:",
+        "        if False:",
+        "test_finish_anti_grain_spoofing_and_compare_gap",
+    ),
+    (
+        "finish_qa passes WCAG 2.3.1 flash violations",
+        "scripts/finish_qa.py",
+        "    passed = most_swings <= limit_swings",
+        "    passed = True",
+        "test_wcag_flashes_strobe_fails_and_steady_passes",
+    ),
 ]
 
 

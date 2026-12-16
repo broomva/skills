@@ -24,6 +24,16 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+DEFAULT_MAX_FLASHES_PER_SEC = 3
+
+
+def _load_finish_qa() -> Any:
+    if str(_SCRIPTS_DIR) not in sys.path:
+        sys.path.insert(0, str(_SCRIPTS_DIR))
+    import finish_qa as _fq
+    return _fq
+
 REQUIRED_TOOLS: tuple[str, ...] = ("ffmpeg", "ffprobe", "node", "python3")
 OPTIONAL_TOOLS: tuple[str, ...] = ("yt-dlp", "whisper-cli", "playwright", "earshot", "hyperframes", "cargo-fframes")
 SIBLING_SKILLS: tuple[str, ...] = (
@@ -809,6 +819,125 @@ def _run_gate_subprocess(
     }
 
 
+def run_finish(
+    mp4_path: Path,
+    *,
+    against: Path | None = None,
+    use_numpy: bool | None = None,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> tuple[dict[str, Any], int]:
+    """Measure de-grained picture/motion/sound finish, optionally checking Finish Gap against a reference."""
+    if not mp4_path.is_file():
+        return (
+            {
+                "ok": False,
+                "exit_code": 2,
+                "mp4": str(mp4_path),
+                "against": str(against) if against is not None else None,
+                "error": f"Target video file not found: {mp4_path}",
+            },
+            2,
+        )
+    if against is not None and not against.is_file():
+        return (
+            {
+                "ok": False,
+                "exit_code": 2,
+                "mp4": str(mp4_path),
+                "against": str(against),
+                "error": f"Reference video file not found: {against}",
+            },
+            2,
+        )
+    try:
+        fq = _load_finish_qa()
+        target_finish = fq.measure_finish(
+            mp4_path.resolve(), use_numpy=use_numpy, which_fn=which_fn
+        )
+        reference_finish = None
+        comparison = None
+        ok = True
+        exit_code = 0
+        if against is not None:
+            reference_finish = fq.measure_finish(
+                against.resolve(), use_numpy=use_numpy, which_fn=which_fn
+            )
+            comparison = fq.compare_finish(target_finish, reference_finish)
+            ok = bool(comparison["pass"])
+            exit_code = 0 if ok else 1
+        return (
+            {
+                "ok": ok,
+                "exit_code": exit_code,
+                "mp4": str(mp4_path),
+                "against": str(against) if against is not None else None,
+                "target": target_finish,
+                "reference": reference_finish,
+                "comparison": comparison,
+            },
+            exit_code,
+        )
+    except Exception as exc:
+        return (
+            {
+                "ok": False,
+                "exit_code": 2,
+                "mp4": str(mp4_path),
+                "against": str(against) if against is not None else None,
+                "error": str(exc),
+            },
+            2,
+        )
+
+
+def run_flashes(
+    mp4_path: Path,
+    *,
+    max_flashes: int = DEFAULT_MAX_FLASHES_PER_SEC,
+    use_numpy: bool | None = None,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> tuple[dict[str, Any], int]:
+    """Run WCAG 2.3.1 spatial-luminance flash gate on `mp4_path`."""
+    if not mp4_path.is_file():
+        return (
+            {
+                "ok": False,
+                "exit_code": 2,
+                "mp4": str(mp4_path),
+                "error": f"Target video file not found: {mp4_path}",
+            },
+            2,
+        )
+    try:
+        fq = _load_finish_qa()
+        result = fq.measure_flashes(
+            mp4_path.resolve(),
+            max_flashes=max_flashes,
+            use_numpy=use_numpy,
+            which_fn=which_fn,
+        )
+        ok = bool(result["pass"])
+        exit_code = 0 if ok else 1
+        return (
+            {
+                "ok": ok,
+                "exit_code": exit_code,
+                **result,
+            },
+            exit_code,
+        )
+    except Exception as exc:
+        return (
+            {
+                "ok": False,
+                "exit_code": 2,
+                "mp4": str(mp4_path),
+                "error": str(exc),
+            },
+            2,
+        )
+
+
 def run_verify(
     mp4_path: Path,
     *,
@@ -818,6 +947,9 @@ def run_verify(
     skills_root: Path | None = None,
     skip_audio: bool = False,
     check_pops: bool = False,
+    against: Path | None = None,
+    check_flashes: bool = False,
+    max_flashes: int = DEFAULT_MAX_FLASHES_PER_SEC,
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> tuple[dict[str, Any], int]:
     """Run unified visual + audio delivery gates on `mp4_path`.
@@ -913,6 +1045,32 @@ def run_verify(
             args=["pops", str(abs_mp4), "--fail-on-pop", "--json"],
             skills_root=skills_root,
         )
+    if against is not None:
+        fin_out, fin_rc = run_finish(abs_mp4, against=against, which_fn=which_fn)
+        gates["finish_gap"] = {
+            "gate": "finish_gap",
+            "skill": "filmcraft",
+            "script": "scripts/finish_qa.py",
+            "script_path": str(_SCRIPTS_DIR / "finish_qa.py"),
+            "required": True,
+            "status": "pass" if fin_rc == 0 else ("fail" if fin_rc == 1 else "error"),
+            "passed": fin_rc == 0,
+            "exit_code": fin_rc,
+            "parsed_output": fin_out,
+        }
+    if check_flashes:
+        fl_out, fl_rc = run_flashes(abs_mp4, max_flashes=max_flashes, which_fn=which_fn)
+        gates["wcag_flashes"] = {
+            "gate": "wcag_flashes",
+            "skill": "filmcraft",
+            "script": "scripts/finish_qa.py",
+            "script_path": str(_SCRIPTS_DIR / "finish_qa.py"),
+            "required": True,
+            "status": "pass" if fl_rc == 0 else ("fail" if fl_rc == 1 else "error"),
+            "passed": fl_rc == 0,
+            "exit_code": fl_rc,
+            "parsed_output": fl_out,
+        }
 
     missing_tools = [
         name
@@ -956,6 +1114,50 @@ def run_verify(
         "errored_gates": errored_gates,
     }
     return receipt, exit_code
+
+
+def _format_finish_text(report: dict[str, Any]) -> str:
+    status = "PASS" if report["ok"] else "FAIL"
+    lines = [f"filmcraft finish: {status} (exit={report['exit_code']}) — {report['mp4']}"]
+    if report.get("error"):
+        lines.append(f"error: {report['error']}")
+        return chr(10).join(lines)
+    pic = (report.get("target") or {}).get("picture")
+    mot = (report.get("target") or {}).get("motion")
+    snd = (report.get("target") or {}).get("sound")
+    if pic:
+        lines.append(
+            f"  picture: shaded={pic['shaded_share']:.3f} flat={pic['flat_share']:.3f} "
+            f"tones={pic['tones_bits']:.2f}b colour={pic['colourfulness']:.1f}"
+        )
+    if mot:
+        lines.append(
+            f"  motion:  still={mot['still_share']:.3f} change_median={mot['change_median']:.2f}"
+        )
+    if snd:
+        lines.append(
+            f"  sound:   bands20db={snd['bands_within_20db']}/30 "
+            f"side/mid={snd['side_to_mid_db']:.1f}dB crest={snd['crest_db']:.1f}dB"
+        )
+    comp = report.get("comparison")
+    if comp:
+        lines.append(f"  vs ref ({report['against']}): {comp['gap_count']} gap(s)")
+        for gap in comp["gaps"]:
+            lines.append(f"    - [{gap['code']}] {gap['message']}")
+    return chr(10).join(lines)
+
+
+def _format_flashes_text(report: dict[str, Any]) -> str:
+    status = "PASS" if report["ok"] else "FAIL"
+    lines = [f"filmcraft flashes: {status} (exit={report['exit_code']}) — {report['mp4']}"]
+    if report.get("error"):
+        lines.append(f"error: {report['error']}")
+    else:
+        lines.append(
+            f"  swings/s: {report['most_swings_in_a_second']} "
+            f"(limit <= {report['limit_swings_per_second']} for <= {report['max_flashes_per_second']} flashes/s WCAG 2.3.1)"
+        )
+    return chr(10).join(lines)
 
 
 def _format_doctor_text(report: dict[str, Any]) -> str:
@@ -1038,7 +1240,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--skills-root", type=Path, default=None, help="Directory containing sibling skills.")
     p_ver.add_argument("--skip-audio", action="store_true", help="Explicitly skip audio_qa gate for silent deliverables.")
     p_ver.add_argument("--check-pops", action="store_true", help="Also run motion-lab video_qa.py pops --fail-on-pop (8x8 block discontinuity gate).")
+    p_ver.add_argument("--against", type=Path, default=None, help="Reference MP4 to compare de-grained picture/motion/sound Finish Gap against (REAV MIT).")
+    p_ver.add_argument("--check-flashes", action="store_true", help="Also run WCAG 2.3.1 spatial-luminance flash gate (REAV MIT).")
+    p_ver.add_argument("--max-flashes", type=int, default=DEFAULT_MAX_FLASHES_PER_SEC, help="Max allowed flashes per second for --check-flashes (default: 3).")
     p_ver.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+
+    p_fin = sub.add_parser("finish", help="Measure de-grained picture texture, intra-shot motion, and audio spectrum, optionally comparing Finish Gap against a reference.")
+    p_fin.add_argument("mp4_path", type=Path, help="Path to rendered MP4 deliverable.")
+    p_fin.add_argument("--against", type=Path, default=None, help="Optional reference MP4 for Finish Gap comparison.")
+    p_fin.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+
+    p_fl = sub.add_parser("flashes", help="Check WCAG 2.3.1 spatial-luminance flash limit (<= 3 flashes/s).")
+    p_fl.add_argument("mp4_path", type=Path, help="Path to rendered MP4 deliverable.")
+    p_fl.add_argument("--max-flashes", type=int, default=DEFAULT_MAX_FLASHES_PER_SEC, help="Max allowed flashes per second (default: 3).")
+    p_fl.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
 
     return parser
 
@@ -1071,6 +1286,22 @@ def main(argv: list[str] | None = None) -> int:
             print(_format_route_text(result))
         return 0
 
+    if args.command == "finish":
+        report, exit_code = run_finish(args.mp4_path, against=args.against)
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            print(_format_finish_text(report))
+        return exit_code
+
+    if args.command == "flashes":
+        report, exit_code = run_flashes(args.mp4_path, max_flashes=args.max_flashes)
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            print(_format_flashes_text(report))
+        return exit_code
+
     if args.command == "verify":
         receipt, exit_code = run_verify(
             args.mp4_path,
@@ -1080,6 +1311,9 @@ def main(argv: list[str] | None = None) -> int:
             skills_root=args.skills_root,
             skip_audio=args.skip_audio,
             check_pops=args.check_pops,
+            against=args.against,
+            check_flashes=args.check_flashes,
+            max_flashes=args.max_flashes,
         )
         if args.json:
             print(json.dumps(receipt, indent=2))
