@@ -79,6 +79,8 @@ def plan(c):
 def read_result(stream, request_id):
     for line in stream:
         reply = decode_json(line)
+        if not isinstance(reply, dict):
+            raise RuntimeError
         if type(reply.get("id")) is int and reply["id"] == request_id:
             if reply.get("jsonrpc") != "2.0" or "error" in reply or not isinstance(reply.get("result"), dict):
                 raise RuntimeError

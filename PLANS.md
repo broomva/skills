@@ -2,7 +2,7 @@
 
 ## openwa-t3
 
-- [x] Verify strict numeric decoding and reject malformed message status before eligibility.
+- [x] Check configuration and bridge object types, verify strict numeric decoding and reject malformed message status before eligibility.
 
 - [x] Validate message batches before filtering, including inactive edits, and avoid ledger creation for unsupported commands.
 

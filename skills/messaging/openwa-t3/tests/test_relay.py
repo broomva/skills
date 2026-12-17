@@ -182,6 +182,14 @@ class Relay(unittest.TestCase):
                 relay.tool_payload({"content": [{"text": text}]}, "MessageReply")
         self.assertEqual(relay.decode_json('{"number":1.25}'), {"number": 1.25})
 
+    def test_non_object_inputs(self):
+        for data in ("null", "[]", "42", '"text"'):
+            with self.subTest(data=data):
+                with self.assertRaises(ValueError):
+                    relay.validate(relay.decode_json(data))
+                with self.assertRaises(RuntimeError):
+                    relay.read_result([data], 1)
+
     def test_duplicate_keys(self):
         with self.assertRaises(ValueError):
             relay.tool_payload({"content": [{"text": '{"success":false,"success":true,"messageId":"ack"}'}]},
