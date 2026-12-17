@@ -38,7 +38,8 @@ to one extra second for cleanup after failure. Keep each response line within
 8 MiB. A shutdown failure after
 a reply leaves the send uncertain. Never retry it automatically.
 Each tool must return one JSON object as text or a base64 resource blob. Plain
-text notes may accompany it. The relay rejects ambiguous or malformed content.
+text notes may accompany it. A note cannot itself be JSON or begin with
+`{` or `[` after whitespace. The relay rejects ambiguous or malformed content.
 It needs neither a new MCP server nor the administrative key. If that transport is unavailable, pause.
 Keep account administration separate from the responder.
 
@@ -74,7 +75,9 @@ The first command creates a private plan.json and refuses to overwrite it. It co
 operational IDs. Never attach it to an issue. The second checks read access. An empty
 result cannot establish chat identity. Every row must include sessionId, chatId,
 waMessageId, type, direction (incoming or outgoing) and a Unix timestamp in
-seconds. Active text rows need a string body. The optional status field must
+seconds. Both timestamps and `since` must be positive integers of at most
+ten digits. Convert milliseconds to seconds at the bridge. Active text rows
+need a string body. The optional status field must
 be a lowercase ASCII token beginning with a letter, followed by letters, digits,
 underscores or hyphens. The bridge must represent revocations as `revoked`.
 Confirm this mapping before enabling delivery. Conflicting rows for a single

@@ -190,6 +190,23 @@ class Relay(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     relay.response(data)
 
+    def test_unix_seconds_required(self):
+        millis = int(time.time()) * 1000
+        with self.assertRaises(ValueError):
+            self.act("plan", since=millis)
+        self.rows = [message(timestamp=millis)]
+        for action in ("check", "pending", "reply"):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                self.act(action)
+        self.assertFalse(self.sent)
+
+    def test_non_object_json_is_not_a_note(self):
+        ack = {"text": '{"messageId":"ack"}'}
+        for extra in ('[{"success":false}]', '[]', 'false', 'null', '42', '"error"', '[bad'):
+            for parts in ([ack, {"text": extra}], [{"text": extra}, ack]):
+                with self.subTest(parts=parts), self.assertRaises((ValueError, RuntimeError)):
+                    relay.tool_payload({"content": parts}, "MessageReply")
+
     def test_duplicate_keys(self):
         with self.assertRaises(ValueError):
             relay.tool_payload({"content": [{"text": '{"success":false,"success":true,"messageId":"ack"}'}]},

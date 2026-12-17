@@ -34,6 +34,10 @@ def decode_json(text):
                       parse_constant=finite_number, parse_float=finite_number)
 
 
+def unix_seconds(value):
+    return type(value) is int and 0 < value < 10**10
+
+
 def validate(c):
     required = {"session", "chat", "keyword", "owner", "bridge", "since"}
     if not isinstance(c, dict) or set(c) != required or type(c["owner"]) is not bool:
@@ -41,7 +45,7 @@ def validate(c):
     if not all(isinstance(c[k], str) and c[k].strip() == c[k] and c[k]
                for k in ("chat", "session", "keyword")):
         raise ValueError
-    if not re.fullmatch(r"[\w-]{2,40}", c["keyword"]) or type(c["since"]) is not int or c["since"] <= 0:
+    if not re.fullmatch(r"[\w-]{2,40}", c["keyword"]) or not unix_seconds(c["since"]):
         raise ValueError
     if not isinstance(c["bridge"], list) or not c["bridge"] or not all(
             isinstance(v, str) and v for v in c["bridge"]) or not Path(c["bridge"][0]).is_absolute():
@@ -166,7 +170,11 @@ def tool_payload(data, name):
             text = item["text"]
             if item.get("type", "text") != "text" or not isinstance(text, str):
                 raise RuntimeError
-            if not text.lstrip().startswith("{"):
+            try:
+                obj = decode_json(text)
+            except json.JSONDecodeError:
+                if text.lstrip().startswith(("{", "[")):
+                    raise
                 continue
         else:
             resource = item["resource"]
@@ -175,8 +183,7 @@ def tool_payload(data, name):
             blob = resource.get("blob")
             if not isinstance(blob, str) or "text" in resource:
                 raise RuntimeError
-            text = base64.b64decode(blob, validate=True).decode()
-        obj = decode_json(text)
+            obj = decode_json(base64.b64decode(blob, validate=True).decode())
         if payload is not None or not isinstance(obj, dict) or obj.get("success", True) is not True:
             raise RuntimeError
         payload = obj
@@ -196,7 +203,7 @@ def eligible(c, m, now):
     directions = ("incoming", "outgoing") if c["owner"] else ("incoming",)
     return (m.get("chatId") == c["chat"] and m.get("sessionId") == c["session"]
             and m.get("type") == "text" and m.get("direction") in directions
-            and valid_status(m) and m.get("status") != "revoked" and type(stamp) is int
+            and valid_status(m) and m.get("status") != "revoked" and unix_seconds(stamp)
             and max(c["since"], now - WINDOW) <= stamp <= now
             and isinstance(mid, str) and 0 < len(mid) <= 256
             and isinstance(body, str) and not body.startswith(MARKER)
@@ -220,7 +227,7 @@ def checked_messages(c, rows):
         if (not isinstance(m, dict) or not valid_status(m) or m.get("sessionId") != c["session"]
                 or m.get("chatId") != c["chat"] or m.get("direction") not in ("incoming", "outgoing")
                 or not isinstance(m.get("type"), str) or not m["type"].strip()
-                or type(m.get("timestamp")) is not int or m["timestamp"] <= 0
+                or not unix_seconds(m.get("timestamp"))
                 or not isinstance(m.get("waMessageId"), str) or not m["waMessageId"].strip()
                 or len(m["waMessageId"]) > 256
                 or (m["type"] == "text" and m.get("status") != "revoked"
