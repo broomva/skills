@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Reject ambiguous JSON keys at every input boundary and check reply object types.
+
 - [x] Validate the complete bridge payload, test initialization writes and keep the read check free of ledger writes.
 
 - [x] Check reply exit codes, pending claims and the raw 2400-character limit.

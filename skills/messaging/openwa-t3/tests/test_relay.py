@@ -112,6 +112,19 @@ class Relay(unittest.TestCase):
                 self.assertEqual(self.act("reply"), "duplicate")
                 self.assertFalse(self.sent)
 
+    def test_invalid_reply_shape(self):
+        for self.item in (None, ["message_id", "text"], {"message_id": [], "text": "hello"}):
+            with self.subTest(item=self.item):
+                self.assertEqual(self.act("reply"), "rejected")
+        self.assertFalse(self.sent)
+
+    def test_duplicate_keys(self):
+        with self.assertRaises(ValueError):
+            relay.tool_payload({"content": [{"text": '{"success":false,"success":true,"messageId":"ack"}'}]},
+                               "MessageReply")
+        with self.assertRaises(ValueError):
+            relay.read_result(['{"jsonrpc":"2.0","id":1,"result":{"tools":null,"tools":{}}}'], 1)
+
     def test_raw_reply_length(self):
         self.item["text"] = " " + "x" * 2400
         self.assertEqual(self.act("reply"), "rejected")

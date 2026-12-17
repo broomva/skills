@@ -16,6 +16,16 @@ MARKER = "↩ "
 LIMIT = 100
 
 
+def decode_json(text):
+    def unique_object(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("Duplicate JSON key")
+        return obj
+
+    return json.loads(text, object_pairs_hook=unique_object)
+
+
 def validate(c):
     required = {"session", "chat", "keyword", "owner", "bridge", "since"}
     if set(c) != required or type(c["owner"]) is not bool:
@@ -60,7 +70,7 @@ def plan(c):
 
 def read_result(stream, request_id):
     for line in stream:
-        reply = json.loads(line)
+        reply = decode_json(line)
         if type(reply.get("id")) is int and reply["id"] == request_id:
             if reply.get("jsonrpc") != "2.0" or "error" in reply or not isinstance(reply.get("result"), dict):
                 raise RuntimeError
@@ -123,7 +133,7 @@ def tool_payload(data, name):
             if not isinstance(blob, str) or "text" in resource:
                 raise RuntimeError
             text = base64.b64decode(blob, validate=True).decode()
-        obj = json.loads(text)
+        obj = decode_json(text)
         if payload is not None or not isinstance(obj, dict) or obj.get("success", True) is not True:
             raise RuntimeError
         payload = obj
@@ -174,7 +184,8 @@ def run(c, db, action, item=None, transport=call):
         return [dict(message_id=mid, question=m["body"][:3000])
                 for mid, m in sorted(valid.items(), key=lambda pair: pair[1]["timestamp"])
                 if digest(c, mid) not in seen]
-    if set(item) != {"message_id", "text"} or item["message_id"] not in valid:
+    if (not isinstance(item, dict) or set(item) != {"message_id", "text"}
+            or not isinstance(item["message_id"], str) or item["message_id"] not in valid):
         return "rejected"
     text = item["text"]
     if not isinstance(text, str) or not text.strip() or len(text) > 2400:
@@ -200,7 +211,7 @@ def main():
     path = Path(config).resolve(strict=True)
     if os.name == "posix" and any(p.stat().st_mode & 0o077 for p in (path, path.parent)):
         raise PermissionError
-    c = validate(json.loads(path.read_text(encoding="utf-8")))
+    c = validate(decode_json(path.read_text(encoding="utf-8")))
     if action == "plan":
         with (path.parent / "plan.json").open("x", encoding="utf-8") as f:
             json.dump(plan(c), f, indent=2)
@@ -208,7 +219,7 @@ def main():
         return
     db = sqlite3.connect(":memory:" if action == "check" else path.parent / "ledger.sqlite")
     try:
-        result = run(c, db, action, json.load(sys.stdin) if action == "reply" else None)
+        result = run(c, db, action, decode_json(sys.stdin.read()) if action == "reply" else None)
         print(json.dumps(result))
         if action == "reply" and result not in ("sent", "duplicate"):
             sys.exit(1)
