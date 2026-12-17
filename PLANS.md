@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Reject conflicting tool result fields without clearing the pending send claim.
+
 - [x] Distinguish notes from structured content and reject millisecond inputs at onboarding.
 
 - [x] Bound the bridge exchange and shutdown even when a descendant holds stdout open.

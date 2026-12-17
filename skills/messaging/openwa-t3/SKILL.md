@@ -37,7 +37,10 @@ successfully and close stdout within two seconds after stdin closes. Allow up
 to one extra second for cleanup after failure. Keep each response line within
 8 MiB. A shutdown failure after
 a reply leaves the send uncertain. Never retry it automatically.
-Each tool must return one JSON object as text or a base64 resource blob. Plain
+The relay accepts tool results with `content`, an optional boolean `isError`
+and optional object `_meta`. It rejects other result fields, including
+`structuredContent`. Each tool must return one JSON object inside `content`
+as text or a base64 resource blob. Plain
 text notes may accompany it. A note cannot itself be JSON or begin with
 `{` or `[` after whitespace. The relay rejects ambiguous or malformed content.
 It needs neither a new MCP server nor the administrative key. If that transport is unavailable, pause.

@@ -159,11 +159,12 @@ def call(c, name, **args):
 
 
 def tool_payload(data, name):
-    content = data.get("content")
-    if data.get("isError", False) is not False or not isinstance(content, list):
+    if (not isinstance(data, dict) or set(data) - {"content", "isError", "_meta"}
+            or not isinstance(data.get("_meta", {}), dict)
+            or data.get("isError", False) is not False or not isinstance(data.get("content"), list)):
         raise RuntimeError
     payload = None
-    for item in content:
+    for item in data["content"]:
         if not isinstance(item, dict) or ("text" in item) == ("resource" in item):
             raise RuntimeError
         if "text" in item:

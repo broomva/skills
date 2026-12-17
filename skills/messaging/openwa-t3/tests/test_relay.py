@@ -207,6 +207,23 @@ class Relay(unittest.TestCase):
                 with self.subTest(parts=parts), self.assertRaises((ValueError, RuntimeError)):
                     relay.tool_payload({"content": parts}, "MessageReply")
 
+    def test_conflicting_result_keeps_send_pending(self):
+        ack = {"type": "text", "text": '{"messageId":"ack"}'}
+        result = {"content": [ack], "isError": False, "_meta": {}}
+        self.assertEqual(relay.tool_payload(result, "MessageReply"), {"messageId": "ack"})
+
+        def bridge(c, name, **args):
+            if name == "MessageList":
+                return self.bridge(c, name, **args)
+            self.sent.append(args)
+            return relay.tool_payload({**result, "structuredContent": {"success": False}}, name)
+
+        with self.assertRaises(RuntimeError):
+            relay.run(CFG, self.db, "reply", self.item, bridge)
+        self.assertEqual(self.db.execute("SELECT state FROM ledger").fetchall(), [("pending",)])
+        self.assertEqual(self.act("reply"), "duplicate")
+        self.assertEqual(len(self.sent), 1)
+
     def test_duplicate_keys(self):
         with self.assertRaises(ValueError):
             relay.tool_payload({"content": [{"text": '{"success":false,"success":true,"messageId":"ack"}'}]},
