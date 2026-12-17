@@ -30,6 +30,8 @@ tools/list schemas and a read before proceeding. The client runs one stdio proce
 call and expects initialize, notifications/initialized and tools/call. The bridge must return
 MCP protocol version `2025-03-26` and advertise the `tools` capability during
 initialization. If either check fails, the relay stops before calling a tool.
+Each tool must return one JSON object as text or a base64 resource blob. Plain
+text notes may accompany it. The relay rejects ambiguous or malformed content.
 It needs neither a new MCP server nor the administrative key. If that transport is unavailable, pause.
 Keep account administration separate from the responder.
 

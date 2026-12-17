@@ -46,7 +46,7 @@ The full categorized reference lives in [references/skills-inventory.md](referen
 | Finance & payments (`finance`) | 4 | finance-substrate, haima, investment-management |
 | Compute infrastructure (`compute`) | 5 | agentic-vps, colab-remote, remote-gpu |
 | Model runtimes (`models`) | 2 | bitnet, heretic-abliteration |
-| Messaging channels (`messaging`) | 3 | claude-code-channels, claude-remote-sessions |
+| Messaging channels (`messaging`) | 3 | claude-code-channels, claude-remote-sessions, openwa-t3 |
 | Robotics (`robotics`) | 2 | capx-agentic-robotics, orcahand |
 | Aerospace & RF (`aerospace`) | 2 | openrocket-sim, sdr-satellite |
 | Neuroscience & BCI (`neuroscience`) | 3 | tribe-v2-agent-alignment, tribe-v2-bci-applied, tribe-v2-neuroscience |

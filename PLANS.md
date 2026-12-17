@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Validate the complete bridge payload, test initialization writes and keep the read check free of ledger writes.
+
 - [x] Check reply exit codes, pending claims and the raw 2400-character limit.
 
 - [x] Verify malformed tool status flags leave the send pending without retries.

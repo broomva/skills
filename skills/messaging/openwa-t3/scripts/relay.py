@@ -98,18 +98,39 @@ def call(c, name, **args):
             if proc.poll() is None:
                 proc.kill()
             timer.cancel()
-    if data.get("isError", False) is not False:
+    return tool_payload(data, name)
+
+
+def tool_payload(data, name):
+    content = data.get("content")
+    if data.get("isError", False) is not False or not isinstance(content, list):
         raise RuntimeError
-    for item in data["content"]:
-        text = item.get("text") or base64.b64decode(
-            item.get("resource", {}).get("blob", "")).decode()
-        if text.lstrip().startswith("{"):
-            obj = json.loads(text)
-            if obj.get("success", True) is not True:
+    payload = None
+    for item in content:
+        if not isinstance(item, dict) or ("text" in item) == ("resource" in item):
+            raise RuntimeError
+        if "text" in item:
+            text = item["text"]
+            if item.get("type", "text") != "text" or not isinstance(text, str):
                 raise RuntimeError
-            if "messages" in obj or "messageId" in obj:
-                return obj
-    raise RuntimeError
+            if not text.lstrip().startswith("{"):
+                continue
+        else:
+            resource = item["resource"]
+            if item.get("type", "resource") != "resource" or not isinstance(resource, dict):
+                raise RuntimeError
+            blob = resource.get("blob")
+            if not isinstance(blob, str) or "text" in resource:
+                raise RuntimeError
+            text = base64.b64decode(blob, validate=True).decode()
+        obj = json.loads(text)
+        if payload is not None or not isinstance(obj, dict) or obj.get("success", True) is not True:
+            raise RuntimeError
+        payload = obj
+    key = "messages" if name == "MessageList" else "messageId"
+    if payload is None or key not in payload or ("messages" in payload and "messageId" in payload):
+        raise RuntimeError
+    return payload
 
 
 def eligible(c, m, now):
@@ -185,7 +206,7 @@ def main():
             json.dump(plan(c), f, indent=2)
         print("Private plan written next to config")
         return
-    db = sqlite3.connect(path.parent / "ledger.sqlite")
+    db = sqlite3.connect(":memory:" if action == "check" else path.parent / "ledger.sqlite")
     try:
         result = run(c, db, action, json.load(sys.stdin) if action == "reply" else None)
         print(json.dumps(result))

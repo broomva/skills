@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -23,20 +24,20 @@ def message(**changes):
 class Integration(unittest.TestCase):
     def test_failed_initialization_stops_before_tool_call(self):
         import relay
-        with tempfile.TemporaryDirectory() as d:
-            bridge = Path(d) / "reject.py"
-            bridge.write_text("""import json, sys
-from pathlib import Path
-assert json.loads(input())["method"] == "initialize"
-print(json.dumps({"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"unavailable"}}), flush=True)
-for line in sys.stdin:
-    if json.loads(line)["method"] == "tools/call":
-        Path(__file__).with_suffix(".called").touch()
-""")
-            config = dict(CFG, bridge=[sys.executable, str(bridge)])
-            with self.assertRaises(RuntimeError):
-                relay.call(config, "MessageReply", quotedMessageId="sample", text="Hello")
-            self.assertFalse(bridge.with_suffix(".called").exists())
+        for response in (
+            {"error": {"code": -32603, "message": "unavailable"}},
+            {"result": {"protocolVersion": "other", "capabilities": {"tools": {}}}},
+            {"result": {"protocolVersion": "2025-03-26", "capabilities": {}}},
+        ):
+            with self.subTest(response=response), patch.object(relay.subprocess, "Popen") as popen:
+                proc = popen.return_value.__enter__.return_value
+                proc.stdout = [json.dumps({"jsonrpc": "2.0", "id": 1, **response})]
+                with self.assertRaises(RuntimeError):
+                    relay.call(CFG, "MessageReply", quotedMessageId="sample", text="Hello")
+                proc.stdin.write.assert_called_once()
+                self.assertEqual(json.loads(proc.stdin.write.call_args.args[0])["method"], "initialize")
+                proc.stdin.writelines.assert_not_called()
+                proc.communicate.assert_not_called()
 
     def test_invalid_response_version(self):
         import relay
@@ -46,6 +47,17 @@ for line in sys.stdin:
                 reply["jsonrpc"] = version
             with self.subTest(version=version), self.assertRaises(RuntimeError):
                 relay.read_result([json.dumps(reply)], 1)
+
+    def test_tool_payload_contract(self):
+        import relay
+        receipt = {"type": "text", "text": json.dumps({"messageId": "ack"})}
+        note = {"type": "text", "text": "Delivery accepted"}
+        result = relay.tool_payload({"content": [note, receipt]}, "MessageReply")
+        self.assertEqual(result, {"messageId": "ack"})
+        for extra in (None, receipt, {}, {"text": 1}, {"resource": None},
+                      {"type": "image", "text": "ignored"}, {"text": "ok", "resource": {}}):
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                relay.tool_payload({"content": [receipt, extra]}, "MessageReply")
 
     def test_invalid_tool_status_keeps_send_pending(self):
         import relay
@@ -61,11 +73,14 @@ print(sys.argv[1], flush=True)
             db = sqlite3.connect(":memory:")
             self.addCleanup(db.close)
             for idx, (error, success) in enumerate(((None, 0), (None, True), (0, True),
-                                                    (False, 0), (False, None), (False, "true"))):
+                                                    (False, 0), (False, None), (False, "true"),
+                                                    (False, True))):
                 with self.subTest(error=error, success=success):
                     mid = str(idx)
                     receipt = {"text": json.dumps({"success": success, "messageId": "ack"})}
                     result = {"isError": error, "content": [receipt]}
+                    if success is True and error is False:
+                        result["content"].append(None)
                     response = json.dumps({"jsonrpc": "2.0", "id": 2, "result": result})
                     config = dict(CFG, bridge=[sys.executable, str(bridge), response])
                     item = {"message_id": mid, "text": "Hello"}
@@ -131,6 +146,7 @@ assert sys.stdin.read() == ""
                                                action, str(config)], input=json.dumps(dict(message_id="sample", text="Hello")), text=True)
             self.assertNotIn("studio", invoke("plan"))
             self.assertTrue(json.loads(invoke("check"))["scopeObserved"])
+            self.assertFalse((folder / "ledger.sqlite").exists())
             self.assertEqual(json.loads(invoke("pending"))[0]["message_id"], "sample")
             self.assertEqual(json.loads(invoke("reply")), "sent")
             self.assertEqual(json.loads(invoke("reply")), "duplicate")
