@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Bound the bridge exchange and shutdown even when a descendant holds stdout open.
+
 - [x] Check JSON-RPC response envelopes and document process deadlines.
 
 - [x] Check configuration and bridge object types, verify strict numeric decoding and reject malformed message status before eligibility.

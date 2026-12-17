@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 import sqlite3
@@ -6,7 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -30,35 +31,42 @@ class Integration(unittest.TestCase):
             {"result": {"protocolVersion": "2025-03-26", "capabilities": {}}},
             {"result": {"protocolVersion": "2025-03-26", "capabilities": None}},
         ):
-            with self.subTest(response=response), patch.object(relay.subprocess, "Popen") as popen:
-                proc = popen.return_value.__enter__.return_value
-                proc.stdout = [json.dumps({"jsonrpc": "2.0", "id": 1, **response})]
+            with self.subTest(response=response):
+                proc = Mock()
+                proc.stdin.drain = AsyncMock()
+                line = json.dumps({"jsonrpc": "2.0", "id": 1, **response})
+                proc.stdout = self.lines([line])
                 with self.assertRaises(RuntimeError):
-                    relay.call(CFG, "MessageReply", quotedMessageId="sample", text="Hello")
-                proc.stdin.write.assert_called_once()
-                self.assertEqual(json.loads(proc.stdin.write.call_args.args[0])["method"], "initialize")
+                    asyncio.run(relay.exchange(proc, [b"init", b"ready", b"call"], "2025-03-26"))
+                proc.stdin.write.assert_called_once_with(b"init")
                 proc.stdin.writelines.assert_not_called()
-                proc.communicate.assert_not_called()
+
+    @staticmethod
+    async def lines(lines):
+        for line in lines:
+            yield line.encode()
+
+    def read_result(self, lines, request_id):
+        import relay
+        return asyncio.run(relay.read_result(self.lines(lines), request_id))
 
     def test_response_envelopes(self):
-        import relay
         for request_id in (1, 2):
             good = {"jsonrpc": "2.0", "id": request_id, "result": {}}
             for change in ({"method": "tools/call"}, {"params": {}}, {"error": {}},
                            {"id": True}, {"id": 3}, {"result": []}):
                 with self.subTest(change=change, request_id=request_id), self.assertRaises(RuntimeError):
-                    relay.read_result([json.dumps({**good, **change}), json.dumps(good)], request_id)
+                    self.read_result([json.dumps({**good, **change}), json.dumps(good)], request_id)
             note = {"jsonrpc": "2.0", "method": "notifications/progress", "params": {}}
-            self.assertEqual(relay.read_result([json.dumps(note), json.dumps(good)], request_id), {})
+            self.assertEqual(self.read_result([json.dumps(note), json.dumps(good)], request_id), {})
 
     def test_invalid_response_version(self):
-        import relay
         for version in (None, "1.0"):
             reply = {"id": 1, "result": {}}
             if version:
                 reply["jsonrpc"] = version
             with self.subTest(version=version), self.assertRaises(RuntimeError):
-                relay.read_result([json.dumps(reply)], 1)
+                self.read_result([json.dumps(reply)], 1)
 
     def test_tool_payload_contract(self):
         import relay
@@ -121,11 +129,16 @@ input()
 receipt = {"text":json.dumps({"messageId":"ack"})}
 print(json.dumps({"jsonrpc":"2.0","id":2,"result":{"content":[receipt]}}), flush=True)
 sys.stdin.read()
-time.sleep(10)
+if sys.argv[1] == "inherited":
+    import subprocess
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(4)"], stdin=subprocess.DEVNULL)
+else:
+    time.sleep(10)
 """)
-            config = dict(CFG, bridge=[sys.executable, str(bridge)])
-            with self.assertRaises(subprocess.TimeoutExpired):
-                relay.call(config, "MessageReply", quotedMessageId="sample", text="Hello")
+            for mode in ("direct", "inherited"):
+                config = dict(CFG, bridge=[sys.executable, str(bridge), mode])
+                with self.subTest(mode=mode), self.assertRaises(TimeoutError):
+                    relay.call(config, "MessageReply", quotedMessageId="sample", text="Hello")
 
     def test_cli_existing_stdio_bridge(self):
         with tempfile.TemporaryDirectory() as d:

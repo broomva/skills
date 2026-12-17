@@ -188,14 +188,14 @@ class Relay(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     relay.validate(relay.decode_json(data))
                 with self.assertRaises(RuntimeError):
-                    relay.read_result([data], 1)
+                    relay.response(data)
 
     def test_duplicate_keys(self):
         with self.assertRaises(ValueError):
             relay.tool_payload({"content": [{"text": '{"success":false,"success":true,"messageId":"ack"}'}]},
                                "MessageReply")
         with self.assertRaises(ValueError):
-            relay.read_result(['{"jsonrpc":"2.0","id":1,"result":{"tools":null,"tools":{}}}'], 1)
+            relay.response('{"jsonrpc":"2.0","id":1,"result":{"tools":null,"tools":{}}}')
 
     def test_raw_reply_length(self):
         self.item["text"] = " " + "x" * 2400

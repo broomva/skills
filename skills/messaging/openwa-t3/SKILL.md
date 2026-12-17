@@ -33,7 +33,9 @@ initialization. If either check fails, the relay stops before calling a tool.
 The bridge must emit one JSON-RPC 2.0 response per request with only
 `jsonrpc`, the matching integer `id` and an object `result`. Notifications
 without IDs are allowed. Each process has a 60-second deadline and must exit
-successfully within two seconds after stdin closes. A shutdown failure after
+successfully and close stdout within two seconds after stdin closes. Allow up
+to one extra second for cleanup after failure. Keep each response line within
+8 MiB. A shutdown failure after
 a reply leaves the send uncertain. Never retry it automatically.
 Each tool must return one JSON object as text or a base64 resource blob. Plain
 text notes may accompany it. The relay rejects ambiguous or malformed content.

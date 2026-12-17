@@ -1,4 +1,5 @@
 """One private deployment per directory. Uses an existing JSON-lines MCP bridge."""
+import asyncio
 import base64
 import hashlib
 import json
@@ -9,7 +10,6 @@ import re
 import sqlite3
 import subprocess
 import sys
-from threading import Timer
 import time
 
 WINDOW = 900
@@ -76,26 +76,67 @@ def plan(c):
                         schedule=schedule))
 
 
-def responses(stream):
-    for line in stream:
-        reply = decode_json(line)
-        if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0":
-            raise RuntimeError
-        if (set(reply) <= {"jsonrpc", "method", "params"}
-                and isinstance(reply.get("method"), str) and reply["method"].strip()
-                and isinstance(reply.get("params", {}), dict)):
-            continue
-        if (set(reply) != {"jsonrpc", "id", "result"} or type(reply["id"]) is not int
-                or not isinstance(reply["result"], dict)):
-            raise RuntimeError
-        yield reply
-
-
-def read_result(stream, request_id):
-    reply = next(responses(stream), None)
-    if reply is None or reply["id"] != request_id:
+def response(line):
+    reply = decode_json(line.decode("utf-8") if isinstance(line, bytes) else line)
+    if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0":
         raise RuntimeError
-    return reply["result"]
+    if (set(reply) <= {"jsonrpc", "method", "params"}
+            and isinstance(reply.get("method"), str) and reply["method"].strip()
+            and isinstance(reply.get("params", {}), dict)):
+        return None
+    if (set(reply) != {"jsonrpc", "id", "result"} or type(reply["id"]) is not int
+            or not isinstance(reply["result"], dict)):
+        raise RuntimeError
+    return reply
+
+
+async def read_result(stream, request_id):
+    async for line in stream:
+        reply = response(line)
+        if reply is None:
+            continue
+        if request_id is None or reply["id"] != request_id:
+            raise RuntimeError
+        return reply["result"]
+    if request_id is not None:
+        raise RuntimeError
+
+
+async def exchange(proc, wire, version):
+    proc.stdin.write(wire[0])
+    await proc.stdin.drain()
+    init = await read_result(proc.stdout, 1)
+    if (init.get("protocolVersion") != version
+            or not isinstance(init.get("capabilities"), dict)
+            or not isinstance(init["capabilities"].get("tools"), dict)):
+        raise RuntimeError
+    proc.stdin.writelines(wire[1:])
+    await proc.stdin.drain()
+    data = await read_result(proc.stdout, 2)
+    proc.stdin.close()
+
+    async def shutdown():
+        await read_result(proc.stdout, None)
+        if await proc.wait():
+            raise RuntimeError
+
+    await asyncio.wait_for(shutdown(), timeout=2)
+    return data
+
+
+async def bridge_request(command, requests):
+    loop = asyncio.get_running_loop()
+    # Own the transport so cancellation closes pipes even if the wrapper exited.
+    transport, protocol = await loop.subprocess_exec(
+        lambda: asyncio.subprocess.SubprocessStreamProtocol(limit=8 * 1024 * 1024, loop=loop),
+        *command, stderr=subprocess.DEVNULL)
+    proc = asyncio.subprocess.Process(transport, protocol, loop)
+    try:
+        wire = [(json.dumps(dict(jsonrpc="2.0", **r)) + "\n").encode() for r in requests]
+        return await exchange(proc, wire, requests[0]["params"]["protocolVersion"])
+    finally:
+        transport.close()
+        await asyncio.wait_for(proc.wait(), timeout=1)
 
 
 def call(c, name, **args):
@@ -106,29 +147,10 @@ def call(c, name, **args):
         dict(id=2, method="tools/call", params=dict(name=name,
              arguments=dict(sessionId=c["session"], chatId=c["chat"], **args))),
     ]
-    wire = [json.dumps(dict(jsonrpc="2.0", **r)) + "\n" for r in requests]
-    with subprocess.Popen(c["bridge"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8") as proc:
-        timer = Timer(60, proc.kill)
-        timer.start()
-        try:
-            proc.stdin.write(wire[0])
-            proc.stdin.flush()
-            init = read_result(proc.stdout, 1)
-            if (init.get("protocolVersion") != requests[0]["params"]["protocolVersion"]
-                    or not isinstance(init.get("capabilities"), dict)
-                    or not isinstance(init["capabilities"].get("tools"), dict)):
-                raise RuntimeError
-            proc.stdin.writelines(wire[1:])
-            proc.stdin.flush()
-            data = read_result(proc.stdout, 2)
-            proc.stdin.close()
-            if proc.wait(timeout=2) or next(responses(proc.stdout), None) is not None:
-                raise RuntimeError
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-            timer.cancel()
+    try:
+        data = asyncio.run(asyncio.wait_for(bridge_request(c["bridge"], requests), timeout=60))
+    except asyncio.TimeoutError as exc:
+        raise TimeoutError("Bridge deadline exceeded") from exc
     return tool_payload(data, name)
 
 
