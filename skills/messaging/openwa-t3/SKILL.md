@@ -27,8 +27,10 @@ chat. Disable owner triggers unless the owner wants to ask from the connected ac
 Require an authenticated OpenWA session, permission to speak, a chat-scoped send policy,
 and an existing JSON-lines MCP bridge exposing MessageList and MessageReply. Verify its
 tools/list schemas and a read before proceeding. The client runs one stdio process per
-call and expects initialize, notifications/initialized and tools/call. It needs neither
-a new MCP server nor the administrative key. If that transport is unavailable, pause.
+call and expects initialize, notifications/initialized and tools/call. The bridge must return
+MCP protocol version `2025-03-26` and advertise the `tools` capability during
+initialization. If either check fails, the relay stops before calling a tool.
+It needs neither a new MCP server nor the administrative key. If that transport is unavailable, pause.
 Keep account administration separate from the responder.
 
 ## 2. Build a private plan
