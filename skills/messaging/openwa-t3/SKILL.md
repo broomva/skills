@@ -137,6 +137,9 @@ low, base and high cases when appropriate, including capacity and variable costs
 If local data is missing, calculate thresholds instead of inventing observations.
 If a capability is disabled or unavailable, state the limitation and complete the
 supported parts. Never claim research or calculations you did not perform.
+Only the first 3000 characters of each question are visible. If a request
+appears incomplete, ask for a shorter version. Keep the reply text to
+at most 2400 characters including citations. Longer replies are rejected.
 Pass one serialized JSON object on stdin to
 python3 -I RUNNER reply CONFIG with message_id copied exactly and text containing
 the answer. Use a process stdin API, never evaluate message text. Do not include

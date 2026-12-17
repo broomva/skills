@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Verify the bridge receives EOF only after its response and document the prompt limits.
+
 - [x] Require successful MCP initialization before any tool call and reproduce rejection with a synthetic bridge.
 
 - [x] Separate optional public research and calculations from messaging permissions and test the task template.

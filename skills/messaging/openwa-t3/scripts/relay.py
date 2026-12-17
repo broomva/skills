@@ -58,6 +58,16 @@ def plan(c):
                         schedule=schedule))
 
 
+def read_result(stream, request_id):
+    for line in stream:
+        reply = json.loads(line)
+        if type(reply.get("id")) is int and reply["id"] == request_id:
+            if "error" in reply or not isinstance(reply.get("result"), dict):
+                raise RuntimeError
+            return reply["result"]
+    raise RuntimeError
+
+
 def call(c, name, **args):
     requests = [
         dict(id=1, method="initialize", params=dict(protocolVersion="2025-03-26",
@@ -74,39 +84,36 @@ def call(c, name, **args):
         try:
             proc.stdin.write(wire[0])
             proc.stdin.flush()
-            for line in proc.stdout:
-                reply = json.loads(line)
-                if type(reply.get("id")) is int and reply["id"] == 1:
-                    init = reply.get("result") or {}
-                    if ("error" in reply or init.get("protocolVersion") != requests[0]["params"]["protocolVersion"]
-                            or not isinstance(init.get("capabilities", {}).get("tools"), dict)):
-                        raise RuntimeError
-                    break
+            init = read_result(proc.stdout, 1)
+            if (init.get("protocolVersion") != requests[0]["params"]["protocolVersion"]
+                    or not isinstance(init.get("capabilities", {}).get("tools"), dict)):
+                raise RuntimeError
+            proc.stdin.writelines(wire[1:])
+            proc.stdin.flush()
+            data = read_result(proc.stdout, 2)
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
             else:
-                raise RuntimeError
-            stdout, _ = proc.communicate("".join(wire[1:]))
-            if proc.returncode:
-                raise RuntimeError
+                if proc.returncode:
+                    raise RuntimeError
         finally:
             if proc.poll() is None:
                 proc.kill()
             timer.cancel()
-    for line in stdout.splitlines():
-        reply = json.loads(line)
-        if reply.get("id") != 2:
-            continue
-        data = reply["result"]
-        if data.get("isError"):
-            raise RuntimeError
-        for item in data["content"]:
-            text = item.get("text") or base64.b64decode(
-                item.get("resource", {}).get("blob", "")).decode()
-            if text.lstrip().startswith("{"):
-                obj = json.loads(text)
-                if obj.get("success") is False:
-                    raise RuntimeError
-                if "messages" in obj or "messageId" in obj:
-                    return obj
+    if data.get("isError"):
+        raise RuntimeError
+    for item in data["content"]:
+        text = item.get("text") or base64.b64decode(
+            item.get("resource", {}).get("blob", "")).decode()
+        if text.lstrip().startswith("{"):
+            obj = json.loads(text)
+            if obj.get("success") is False:
+                raise RuntimeError
+            if "messages" in obj or "messageId" in obj:
+                return obj
     raise RuntimeError
 
 

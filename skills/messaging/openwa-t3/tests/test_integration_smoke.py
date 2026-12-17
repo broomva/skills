@@ -44,7 +44,11 @@ for line in sys.stdin:
             bridge.write_text('''import json, sys, base64
 a = json.loads(input())
 print(json.dumps({"id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}}), flush=True)
-b,c = [json.loads(line) for line in sys.stdin]
+b,c = json.loads(input()), json.loads(input())
+if sys.platform != "win32":
+    import select
+    assert not select.select([sys.stdin], [], [], 0.05)[0], "early EOF"
+print(json.dumps({"method":"notifications/progress"}), flush=True)
 assert a["method"]=="initialize" and b["method"]=="notifications/initialized"
 args=c["params"]["arguments"]
 assert args["sessionId"]=="demo" and args["chatId"]=="studio"
@@ -54,7 +58,8 @@ else:
     assert c["params"]["name"]=="MessageReply" and args["quotedMessageId"]=="sample"
     data={"messageId":"ack"}
 blob=base64.b64encode(json.dumps(data).encode()).decode()
-print(json.dumps({"id":2,"result":{"content":[{"resource":{"blob":blob}}]}}))
+print(json.dumps({"id":2,"result":{"content":[{"resource":{"blob":blob}}]}}), flush=True)
+assert sys.stdin.read() == ""
 '''.replace("[ROW]", repr([message()])))
             config = folder / "config.json"
             config.write_text(json.dumps(dict(CFG, bridge=[sys.executable, str(bridge)])))
