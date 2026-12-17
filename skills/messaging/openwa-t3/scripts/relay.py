@@ -156,7 +156,7 @@ def run(c, db, action, item=None, transport=call):
     if set(item) != {"message_id", "text"} or item["message_id"] not in valid:
         return "rejected"
     text = item["text"]
-    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 2400:
+    if not isinstance(text, str) or not text.strip() or len(text) > 2400:
         return "rejected"
     mid = item["message_id"]
     key = digest(c, mid)
@@ -189,6 +189,8 @@ def main():
     try:
         result = run(c, db, action, json.load(sys.stdin) if action == "reply" else None)
         print(json.dumps(result))
+        if action == "reply" and result not in ("sent", "duplicate"):
+            sys.exit(1)
     finally:
         db.close()
 

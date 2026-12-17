@@ -1,9 +1,6 @@
-import json
 from pathlib import Path
 import sqlite3
-import subprocess
 import sys
-import tempfile
 import time
 import unittest
 
@@ -114,6 +111,13 @@ class Relay(unittest.TestCase):
                 self.assertEqual(self.db.execute("SELECT DISTINCT state FROM ledger").fetchall(), [("pending",)])
                 self.assertEqual(self.act("reply"), "duplicate")
                 self.assertFalse(self.sent)
+
+    def test_raw_reply_length(self):
+        self.item["text"] = " " + "x" * 2400
+        self.assertEqual(self.act("reply"), "rejected")
+        self.assertFalse(self.sent)
+        self.item["text"] = "x" * 2400
+        self.assertEqual(self.act("reply"), "sent")
 
     def test_no_caller_destination(self):
         self.item["chatId"] = "elsewhere"

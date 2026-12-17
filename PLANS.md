@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Check reply exit codes, pending claims and the raw 2400-character limit.
+
 - [x] Verify malformed tool status flags leave the send pending without retries.
 
 - [x] Reproduce and reject invalid JSON-RPC responses, shutdown timeouts and malformed receipts offline.

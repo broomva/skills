@@ -136,6 +136,19 @@ assert sys.stdin.read() == ""
             self.assertEqual(json.loads(invoke("reply")), "duplicate")
             self.assertEqual(json.loads(invoke("pending")), [])
 
+            # A fresh deployment with an invalid receipt must signal uncertainty.
+            private = folder / "uncertain"
+            private.mkdir(mode=0o700)
+            bridge.write_text(bridge.read_text().replace('"messageId":"ack"', '"messageId":42'))
+            config = config.rename(private / "config.json")
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                invoke("reply")
+            self.assertEqual(json.loads(failure.exception.output), "unconfirmed")
+            self.assertEqual(json.loads(invoke("reply")), "duplicate")
+            with sqlite3.connect(private / "ledger.sqlite") as db:
+                self.addCleanup(db.close)
+                self.assertEqual(db.execute("SELECT state FROM ledger").fetchall(), [("pending",)])
+
 
 if __name__ == "__main__":
     unittest.main()

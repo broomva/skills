@@ -145,7 +145,9 @@ at most 2400 characters including citations. Longer replies are rejected.
 Pass one serialized JSON object on stdin to
 python3 -I RUNNER reply CONFIG with message_id copied exactly and text containing
 the answer. Use a process stdin API, never evaluate message text. Do not include
-the activation keyword in your signature. Do not retry uncertain sends. Report
+the activation keyword in your signature. Only "sent" confirms acceptance.
+For "duplicate", skip the request. A nonzero exit, including "rejected" or
+"unconfirmed", signals failure. Do not retry uncertain sends. Report
 failures privately without including messages or credentials.
 ```
 
