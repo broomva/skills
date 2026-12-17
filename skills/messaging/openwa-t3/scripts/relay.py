@@ -76,16 +76,26 @@ def plan(c):
                         schedule=schedule))
 
 
-def read_result(stream, request_id):
+def responses(stream):
     for line in stream:
         reply = decode_json(line)
-        if not isinstance(reply, dict):
+        if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0":
             raise RuntimeError
-        if type(reply.get("id")) is int and reply["id"] == request_id:
-            if reply.get("jsonrpc") != "2.0" or "error" in reply or not isinstance(reply.get("result"), dict):
-                raise RuntimeError
-            return reply["result"]
-    raise RuntimeError
+        if (set(reply) <= {"jsonrpc", "method", "params"}
+                and isinstance(reply.get("method"), str) and reply["method"].strip()
+                and isinstance(reply.get("params", {}), dict)):
+            continue
+        if (set(reply) != {"jsonrpc", "id", "result"} or type(reply["id"]) is not int
+                or not isinstance(reply["result"], dict)):
+            raise RuntimeError
+        yield reply
+
+
+def read_result(stream, request_id):
+    reply = next(responses(stream), None)
+    if reply is None or reply["id"] != request_id:
+        raise RuntimeError
+    return reply["result"]
 
 
 def call(c, name, **args):
@@ -113,7 +123,7 @@ def call(c, name, **args):
             proc.stdin.flush()
             data = read_result(proc.stdout, 2)
             proc.stdin.close()
-            if proc.wait(timeout=2):
+            if proc.wait(timeout=2) or next(responses(proc.stdout), None) is not None:
                 raise RuntimeError
         finally:
             if proc.poll() is None:

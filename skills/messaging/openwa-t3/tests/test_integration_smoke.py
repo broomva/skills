@@ -40,6 +40,17 @@ class Integration(unittest.TestCase):
                 proc.stdin.writelines.assert_not_called()
                 proc.communicate.assert_not_called()
 
+    def test_response_envelopes(self):
+        import relay
+        for request_id in (1, 2):
+            good = {"jsonrpc": "2.0", "id": request_id, "result": {}}
+            for change in ({"method": "tools/call"}, {"params": {}}, {"error": {}},
+                           {"id": True}, {"id": 3}, {"result": []}):
+                with self.subTest(change=change, request_id=request_id), self.assertRaises(RuntimeError):
+                    relay.read_result([json.dumps({**good, **change}), json.dumps(good)], request_id)
+            note = {"jsonrpc": "2.0", "method": "notifications/progress", "params": {}}
+            self.assertEqual(relay.read_result([json.dumps(note), json.dumps(good)], request_id), {})
+
     def test_invalid_response_version(self):
         import relay
         for version in (None, "1.0"):
