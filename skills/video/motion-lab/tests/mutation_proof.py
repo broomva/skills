@@ -320,6 +320,22 @@ MUTATIONS = [
      "if (start >= totalN || end >= totalN || start > end) {",
      "if (false) {",
      "test_range_render_and_ids_overlay", True),
+    ("color gate ignores untagged bt709 primaries", "scripts/video_qa.py",
+     '    if color_primaries != "bt709":', "    if False:",
+     "test_color_gate_passes_bt709_and_rejects_untagged_and_vui_mismatch", False),
+    ("color gate skips H.264 bitstream VUI trace_headers check", "scripts/video_qa.py",
+     '    if codec == "h264":', "    if False:",
+     "test_color_gate_passes_bt709_and_rejects_untagged_and_vui_mismatch", False),
+    ("tempo ignores tail protection window", "scripts/video_qa.py",
+     "    body_end = max(0.0, duration - args.tail)", "    body_end = duration",
+     "test_tempo_detects_static_lull_and_passes_active_motion_with_tail_protection", False),
+    ("tempo passes insufficient-frame clips", "scripts/video_qa.py",
+     "    clean = (not insufficient) and (longest_lull_s <= args.max_lull_s + 1e-9)",
+     "    clean = longest_lull_s <= args.max_lull_s + 1e-9",
+     "test_tempo_detects_static_lull_and_passes_active_motion_with_tail_protection", False),
+    ("tempo --fail-on-lull exits 0 even on lulls", "scripts/video_qa.py",
+     "    return 1 if (args.fail_on_lull and not clean) else 0", "    return 0",
+     "test_tempo_detects_static_lull_and_passes_active_motion_with_tail_protection", False),
 ]
 
 

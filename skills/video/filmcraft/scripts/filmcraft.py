@@ -26,6 +26,8 @@ from typing import Any, Callable
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 DEFAULT_MAX_FLASHES_PER_SEC = 3
+DEFAULT_MAX_LULL_SEC = 3.0
+DEFAULT_TEMPO_TAIL_SEC = 1.2
 
 
 def _load_finish_qa() -> Any:
@@ -950,6 +952,10 @@ def run_verify(
     against: Path | None = None,
     check_flashes: bool = False,
     max_flashes: int = DEFAULT_MAX_FLASHES_PER_SEC,
+    check_color: bool = False,
+    check_tempo: bool = False,
+    max_lull_s: float = DEFAULT_MAX_LULL_SEC,
+    tempo_tail_s: float = DEFAULT_TEMPO_TAIL_SEC,
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> tuple[dict[str, Any], int]:
     """Run unified visual + audio delivery gates on `mp4_path`.
@@ -1043,6 +1049,31 @@ def run_verify(
             skill_name="motion-lab",
             rel_script="scripts/video_qa.py",
             args=["pops", str(abs_mp4), "--fail-on-pop", "--json"],
+            skills_root=skills_root,
+        )
+    if check_color:
+        gates["color_headers"] = _run_gate_subprocess(
+            gate_name="color_headers",
+            skill_name="motion-lab",
+            rel_script="scripts/video_qa.py",
+            args=["color", str(abs_mp4), "--json"],
+            skills_root=skills_root,
+        )
+    if check_tempo:
+        gates["tempo_lull"] = _run_gate_subprocess(
+            gate_name="tempo_lull",
+            skill_name="motion-lab",
+            rel_script="scripts/video_qa.py",
+            args=[
+                "tempo",
+                str(abs_mp4),
+                "--tail",
+                str(tempo_tail_s),
+                "--max-lull-s",
+                str(max_lull_s),
+                "--fail-on-lull",
+                "--json",
+            ],
             skills_root=skills_root,
         )
     if against is not None:
@@ -1240,6 +1271,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--skills-root", type=Path, default=None, help="Directory containing sibling skills.")
     p_ver.add_argument("--skip-audio", action="store_true", help="Explicitly skip audio_qa gate for silent deliverables.")
     p_ver.add_argument("--check-pops", action="store_true", help="Also run motion-lab video_qa.py pops --fail-on-pop (8x8 block discontinuity gate).")
+    p_ver.add_argument("--check-color", action="store_true", help="Also run motion-lab video_qa.py color (verifies Rec.709 tv tags, 1:1 SAR, and H.264 VUI match).")
+    p_ver.add_argument("--check-tempo", action="store_true", help="Also run motion-lab video_qa.py tempo --fail-on-lull (detects sustained visual lulls).")
+    p_ver.add_argument("--max-lull-s", type=float, default=DEFAULT_MAX_LULL_SEC, help=f"Max allowed visual lull duration in seconds for --check-tempo (default: {DEFAULT_MAX_LULL_SEC}).")
+    p_ver.add_argument("--tempo-tail-s", type=float, default=DEFAULT_TEMPO_TAIL_SEC, help=f"Closing hold seconds excluded by --check-tempo (default: {DEFAULT_TEMPO_TAIL_SEC}).")
     p_ver.add_argument("--against", type=Path, default=None, help="Reference MP4 to compare de-grained picture/motion/sound Finish Gap against (REAV MIT).")
     p_ver.add_argument("--check-flashes", action="store_true", help="Also run WCAG 2.3.1 spatial-luminance flash gate (REAV MIT).")
     p_ver.add_argument("--max-flashes", type=int, default=DEFAULT_MAX_FLASHES_PER_SEC, help="Max allowed flashes per second for --check-flashes (default: 3).")
@@ -1314,6 +1349,10 @@ def main(argv: list[str] | None = None) -> int:
             against=args.against,
             check_flashes=args.check_flashes,
             max_flashes=args.max_flashes,
+            check_color=args.check_color,
+            check_tempo=args.check_tempo,
+            max_lull_s=args.max_lull_s,
+            tempo_tail_s=args.tempo_tail_s,
         )
         if args.json:
             print(json.dumps(receipt, indent=2))

@@ -44,3 +44,10 @@ For optional local CPU tagging or perceptual comparisons, use [Earshot integrati
 ## Attribution
 
 Original implementation and documentation. The craft and optional perceptual workflow draw on [earshot](https://github.com/Leonxlnx/earshot) and [real-sound](https://github.com/Leonxlnx/earshot/tree/main/skills/real-sound), MIT License, Copyright (c) 2026 Leon Lin. [Upstream license](https://github.com/Leonxlnx/earshot/blob/main/LICENSE).
+
+
+## Mono fold-down, small-speaker & A/B audition (ported from MIT `Leonxlnx/cinetic`)
+
+- `audio_qa.py check` always reports `mono_fold_max_loss_db` and `mono_fold_worst_at_s` (worst 100 ms stereo-to-mono power cancellation). Pass `--check-mono-fold` (default `<= 6.0 dB`, override with `--max-mono-fold-db`) and `--check-small-speaker` (default `<= 8.0 LU` drop through a 280–6400 Hz mono monitor, override with `--max-small-speaker-drop-lu`) to gate delivery.
+- `python3 scripts/audio_qa.py listen mix-a.mp4 mix-b.mp4 --out listen-room --lufs -16 --speaker --json` writes loudness-matched WAV takes (+ optional 280–6400 Hz mono small-speaker monitor copies) and a self-contained CSP-locked `index.html` A/B audition player.
+- Mono fold-down measurement, small-speaker monitoring, and the loudness-matched A/B listening workflow draw on [cinetic](https://github.com/Leonxlnx/cinetic) (`cinetic-studio`), MIT License, Copyright (c) 2026 Leon Lin.

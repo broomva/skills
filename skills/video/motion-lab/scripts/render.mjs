@@ -753,7 +753,9 @@ async function main() {
     const mp4 = path.join(outDir, 'anim.mp4');
     const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(o.fps), '-start_number', String(rangeStart), '-i', path.join(framesDir, '%04d.png'),
       '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '18', '-movflags', '+faststart',
-      '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', mp4], { stdio: 'inherit' });
+      '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+      '-x264-params', 'colorprim=bt709:transfer=bt709:colormatrix=bt709:fullrange=off',
+      '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=in_range=full:out_color_matrix=bt709:out_range=limited,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,setsar=1:1', mp4], { stdio: 'inherit' });
     if (r.error || r.status !== 0) { manifest.mp4_error = String(r.error || `ffmpeg exit ${r.status}`); flags.mp4 = true; }
     else manifest.mp4 = mp4;
   }

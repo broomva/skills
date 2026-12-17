@@ -334,3 +334,10 @@ skill's own. BRO-3117.
 
 
 Clean-room seek-rendering and post-render QA architecture draws inspiration from Apache-2.0 HyperFrames patterns without copying external templates.
+
+
+## Delivery color & tempo checks (ported from MIT `Leonxlnx/cinetic`)
+
+- `render.mjs --mp4` tags exported H.264 MP4s with progressive `yuv420p`, limited-range `tv` Rec.709 (`bt709` primaries/transfer/matrix), matching H.264 SPS/VUI flags, and `1:1` SAR.
+- `python3 scripts/video_qa.py color <video> --json` verifies container stream tags, `1:1` SAR, and H.264 bitstream VUI consistency via `trace_headers` (or pass `--check-color` to `video_qa.py grade`).
+- `python3 scripts/video_qa.py tempo <video> --tail 1.2 --max-lull-s 3.0 --fail-on-lull --json` measures 200 ms frame deltas at 10 Hz across whole/center/outer regions, protects closing logo holds (`--tail`), and flags sustained static lulls.

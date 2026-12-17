@@ -321,3 +321,108 @@ def test_onion_blends_moving_trajectory_progressively(tmp_path):
     alias_gif = tmp_path / "alias.gif"
     alias_gif.symlink_to(tmp_path / "target.png")
     assert cli("onion", video, "--out", alias_gif).returncode == 2
+
+
+@needs_ffmpeg
+def test_color_gate_passes_bt709_and_rejects_untagged_and_vui_mismatch(tmp_path):
+    # 1. Properly tagged Rec.709 tv + 1:1 SAR H.264 MP4 passes
+    good = tmp_path / "good_bt709.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=24:d=0.5",
+        "-vf", "scale=in_range=full:out_color_matrix=bt709:out_range=limited,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,setsar=1:1",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+        "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709:fullrange=off", str(good),
+    ], check=True)
+    r_ok = cli("color", good, "--json")
+    assert r_ok.returncode == 0, r_ok.stdout + r_ok.stderr
+    rep_ok = json.loads(r_ok.stdout)
+    assert rep_ok["pass"] is True
+    assert rep_ok["vui"] == {
+        "video_full_range_flag": 0,
+        "colour_primaries": 1,
+        "transfer_characteristics": 1,
+        "matrix_coefficients": 1,
+    }
+    # grade --check-color also passes on properly tagged clip
+    r_g_ok = cli("grade", good, "--check-color", "--json")
+    assert r_g_ok.returncode == 0, r_g_ok.stdout + r_g_ok.stderr
+    assert json.loads(r_g_ok.stdout)["color"]["pass"] is True
+
+    # 2. Untagged MP4 fails both `color` and `grade --check-color`
+    untagged = tmp_path / "untagged.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=24:d=0.5",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(untagged),
+    ], check=True)
+    r_un = cli("color", untagged, "--json")
+    assert r_un.returncode == 1
+    rep_un = json.loads(r_un.stdout)
+    assert rep_un["pass"] is False
+    assert any("color_primaries" in e for e in rep_un["errors"])
+    assert cli("grade", untagged, "--check-color", "--json").returncode == 1
+
+    # 3. Container tagged bt709 but H.264 bitstream VUI corrupted to bt470bg (5) / full range (1)
+    mismatch = tmp_path / "vui_mismatch.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-i", str(good),
+        "-c:v", "copy",
+        "-bsf:v", "h264_metadata=video_full_range_flag=1:colour_primaries=5:transfer_characteristics=5:matrix_coefficients=5",
+        "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+        str(mismatch),
+    ], check=True)
+    r_mis = cli("color", mismatch, "--json")
+    assert r_mis.returncode == 1
+    rep_mis = json.loads(r_mis.stdout)
+    assert rep_mis["pass"] is False
+    assert any("H.264 VUI" in e for e in rep_mis["errors"])
+
+
+@needs_ffmpeg
+def test_tempo_detects_static_lull_and_passes_active_motion_with_tail_protection(tmp_path):
+    # 1. Static 3.5s clip fails under --fail-on-lull (max-lull-s=1.0, tail=0.5)
+    static_mp4 = tmp_path / "static.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=#182030:s=192x108:r=10:d=3.5",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(static_mp4),
+    ], check=True)
+    r_st = cli("tempo", static_mp4, "--tail", "0.5", "--max-lull-s", "1.0", "--fail-on-lull", "--json")
+    assert r_st.returncode == 1
+    rep_st = json.loads(r_st.stdout)
+    assert rep_st["pass"] is False
+    assert rep_st["longest_lull_s"] >= 2.0
+    assert len(rep_st["quiet_runs"]) >= 1
+
+    # 2. Active moving 2.5s body + 1.0s static closing logo hold passes when tail=1.2
+    active_mp4 = tmp_path / "active_with_hold.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error",
+        "-f", "lavfi", "-i", "testsrc2=s=192x108:r=10:d=2.5",
+        "-f", "lavfi", "-i", "color=c=#10141c:s=192x108:r=10:d=1.0",
+        "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+        "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(active_mp4),
+    ], check=True)
+    r_ok = cli("tempo", active_mp4, "--tail", "1.2", "--max-lull-s", "0.6", "--fail-on-lull", "--json")
+    assert r_ok.returncode == 0, r_ok.stdout + r_ok.stderr
+    rep_ok = json.loads(r_ok.stdout)
+    assert rep_ok["pass"] is True
+    assert rep_ok["longest_lull_s"] <= 0.6
+
+    # Without tail protection (--tail 0), the 1.0s static closing hold trips max-lull-s=0.6
+    r_no_tail = cli("tempo", active_mp4, "--tail", "0", "--max-lull-s", "0.6", "--fail-on-lull", "--json")
+    assert r_no_tail.returncode == 1
+
+    # 3. Insufficient duration (< 0.3s -> < 3 samples at 10Hz) fails closed
+    tiny = tmp_path / "tiny.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=10:d=0.2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(tiny),
+    ], check=True)
+    r_tiny = cli("tempo", tiny, "--tail", "0", "--fail-on-lull", "--json")
+    assert r_tiny.returncode == 1
+    assert json.loads(r_tiny.stdout)["insufficient_frames"] is True
+
+    # 4. Invalid / NaN thresholds exit 2
+    assert cli("tempo", static_mp4, "--min-change", "nan", "--fail-on-lull").returncode == 2
+    assert cli("tempo", static_mp4, "--max-lull-s", "0", "--fail-on-lull").returncode == 2
+    assert cli("tempo", static_mp4, "--tail", "-1", "--fail-on-lull").returncode == 2

@@ -131,3 +131,5 @@ reporting a fake green.
 python3 -m pytest tests/ -q
 python3 tests/mutation_proof.py
 ```
+
+- **Color & tempo gates (opt-in on `verify`, ported from MIT `Leonxlnx/cinetic`):** pass `--check-color` to verify Rec.709 `tv` tags, `1:1` SAR, and H.264 VUI consistency via `motion-lab/scripts/video_qa.py color`, and `--check-tempo [--max-lull-s 3.0 --tempo-tail-s 1.2]` to catch sustained static lulls while protecting closing logo holds.

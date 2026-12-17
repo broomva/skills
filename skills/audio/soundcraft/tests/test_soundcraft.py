@@ -333,3 +333,140 @@ def test_missing_ffmpeg_exits_two(mix):
     result = cli("check", mix, env=dict(os.environ, PATH=""))
     assert result.returncode == 2
     assert "ffmpeg was not found" in result.stderr
+
+
+def test_mono_fold_and_small_speaker_gates_and_listen_room(tmp_path: Path):
+    def run_qa(*args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *map(str, args)],
+            capture_output=True, text=True, check=False,
+        )
+
+    rate = 48000
+    dur = 3.0
+    n = int(rate * dur)
+
+    def write_stereo_wav(path: Path, left_fn, right_fn):
+        pcm = array("h")
+        for i in range(n):
+            t = i / rate
+            env = 0.25 + 0.70 * math.exp(-0.5 * ((t - 1.4) / 0.45) ** 2)
+            l = max(-0.95, min(0.95, env * left_fn(t)))
+            r = max(-0.95, min(0.95, env * right_fn(t)))
+            pcm.append(int(l * 32767))
+            pcm.append(int(r * 32767))
+        with wave.open(str(path), "wb") as wf:
+            wf.setnchannels(2)
+            wf.setsampwidth(2)
+            wf.setframerate(rate)
+            wf.writeframes(pcm.tobytes())
+
+    # 1. In-phase stereo midrange (660 Hz): 0 dB mono fold loss + low small-speaker drop
+    good_mid = tmp_path / "good_mid.wav"
+    write_stereo_wav(
+        good_mid,
+        lambda t: 0.355 * math.sin(2 * math.pi * 660 * t),
+        lambda t: 0.355 * math.sin(2 * math.pi * 660 * t),
+    )
+    r_ok = run_qa("check", good_mid, "--check-mono-fold", "--check-small-speaker", "--json")
+    assert r_ok.returncode == 0, r_ok.stdout + r_ok.stderr
+    rep_ok = json.loads(r_ok.stdout)
+    assert rep_ok["mono_fold_max_loss_db"] <= 0.1
+    assert rep_ok["gates"]["mono_fold"] is True
+    assert rep_ok["gates"]["small_speaker"] is True
+    assert rep_ok["small_speaker_drop_lu"] <= 4.0
+
+    # 2. Opposite-polarity stereo (L = -R): fails --check-mono-fold with massive cancellation (>20 dB)
+    phase_bad = tmp_path / "phase_bad.wav"
+    write_stereo_wav(
+        phase_bad,
+        lambda t: 0.355 * math.sin(2 * math.pi * 660 * t),
+        lambda t: -0.355 * math.sin(2 * math.pi * 660 * t),
+    )
+    r_fold = run_qa("check", phase_bad, "--check-mono-fold", "--json")
+    assert r_fold.returncode == 1
+    rep_fold = json.loads(r_fold.stdout)
+    assert rep_fold["mono_fold_max_loss_db"] > 20.0
+    assert rep_fold["gates"]["mono_fold"] is False
+
+    # 3. Sub-bass-only mix (80 Hz): vanishes on 280-6400 Hz small speaker -> fails --check-small-speaker
+    sub_only = tmp_path / "sub_only.wav"
+    write_stereo_wav(
+        sub_only,
+        lambda t: 0.45 * math.sin(2 * math.pi * 80 * t),
+        lambda t: 0.45 * math.sin(2 * math.pi * 80 * t),
+    )
+    r_sp = run_qa("check", sub_only, "--check-small-speaker", "--json")
+    assert r_sp.returncode == 1
+    rep_sp = json.loads(r_sp.stdout)
+    assert rep_sp["gates"]["small_speaker"] is False
+    assert rep_sp["small_speaker_drop_lu"] > 8.0
+
+    # 4. Loudness-matched A/B listening room with --speaker
+    room = tmp_path / "listen_room"
+    r_lis = run_qa("listen", good_mid, phase_bad, "--out", room, "--lufs", "-16", "--speaker", "--title", "Mix AB", "--json")
+    assert r_lis.returncode == 0, r_lis.stdout + r_lis.stderr
+    manifest = json.loads(r_lis.stdout)
+    assert len(manifest["tracks"]) == 4
+    index_html = (room / "index.html").read_text(encoding="utf-8")
+    assert "Content-Security-Policy" in index_html
+    assert "Mix AB" in index_html
+    for tr in manifest["tracks"]:
+        assert (room / tr["file"]).is_file()
+    # Non-collapsed takes match -16.0 LUFS; phase_bad's mono speaker take honestly collapses to silence
+    for tr in manifest["tracks"][:3]:
+        assert abs(tr["matched_lufs"] - (-16.0)) <= 1.2
+    assert manifest["tracks"][3]["matched_lufs"] <= -60.0
+    assert manifest["tracks"][2]["mono_fold_max_loss_db"] > 20.0
+
+
+def test_listen_refuses_symlink_index_and_multichannel_mono_fold_caught(tmp_path: Path):
+    def run_qa(*args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *map(str, args)],
+            capture_output=True, text=True, check=False,
+        )
+
+    rate = 48000
+    n = int(rate * 1.5)
+    # 6-channel WAV with opposing polarity on L/R and silent other channels
+    six_ch = tmp_path / "six_ch_phase_bad.wav"
+    pcm = array("h")
+    for i in range(n):
+        t = i / rate
+        v = int(0.45 * math.sin(2 * math.pi * 660 * t) * 32767)
+        pcm.extend((v, -v, 0, 0, 0, 0))
+    with wave.open(str(six_ch), "wb") as wf:
+        wf.setnchannels(6)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(pcm.tobytes())
+
+    r_mc = run_qa("check", six_ch, "--check-mono-fold", "--json")
+    assert r_mc.returncode == 1
+    rep_mc = json.loads(r_mc.stdout)
+    assert rep_mc["mono_fold_max_loss_db"] > 20.0
+    assert rep_mc["gates"]["mono_fold"] is False
+
+    # Symlink destination for index.html must be refused without modifying the target
+    victim = tmp_path / "victim.txt"
+    victim.write_text("DO NOT OVERWRITE", encoding="utf-8")
+    out_dir = tmp_path / "symlink_room"
+    out_dir.mkdir()
+    (out_dir / "index.html").symlink_to(victim)
+
+    stereo = tmp_path / "ok.wav"
+    spcm = array("h")
+    for i in range(n):
+        t = i / rate
+        v = int(0.35 * math.sin(2 * math.pi * 660 * t) * 32767)
+        spcm.extend((v, v))
+    with wave.open(str(stereo), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(spcm.tobytes())
+
+    r_sym = run_qa("listen", stereo, "--out", out_dir)
+    assert r_sym.returncode == 2
+    assert victim.read_text(encoding="utf-8") == "DO NOT OVERWRITE"

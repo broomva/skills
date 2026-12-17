@@ -330,6 +330,10 @@ def grade(args) -> int:
                 errors.append(f"frame {i} washed-out blacks: p5_L {metrics['p5_L']:.2f} > {args.max_dark_p5:g}")
             if metrics["sd_L"] < args.min_sd_l:
                 errors.append(f"frame {i} flatline contrast: sd_L {metrics['sd_L']:.2f} < {args.min_sd_l:g}")
+    if getattr(args, "check_color", False):
+        color_rep = probe_color_headers(args.input)
+        report["color"] = color_rep
+        errors.extend(color_rep["errors"])
     report["pass"] = not errors
     if args.json:
         print(json.dumps(report, indent=2))
@@ -523,6 +527,247 @@ def onion(args) -> int:
     return 0
 
 
+
+def _parse_h264_vui(trace_text: str) -> dict[str, int] | None:
+    """Extract first coded SPS/VUI color fields from ffmpeg trace_headers stderr."""
+    fields = {}
+    for key in ("video_full_range_flag", "colour_primaries", "transfer_characteristics", "matrix_coefficients"):
+        m = re.search(rf"\b{key}\s+(?:[01]+\s*=\s*|=\s*)(\d+)", trace_text)
+        if m is not None:
+            fields[key] = int(m.group(1))
+    return fields or None
+
+
+def probe_color_headers(path: Path) -> dict:
+    """Verify progressive Rec.709 limited-range tags, 1:1 SAR, and H.264 VUI consistency.
+
+    Adapted from MIT-licensed Leonxlnx/cinetic (cinetic-studio review.py:color_headers).
+    """
+    resolved = str(path.resolve())
+    data = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "V:0",
+        "-show_entries",
+        "stream=codec_name,pix_fmt,color_range,color_primaries,color_space,color_transfer,sample_aspect_ratio",
+        "-of", "json", resolved,
+    ]))
+    if not data.get("streams"):
+        raise ValueError("input has no video stream")
+    stream = data["streams"][0]
+    codec = stream.get("codec_name", "")
+    pix_fmt = stream.get("pix_fmt", "")
+    color_range = stream.get("color_range") or "unspecified"
+    color_primaries = stream.get("color_primaries") or "unspecified"
+    color_space = stream.get("color_space") or "unspecified"
+    color_transfer = stream.get("color_transfer") or "unspecified"
+    sar = stream.get("sample_aspect_ratio") or "unspecified"
+
+    errors: list[str] = []
+    if pix_fmt != "yuv420p":
+        errors.append(f"pixel format {pix_fmt!r} must be yuv420p")
+    if color_range != "tv":
+        errors.append(f"color_range is {color_range!r}, expected 'tv'")
+    if color_primaries != "bt709":
+        errors.append(f"color_primaries is {color_primaries!r}, expected 'bt709'")
+    if color_space != "bt709":
+        errors.append(f"color_space is {color_space!r}, expected 'bt709'")
+    if color_transfer != "bt709":
+        errors.append(f"color_transfer is {color_transfer!r}, expected 'bt709'")
+    if sar != "1:1":
+        errors.append(f"sample_aspect_ratio is {sar!r}, expected '1:1'")
+
+    vui: dict[str, int] | None = None
+    if codec == "h264":
+        proc = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "info", "-i", resolved, "-map", "0:V:0",
+             "-frames:v", "1", "-c:v", "copy", "-bsf:v", "trace_headers", "-f", "null", "-"],
+            capture_output=True, text=True, errors="replace", check=False,
+        )
+        if proc.returncode != 0:
+            raise ValueError(f"FFmpeg trace_headers failed: {proc.stderr.strip()}")
+        vui = _parse_h264_vui(proc.stderr)
+        expected_vui = {
+            "video_full_range_flag": 0,
+            "colour_primaries": 1,
+            "transfer_characteristics": 1,
+            "matrix_coefficients": 1,
+        }
+        if vui is None:
+            errors.append("H.264 bitstream VUI color headers missing")
+        else:
+            for k, want in expected_vui.items():
+                got = vui.get(k)
+                if got != want:
+                    errors.append(f"H.264 VUI {k} is {got!r}, expected {want}")
+
+    return {
+        "pass": not errors,
+        "codec": codec,
+        "pixel_format": pix_fmt,
+        "stream": {
+            "color_range": color_range,
+            "color_primaries": color_primaries,
+            "color_space": color_space,
+            "color_transfer": color_transfer,
+            "sample_aspect_ratio": sar,
+        },
+        "vui": vui,
+        "errors": errors,
+    }
+
+
+def color(args) -> int:
+    report = probe_color_headers(args.input)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        status = "PASS" if report["pass"] else "FAIL"
+        s = report["stream"]
+        print(f"{status} {report['codec']} {report['pixel_format']} range={s['color_range']} bt709={s['color_primaries']}/{s['color_space']}/{s['color_transfer']} sar={s['sample_aspect_ratio']}")
+        for err in report["errors"]:
+            print(err)
+    return 0 if report["pass"] else 1
+
+
+def _validate_tempo_thresholds(args) -> None:
+    for name, val, lo, hi, strict_lo in (
+        ("--min-change", args.min_change, 0.0, 1.0, True),
+        ("--tail", args.tail, 0.0, 3600.0, False),
+        ("--max-lull-s", args.max_lull_s, 0.0, 3600.0, True),
+        ("--pixel-threshold", float(args.pixel_threshold), 0.0, 254.0, False),
+    ):
+        if not math.isfinite(val):
+            raise ValueError(f"{name} must be finite")
+        if (val <= lo if strict_lo else val < lo) or val > hi:
+            raise ValueError(f"{name} must be in {('(' if strict_lo else '[')}{lo:g}, {hi:g}]")
+
+
+def _changed_area_200ms(a: bytes, b: bytes, w: int, h: int, thresh: int) -> tuple[float, float, float]:
+    """Fraction of pixels differing by >thresh on any RGB channel (whole, center 50%, outer)."""
+    y0, y1 = h // 4, h - h // 4
+    x0, x1 = w // 4, w - w // 4
+    total_changed = 0
+    center_changed = 0
+    center_pixels = (y1 - y0) * (x1 - x0)
+    total_pixels = w * h
+    row_stride = w * 3
+    for y in range(h):
+        in_y = y0 <= y < y1
+        row_off = y * row_stride
+        for x in range(w):
+            p = row_off + x * 3
+            if (
+                abs(a[p] - b[p]) > thresh
+                or abs(a[p + 1] - b[p + 1]) > thresh
+                or abs(a[p + 2] - b[p + 2]) > thresh
+            ):
+                total_changed += 1
+                if in_y and x0 <= x < x1:
+                    center_changed += 1
+    outer_pixels = max(1, total_pixels - center_pixels)
+    outer_changed = total_changed - center_changed
+    return (
+        round(total_changed / total_pixels, 5),
+        round(center_changed / max(1, center_pixels), 5),
+        round(outer_changed / outer_pixels, 5),
+    )
+
+
+def tempo(args) -> int:
+    """Detect sustained visual lulls via 200ms frame-delta sampling (10 Hz, tail-protected).
+
+    Adapted from MIT-licensed Leonxlnx/cinetic (cinetic-studio tempo.py).
+    """
+    _validate_tempo_thresholds(args)
+    video = probe(args.input)
+    if video.fps <= 0 or not video.timestamps:
+        raise ValueError("input must have positive frame rate and decoded frames")
+    duration = video.timestamps[-1] + float(1 / video.fps)
+    w, h = args.grid_w, args.grid_h
+    frame_bytes = w * h * 3
+
+    cmd = ffmpeg(
+        "-xerror", "-filter_threads", "1", *video_input(args.input),
+        "-map", "0:V:0", "-vf", f"fps=10,scale={w}:{h}:flags=area",
+        "-c:v", "rawvideo", "-threads:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
+    )
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    if proc.returncode != 0:
+        raise ValueError(f"FFmpeg tempo decode failed: {proc.stderr.decode(errors='replace').strip()}")
+    raw = proc.stdout
+    n_samples = len(raw) // frame_bytes
+    frames = [raw[i * frame_bytes:(i + 1) * frame_bytes] for i in range(n_samples)]
+
+    insufficient = n_samples < 3
+    body_end = max(0.0, duration - args.tail)
+    samples: list[dict] = []
+    for i in range(2, n_samples):
+        t_s = round(i * 0.1, 2)
+        if t_s > body_end + 1e-6:
+            break
+        area, center, outside = _changed_area_200ms(frames[i - 2], frames[i], w, h, args.pixel_threshold)
+        samples.append({"t": t_s, "area": area, "center": center, "outside": outside})
+
+    if not samples:
+        insufficient = True
+
+    quiet_runs: list[dict] = []
+    run_start: int | None = None
+    for idx, s in enumerate(samples):
+        is_quiet = s["area"] < args.min_change
+        if is_quiet and run_start is None:
+            run_start = idx
+        elif not is_quiet and run_start is not None:
+            seg = samples[run_start:idx]
+            dur_s = round(len(seg) * 0.1, 2)
+            quiet_runs.append({
+                "start_s": seg[0]["t"],
+                "end_s": round(seg[-1]["t"] + 0.1, 2),
+                "duration_s": dur_s,
+                "mean_area": round(sum(x["area"] for x in seg) / len(seg), 5),
+                "peak_area": max(x["area"] for x in seg),
+            })
+            run_start = None
+    if run_start is not None:
+        seg = samples[run_start:]
+        dur_s = round(len(seg) * 0.1, 2)
+        quiet_runs.append({
+            "start_s": seg[0]["t"],
+            "end_s": round(seg[-1]["t"] + 0.1, 2),
+            "duration_s": dur_s,
+            "mean_area": round(sum(x["area"] for x in seg) / len(seg), 5),
+            "peak_area": max(x["area"] for x in seg),
+        })
+
+    longest_lull_s = max((r["duration_s"] for r in quiet_runs), default=0.0)
+    areas = sorted(s["area"] for s in samples)
+    median_area = areas[len(areas) // 2] if areas else 0.0
+    quiet_fraction = round(sum(1 for s in samples if s["area"] < args.min_change) / len(samples), 4) if samples else 1.0
+    clean = (not insufficient) and (longest_lull_s <= args.max_lull_s + 1e-9)
+
+    report = {
+        "pass": clean,
+        "duration_s": round(duration, 3),
+        "body_seconds": round(body_end, 3),
+        "tail_ignored_s": args.tail,
+        "samples_evaluated": len(samples),
+        "insufficient_frames": insufficient,
+        "median_area": median_area,
+        "quiet_fraction": quiet_fraction,
+        "longest_lull_s": longest_lull_s,
+        "max_lull_s": args.max_lull_s,
+        "min_change": args.min_change,
+        "quiet_runs": quiet_runs,
+    }
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        status = "PASS" if clean else "FAIL"
+        print(f"{status} tempo body={body_end:.2f}s (tail={args.tail:.2f}s) median_area={median_area:.4f} quiet={quiet_fraction*100:.1f}% longest_lull={longest_lull_s:.2f}s/{args.max_lull_s:.2f}s")
+        for r in quiet_runs:
+            print(f"  lull {r['start_s']:.1f}s-{r['end_s']:.1f}s ({r['duration_s']:.1f}s) mean={r['mean_area']:.4f}")
+    return 1 if (args.fail_on_lull and not clean) else 0
+
+
 def positive_int(value: str) -> int:
     result = int(value)
     if result < 1:
@@ -572,7 +817,21 @@ def main(argv: list[str] | None = None) -> int:
     grade_cli.add_argument("--min-last-luma", type=float, default=0.02)
     grade_cli.add_argument("--max-dark-p5", type=float, default=38)
     grade_cli.add_argument("--min-sd-l", type=float, default=1, help="minimum per-beat lightness deviation")
+    grade_cli.add_argument("--check-color", action="store_true", help="enforce Rec.709 tv tags, 1:1 SAR, and H.264 VUI match")
     grade_cli.add_argument("--json", action="store_true")
+    color_cli = sub.add_parser("color", help="verify Rec.709 limited-range tags, 1:1 SAR, and H.264 bitstream VUI consistency")
+    color_cli.add_argument("input", type=Path)
+    color_cli.add_argument("--json", action="store_true")
+    tempo_cli = sub.add_parser("tempo", help="detect sustained visual lulls via 200ms frame-delta sampling with tail protection")
+    tempo_cli.add_argument("input", type=Path)
+    tempo_cli.add_argument("--tail", type=float, default=1.2, help="closing seconds ignored for logo holds (default: 1.2)")
+    tempo_cli.add_argument("--min-change", type=float, default=0.01, help="fraction of changed pixels below which a sample is quiet (default: 0.01)")
+    tempo_cli.add_argument("--max-lull-s", type=float, default=3.0, help="maximum allowed sustained quiet run in seconds (default: 3.0)")
+    tempo_cli.add_argument("--pixel-threshold", type=int, default=16, help="per-channel 8-bit RGB delta threshold (default: 16)")
+    tempo_cli.add_argument("--grid-w", type=positive_int, default=192)
+    tempo_cli.add_argument("--grid-h", type=positive_int, default=108)
+    tempo_cli.add_argument("--fail-on-lull", action="store_true")
+    tempo_cli.add_argument("--json", action="store_true")
     pops_cli = sub.add_parser("pops", help="detect single-frame visual Flash/Step discontinuities via 8x8 block diffs")
     pops_cli.add_argument("input", type=Path)
     pops_cli.add_argument("--grid-w", type=positive_int, default=320)
@@ -605,6 +864,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"{tool} is required on PATH")
         if args.command == "grade":
             return grade(args)
+        if args.command == "color":
+            return color(args)
+        if args.command == "tempo":
+            return tempo(args)
         if args.command == "pops":
             return pops(args)
         if args.command == "onion":
