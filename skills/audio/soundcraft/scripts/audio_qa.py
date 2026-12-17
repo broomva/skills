@@ -31,6 +31,7 @@ DEFAULT_MAX_MONO_FOLD_DB = 6.0
 DEFAULT_MAX_SMALL_SPEAKER_DROP_LU = 8.0
 MONO_FOLD_MIN_POWER = 10 ** (-42.0 / 10.0)
 SMALL_SPEAKER_FILTER_STEREO = "pan=mono|c0=0.5*c0+0.5*c1,highpass=f=280,lowpass=f=6400"
+SMALL_SPEAKER_FILTER_MULTI = "aresample=ochl=mono:rematrix_maxval=1,highpass=f=280,lowpass=f=6400"
 SMALL_SPEAKER_FILTER_MONO = "highpass=f=280,lowpass=f=6400"
 SNR_RATE = 48000
 DBFS_FLOOR = -120.0
@@ -235,15 +236,19 @@ def speech_snr(voice: Path, bed: Path) -> dict:
 
 
 def mono_fold_loss(pcm: array, audio: Audio) -> tuple[float, float | None]:
-    """Worst stereo-to-mono fold-down power cancellation (dB) across 100 ms blocks.
+    """Worst multi-channel-to-mono fold-down power cancellation (dB) across 100 ms blocks.
 
     Adapted from MIT-licensed Leonxlnx/cinetic (cinetic-studio listen.py).
-    Skips quiet blocks below -42 dBFS average stereo power; returns (0.0, None) for mono.
+    Skips quiet blocks below -42 dBFS average per-channel power; returns (0.0, None) for mono.
     """
-    if audio.channels != 2:
+    ch = audio.channels
+    if ch == 1:
         return 0.0, None
+    if ch < 1:
+        raise UsageError(f"unsupported channel count {ch}")
+    inv_ch = 1.0 / ch
     block_frames = max(1, round(audio.rate * 0.1))
-    total_frames = len(pcm) // 2
+    total_frames = len(pcm) // ch
     worst_db = 0.0
     worst_at: float | None = None
     for start in range(0, total_frames, block_frames):
@@ -251,19 +256,30 @@ def mono_fold_loss(pcm: array, audio: Audio) -> tuple[float, float | None]:
         n = end - start
         if n <= 0:
             continue
-        stereo_sq = 0.0
+        chan_sq = 0.0
         mono_sq = 0.0
-        for i in range(start * 2, end * 2, 2):
-            l = pcm[i]
-            r = pcm[i + 1]
-            stereo_sq += 0.5 * (l * l + r * r)
-            m = 0.5 * (l + r)
-            mono_sq += m * m
-        stereo_p = stereo_sq / n
-        if stereo_p <= MONO_FOLD_MIN_POWER:
+        if ch == 2:
+            for i in range(start * 2, end * 2, 2):
+                l = pcm[i]
+                r = pcm[i + 1]
+                chan_sq += 0.5 * (l * l + r * r)
+                m = 0.5 * (l + r)
+                mono_sq += m * m
+        else:
+            for f in range(start, end):
+                base = f * ch
+                s_sum = 0.0
+                for c in range(ch):
+                    v = pcm[base + c]
+                    chan_sq += inv_ch * (v * v)
+                    s_sum += v
+                m = inv_ch * s_sum
+                mono_sq += m * m
+        avg_p = chan_sq / n
+        if avg_p <= MONO_FOLD_MIN_POWER:
             continue
         mono_p = mono_sq / n
-        loss_db = max(0.0, 10.0 * math.log10(stereo_p / max(mono_p, 1e-12)))
+        loss_db = max(0.0, 10.0 * math.log10(avg_p / max(mono_p, 1e-12)))
         if loss_db > worst_db:
             worst_db = loss_db
             worst_at = round(start / audio.rate, 2)
@@ -272,7 +288,7 @@ def mono_fold_loss(pcm: array, audio: Audio) -> tuple[float, float | None]:
 
 def small_speaker_loudness(path: Path, audio: Audio) -> dict[str, float]:
     """Measure integrated LUFS and true peak through a 280-6400 Hz mono small-speaker monitor."""
-    filt = SMALL_SPEAKER_FILTER_STEREO if audio.channels >= 2 else SMALL_SPEAKER_FILTER_MONO
+    filt = SMALL_SPEAKER_FILTER_STEREO if audio.channels == 2 else (SMALL_SPEAKER_FILTER_MULTI if audio.channels > 2 else SMALL_SPEAKER_FILTER_MONO)
     result = ffmpeg(
         "-nostats", "-i", str(path), "-map", f"0:{audio.index}",
         "-af", f"{filt},ebur128=peak=true:framelog=verbose", "-f", "null", "-",
@@ -560,7 +576,12 @@ def listen(args: argparse.Namespace) -> int:
     if not (-40.0 <= args.lufs <= -6.0):
         raise UsageError("--lufs must be between -40 and -6 LUFS")
     out_dir: Path = args.out
+    if out_dir.is_symlink():
+        raise UsageError(f"refusing to write listening room into symlink directory {out_dir}")
     out_dir.mkdir(parents=True, exist_ok=True)
+    index_path = out_dir / "index.html"
+    if index_path.is_symlink():
+        raise UsageError(f"refusing to overwrite symlink {index_path}")
     tracks: list[dict] = []
     for idx, src in enumerate(args.inputs, start=1):
         audio, _ = probe(src)
@@ -602,7 +623,7 @@ def listen(args: argparse.Namespace) -> int:
             sp_lufs = sp_orig["small_speaker_lufs"]
             # Do not apply massive gain if mono fold-down collapsed the signal to silence.
             sp_gain_db = (args.lufs - sp_lufs) if (math.isfinite(sp_lufs) and sp_lufs > -60.0) else 0.0
-            filt = SMALL_SPEAKER_FILTER_STEREO if audio.channels >= 2 else SMALL_SPEAKER_FILTER_MONO
+            filt = SMALL_SPEAKER_FILTER_STEREO if audio.channels == 2 else (SMALL_SPEAKER_FILTER_MULTI if audio.channels > 2 else SMALL_SPEAKER_FILTER_MONO)
             sp_name = f"take-{idx}-speaker.wav"
             sp_path = out_dir / sp_name
             write_output(
@@ -624,8 +645,16 @@ def listen(args: argparse.Namespace) -> int:
                 "mono_fold_worst_at_s": None,
             })
 
-    index_path = out_dir / "index.html"
-    index_path.write_text(_render_listening_room_html(args.title, args.lufs, tracks), encoding="utf-8")
+    html_text = _render_listening_room_html(args.title, args.lufs, tracks)
+    fd, tmp_name = tempfile.mkstemp(dir=out_dir, prefix=".index-", suffix=".html.tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(html_text)
+        os.replace(tmp_path, index_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
     manifest = {"index": str(index_path), "target_lufs": args.lufs, "tracks": tracks}
     if args.json:
         print(json.dumps(manifest, indent=2, allow_nan=False))

@@ -418,3 +418,55 @@ def test_mono_fold_and_small_speaker_gates_and_listen_room(tmp_path: Path):
         assert abs(tr["matched_lufs"] - (-16.0)) <= 1.2
     assert manifest["tracks"][3]["matched_lufs"] <= -60.0
     assert manifest["tracks"][2]["mono_fold_max_loss_db"] > 20.0
+
+
+def test_listen_refuses_symlink_index_and_multichannel_mono_fold_caught(tmp_path: Path):
+    def run_qa(*args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *map(str, args)],
+            capture_output=True, text=True, check=False,
+        )
+
+    rate = 48000
+    n = int(rate * 1.5)
+    # 6-channel WAV with opposing polarity on L/R and silent other channels
+    six_ch = tmp_path / "six_ch_phase_bad.wav"
+    pcm = array("h")
+    for i in range(n):
+        t = i / rate
+        v = int(0.45 * math.sin(2 * math.pi * 660 * t) * 32767)
+        pcm.extend((v, -v, 0, 0, 0, 0))
+    with wave.open(str(six_ch), "wb") as wf:
+        wf.setnchannels(6)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(pcm.tobytes())
+
+    r_mc = run_qa("check", six_ch, "--check-mono-fold", "--json")
+    assert r_mc.returncode == 1
+    rep_mc = json.loads(r_mc.stdout)
+    assert rep_mc["mono_fold_max_loss_db"] > 20.0
+    assert rep_mc["gates"]["mono_fold"] is False
+
+    # Symlink destination for index.html must be refused without modifying the target
+    victim = tmp_path / "victim.txt"
+    victim.write_text("DO NOT OVERWRITE", encoding="utf-8")
+    out_dir = tmp_path / "symlink_room"
+    out_dir.mkdir()
+    (out_dir / "index.html").symlink_to(victim)
+
+    stereo = tmp_path / "ok.wav"
+    spcm = array("h")
+    for i in range(n):
+        t = i / rate
+        v = int(0.35 * math.sin(2 * math.pi * 660 * t) * 32767)
+        spcm.extend((v, v))
+    with wave.open(str(stereo), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(spcm.tobytes())
+
+    r_sym = run_qa("listen", stereo, "--out", out_dir)
+    assert r_sym.returncode == 2
+    assert victim.read_text(encoding="utf-8") == "DO NOT OVERWRITE"

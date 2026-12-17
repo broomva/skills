@@ -68,6 +68,14 @@ MUTATIONS = (
      'gates["small_speaker"] = drop_lu is not None and drop_lu <= sp_limit + 1e-9',
      'gates["small_speaker"] = True',
      "test_mono_fold_and_small_speaker_gates_and_listen_room"),
+    ("mono_fold skips multichannel (>2ch) layouts",
+     'if ch == 1:',
+     'if ch != 2:',
+     "test_listen_refuses_symlink_index_and_multichannel_mono_fold_caught"),
+    ("listen overwrites symlinked index.html",
+     'if index_path.is_symlink():\n        raise UsageError(f"refusing to overwrite symlink {index_path}")',
+     'if False:\n        raise UsageError(f"refusing to overwrite symlink {index_path}")',
+     "test_listen_refuses_symlink_index_and_multichannel_mono_fold_caught"),
 )
 
 
