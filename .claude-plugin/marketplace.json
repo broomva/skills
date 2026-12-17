@@ -1,6 +1,6 @@
 {
   "name": "broomva-skills",
-  "description": "The broomva/skills monorepo as plugins: one per category bucket (23), plus `broomva-skills` with all 125 skills.",
+  "description": "The broomva/skills monorepo as plugins: one per category bucket (23), plus `broomva-skills` with all 126 skills.",
   "owner": {
     "name": "Broomva",
     "url": "https://github.com/broomva"
@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "broomva-skills",
-      "description": "Every broomva/skills skill in one plugin: 125 skills across 23 category buckets. Large always-on footprint; prefer the per-category plugins when you only need a few.",
+      "description": "Every broomva/skills skill in one plugin: 126 skills across 23 category buckets. Large always-on footprint; prefer the per-category plugins when you only need a few.",
       "source": "./",
       "category": "productivity",
       "tags": [
@@ -158,7 +158,7 @@
     },
     {
       "name": "messaging",
-      "description": "Messaging channels skills from broomva/skills: claude-code-channels, claude-remote-sessions.",
+      "description": "Messaging channels skills from broomva/skills: claude-code-channels, claude-remote-sessions, openwa-t3.",
       "source": "./skills/messaging",
       "strict": false,
       "skills": [

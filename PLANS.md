@@ -1,5 +1,44 @@
 # PLANS.md
 
+## openwa-t3
+
+- [x] Reject conflicting tool result fields without clearing the pending send claim.
+
+- [x] Distinguish notes from structured content and reject millisecond inputs at onboarding.
+
+- [x] Bound the bridge exchange and shutdown even when a descendant holds stdout open.
+
+- [x] Check JSON-RPC response envelopes and document process deadlines.
+
+- [x] Check configuration and bridge object types, verify strict numeric decoding and reject malformed message status before eligibility.
+
+- [x] Validate message batches before filtering, including inactive edits, and avoid ledger creation for unsupported commands.
+
+- [x] Bind answers to the retrieved question version while preserving per-message replay protection.
+
+- [x] Reject ambiguous JSON keys at every input boundary and check reply object types.
+
+- [x] Validate the complete bridge payload, test initialization writes and keep the read check free of ledger writes.
+
+- [x] Check reply exit codes, pending claims and the raw 2400-character limit.
+
+- [x] Verify malformed tool status flags leave the send pending without retries.
+
+- [x] Reproduce and reject invalid JSON-RPC responses, shutdown timeouts and malformed receipts offline.
+
+- [x] Verify the bridge receives EOF only after its response and document the prompt limits.
+
+- [x] Require successful MCP initialization before any tool call and reproduce rejection with a synthetic bridge.
+
+- [x] Separate optional public research and calculations from messaging permissions and test the task template.
+
+Package one-chat WhatsApp replies via an existing OpenWA bridge and signed T3 webhooks. Keep all deployments, message contents and credentials outside the skill.
+
+- [x] Check the existing messaging catalog and separate event delivery from retrieval.
+- [x] Test routing, repeat delivery, owner messages and ambiguous sends offline.
+- [x] Verify discovery, installation, privacy and catalog consistency.
+
+
 ## practice-loop
 
 Scope and constraints — Build a portable 30-day practice experiment under cadence.

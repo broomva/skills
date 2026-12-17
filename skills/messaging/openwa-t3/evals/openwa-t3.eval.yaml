@@ -1,0 +1,13 @@
+lens: openwa-t3
+should_fire:
+  - "/openwa-t3 for a project group"
+  - "Connect WhatsApp to T3 using the existing bridge"
+  - "The OpenWA webhook wakes up with no payload"
+  - "Quiero conectar WhatsApp con T3"
+  - "Enable owner messages for OpenWA thread replies"
+should_not_fire:
+  - "Send a WhatsApp document"
+  - "Pair a phone with WhatsApp"
+  - "Set up a payment webhook"
+  - "Connect Discord to a Claude Code thread"
+  - "Summarize last week's group messages"

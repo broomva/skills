@@ -2,7 +2,7 @@
 name: skills-catalog
 category: tooling
 description: >
-  Canonical reference inventory of the 125 agent skills in the broomva/skills monorepo,
+  Canonical reference inventory of the 126 agent skills in the broomva/skills monorepo,
   organized into 23 single-noun category buckets that mirror the skills/<category>/ directory
   layout, with a Remotion video showcase generator and X thread copy. Use when discovering
   available skills, browsing the full skills catalog, generating skills showcase content, or
@@ -28,7 +28,7 @@ Canonical inventory and showcase for the agent skills ecosystem.
 
 The full categorized reference lives in [references/skills-inventory.md](references/skills-inventory.md).
 
-125 skills across 23 category buckets (mirroring the `skills/<category>/` directory layout):
+126 skills across 23 category buckets (mirroring the `skills/<category>/` directory layout):
 
 | Category | Count | Key skills |
 |---|---|---|
@@ -46,7 +46,7 @@ The full categorized reference lives in [references/skills-inventory.md](referen
 | Finance & payments (`finance`) | 4 | finance-substrate, haima, investment-management |
 | Compute infrastructure (`compute`) | 5 | agentic-vps, colab-remote, remote-gpu |
 | Model runtimes (`models`) | 2 | bitnet, heretic-abliteration |
-| Messaging channels (`messaging`) | 2 | claude-code-channels, claude-remote-sessions |
+| Messaging channels (`messaging`) | 3 | claude-code-channels, claude-remote-sessions, openwa-t3 |
 | Robotics (`robotics`) | 2 | capx-agentic-robotics, orcahand |
 | Aerospace & RF (`aerospace`) | 2 | openrocket-sim, sdr-satellite |
 | Neuroscience & BCI (`neuroscience`) | 3 | tribe-v2-agent-alignment, tribe-v2-bci-applied, tribe-v2-neuroscience |
