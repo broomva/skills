@@ -60,6 +60,14 @@ MUTATIONS = (
      "anull", "test_stem_truncation_and_sidechain_pad"),
     ("gate failures still exit successfully", "return int(bool(failed))",
      "return 0", "test_cli_text_success_and_gate_failure"),
+    ("mono_fold gate always passes on phase-inverted stereo",
+     'gates["mono_fold"] = fold_db <= fold_limit + 1e-9',
+     'gates["mono_fold"] = True',
+     "test_mono_fold_and_small_speaker_gates_and_listen_room"),
+    ("small_speaker gate always passes on sub-bass-only mix",
+     'gates["small_speaker"] = drop_lu is not None and drop_lu <= sp_limit + 1e-9',
+     'gates["small_speaker"] = True',
+     "test_mono_fold_and_small_speaker_gates_and_listen_room"),
 )
 
 

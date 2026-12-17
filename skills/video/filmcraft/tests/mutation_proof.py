@@ -136,6 +136,20 @@ MUTATIONS: list[tuple[str, str, str, str, str]] = [
         "test_verify_against_and_check_flashes_gates",
     ),
     (
+        "verify --check-color skipped (Rec.709 color-header gate silently dropped)",
+        "scripts/filmcraft.py",
+        "    if check_color:",
+        "    if False:",
+        "test_verify_check_color_and_check_tempo_gates",
+    ),
+    (
+        "verify --check-tempo skipped (visual lull gate silently dropped)",
+        "scripts/filmcraft.py",
+        "    if check_tempo:",
+        "    if False:",
+        "test_verify_check_color_and_check_tempo_gates",
+    ),
+    (
         "verify --check-flashes skipped (WCAG 2.3.1 flash gate silently dropped)",
         "scripts/filmcraft.py",
         "    if check_flashes:",

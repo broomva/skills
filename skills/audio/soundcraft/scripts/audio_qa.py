@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from array import array
 from dataclasses import dataclass
+import html
 import json
 import math
 import os
@@ -26,6 +27,11 @@ MIN_MEDIAN_SNR_DB = 4.2
 MIN_P15_SNR_DB = 1.2
 MAX_STEM_SHORTFALL_S = 0.25
 MAX_PEAK_TIME_FRAC = 0.88
+DEFAULT_MAX_MONO_FOLD_DB = 6.0
+DEFAULT_MAX_SMALL_SPEAKER_DROP_LU = 8.0
+MONO_FOLD_MIN_POWER = 10 ** (-42.0 / 10.0)
+SMALL_SPEAKER_FILTER_STEREO = "pan=mono|c0=0.5*c0+0.5*c1,highpass=f=280,lowpass=f=6400"
+SMALL_SPEAKER_FILTER_MONO = "highpass=f=280,lowpass=f=6400"
 SNR_RATE = 48000
 DBFS_FLOOR = -120.0
 
@@ -227,6 +233,64 @@ def speech_snr(voice: Path, bed: Path) -> dict:
     }
 
 
+
+def mono_fold_loss(pcm: array, audio: Audio) -> tuple[float, float | None]:
+    """Worst stereo-to-mono fold-down power cancellation (dB) across 100 ms blocks.
+
+    Adapted from MIT-licensed Leonxlnx/cinetic (cinetic-studio listen.py).
+    Skips quiet blocks below -42 dBFS average stereo power; returns (0.0, None) for mono.
+    """
+    if audio.channels != 2:
+        return 0.0, None
+    block_frames = max(1, round(audio.rate * 0.1))
+    total_frames = len(pcm) // 2
+    worst_db = 0.0
+    worst_at: float | None = None
+    for start in range(0, total_frames, block_frames):
+        end = min(total_frames, start + block_frames)
+        n = end - start
+        if n <= 0:
+            continue
+        stereo_sq = 0.0
+        mono_sq = 0.0
+        for i in range(start * 2, end * 2, 2):
+            l = pcm[i]
+            r = pcm[i + 1]
+            stereo_sq += 0.5 * (l * l + r * r)
+            m = 0.5 * (l + r)
+            mono_sq += m * m
+        stereo_p = stereo_sq / n
+        if stereo_p <= MONO_FOLD_MIN_POWER:
+            continue
+        mono_p = mono_sq / n
+        loss_db = max(0.0, 10.0 * math.log10(stereo_p / max(mono_p, 1e-12)))
+        if loss_db > worst_db:
+            worst_db = loss_db
+            worst_at = round(start / audio.rate, 2)
+    return round(worst_db, 2), worst_at
+
+
+def small_speaker_loudness(path: Path, audio: Audio) -> dict[str, float]:
+    """Measure integrated LUFS and true peak through a 280-6400 Hz mono small-speaker monitor."""
+    filt = SMALL_SPEAKER_FILTER_STEREO if audio.channels >= 2 else SMALL_SPEAKER_FILTER_MONO
+    result = ffmpeg(
+        "-nostats", "-i", str(path), "-map", f"0:{audio.index}",
+        "-af", f"{filt},ebur128=peak=true:framelog=verbose", "-f", "null", "-",
+        loglevel="info",
+    )
+    report = result.stderr.decode(errors="replace").rsplit("Summary:", 1)[-1]
+    values = {}
+    for key, label_name, unit in (
+        ("small_speaker_lufs", "I", "LUFS"),
+        ("small_speaker_true_peak_dbtp", "Peak", "dBFS"),
+    ):
+        match = re.search(rf"^\s*{label_name}:\s+(\S+)\s+{unit}\b", report, re.MULTILINE)
+        if match is None:
+            raise UsageError(f"cannot read small-speaker {label_name} from FFmpeg ebur128 summary")
+        values[key] = float(match[1])
+    return values
+
+
 def check_stem(path: Path, expected_dur: float | None) -> dict:
     audio, _ = probe(path)
     pcm = decode(path, audio, floating=True)
@@ -253,6 +317,7 @@ def check(args: argparse.Namespace) -> int:
           for channel in range(audio.channels)]
     rms = dbfs(square_sum(pcm) / (len(pcm) * PCM_FULL_SCALE ** 2))
     peak_frac = peak_time(pcm, audio)
+    fold_db, fold_at = mono_fold_loss(pcm, audio)
     levels = loudness(args.media_path, audio)
     integrated, true_peak, lra = levels.values()
     gates = {
@@ -275,6 +340,8 @@ def check(args: argparse.Namespace) -> int:
         "dc_offset_by_channel": dc,
         "rms_dbfs": rms,
         "peak_time_frac": peak_frac,
+        "mono_fold_max_loss_db": fold_db,
+        "mono_fold_worst_at_s": fold_at,
     }
     if video is not None:
         metrics["video_duration_s"] = video.duration
@@ -287,6 +354,24 @@ def check(args: argparse.Namespace) -> int:
         gates["expected_duration"] = metrics["expected_delta_ms"] <= args.max_av_delta_ms + 1e-9
     if args.check_peak_window:
         gates["peak_window"] = peak_frac <= MAX_PEAK_TIME_FRAC
+    if args.check_mono_fold or args.max_mono_fold_db is not None:
+        fold_limit = DEFAULT_MAX_MONO_FOLD_DB if args.max_mono_fold_db is None else args.max_mono_fold_db
+        gates["mono_fold"] = fold_db <= fold_limit + 1e-9
+    if args.check_small_speaker or args.max_small_speaker_drop_lu is not None:
+        sp = small_speaker_loudness(args.media_path, audio)
+        sp_lufs = sp["small_speaker_lufs"]
+        drop_lu = round(integrated - sp_lufs, 2) if (math.isfinite(integrated) and math.isfinite(sp_lufs)) else None
+        metrics["small_speaker_lufs"] = sp_lufs if math.isfinite(sp_lufs) else None
+        metrics["small_speaker_true_peak_dbtp"] = (
+            sp["small_speaker_true_peak_dbtp"] if math.isfinite(sp["small_speaker_true_peak_dbtp"]) else None
+        )
+        metrics["small_speaker_drop_lu"] = drop_lu
+        sp_limit = (
+            DEFAULT_MAX_SMALL_SPEAKER_DROP_LU
+            if args.max_small_speaker_drop_lu is None
+            else args.max_small_speaker_drop_lu
+        )
+        gates["small_speaker"] = drop_lu is not None and drop_lu <= sp_limit + 1e-9
 
     if args.voice is not None:
         snr = speech_snr(args.voice, args.bed)
@@ -399,6 +484,156 @@ def pad_sidechain(args: argparse.Namespace) -> int:
     return 0
 
 
+
+
+def _render_listening_room_html(title: str, target_lufs: float, tracks: list[dict]) -> str:
+    safe_title = html.escape(title)
+    payload = json.dumps({"title": title, "target_lufs": target_lufs, "tracks": tracks}).replace("</", "<\\/")
+    return f"""<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self'">
+<title>{safe_title} · Soundcraft Listening Room</title>
+<style>
+:root{{color-scheme:dark;--bg:#0f1116;--card:#171b24;--ink:#f3f5f9;--mute:#96a0b5;--rule:#272f40;--accent:#5aa9ff;--warn:#f5b74f;--bad:#f87171}}
+*{{box-sizing:border-box}}body{{margin:0;padding:24px;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}}
+main{{max-width:960px;margin:0 auto}}h1{{margin:0 0 4px;font-size:18px}}p.sub{{margin:0 0 16px;color:var(--mute)}}
+.bar{{display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap}}
+button{{background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:8px;padding:7px 14px;cursor:pointer;font:inherit}}
+.grid{{display:grid;gap:10px}}.card{{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px}}
+.card.active{{border-color:var(--accent)}}.meta{{font:12px/1.4 ui-monospace,monospace;color:var(--mute)}}
+.warn{{color:var(--warn)}}.bad{{color:var(--bad)}}input[type=range]{{flex:1;min-width:180px}}
+</style></head><body><main>
+<h1>{safe_title}</h1>
+<p class="sub">Equal-loudness A/B audition ({target_lufs:.1f} LUFS matched). Keys: Space play/pause · 1-9 switch take.</p>
+<div class="bar"><button id="play">Play</button><input id="seek" type="range" min="0" max="100" step="0.05" value="0"><span id="clock" class="meta">0.00 s</span></div>
+<div id="list" class="grid"></div>
+</main><script>
+const DATA={payload};
+const els=DATA.tracks.map((t)=>{{const a=new Audio(t.file);a.preload="auto";return a;}});
+let cur=0,playing=false;
+const list=document.getElementById("list"),playBtn=document.getElementById("play"),seek=document.getElementById("seek"),clock=document.getElementById("clock");
+function render(){{
+  list.innerHTML="";
+  DATA.tracks.forEach((t,i)=>{{
+    const div=document.createElement("div");
+    div.className="card"+(i===cur?" active":"");
+    const foldCls=t.mono_fold_max_loss_db>6?"bad":(t.mono_fold_max_loss_db>3?"warn":"");
+    const info=document.createElement("div");
+    const strong=document.createElement("strong");
+    strong.textContent=`[${{i+1}}] ${{t.label}}`;
+    const meta=document.createElement("div");
+    meta.className="meta";
+    meta.textContent=`orig ${{t.original_lufs}} LUFS · matched ${{t.matched_lufs}} LUFS · peak ${{t.matched_true_peak_dbtp}} dBTP · `;
+    const foldSpan=document.createElement("span");
+    foldSpan.className=foldCls;
+    foldSpan.textContent=`mono fold -${{t.mono_fold_max_loss_db}} dB`;
+    meta.appendChild(foldSpan);
+    info.appendChild(strong);info.appendChild(meta);
+    const btn=document.createElement("button");
+    btn.textContent=i===cur?"Active":"Switch";
+    btn.onclick=()=>select(i);
+    div.appendChild(info);div.appendChild(btn);
+    list.appendChild(div);
+  }});
+}}
+function select(i){{
+  const t=els[cur].currentTime||0;
+  els[cur].pause();cur=i;els[cur].currentTime=Math.min(t,els[cur].duration||t);
+  if(playing)els[cur].play();
+  render();
+}}
+playBtn.onclick=()=>{{if(playing){{els[cur].pause();playing=false;playBtn.textContent="Play";}}else{{els[cur].play();playing=true;playBtn.textContent="Pause";}}}};
+seek.oninput=()=>{{const d=els[cur].duration||1;els[cur].currentTime=(parseFloat(seek.value)/100)*d;}};
+setInterval(()=>{{const a=els[cur];if(!a)return;clock.textContent=(a.currentTime||0).toFixed(2)+" s";if(a.duration)seek.value=String((a.currentTime/a.duration)*100);}},100);
+window.addEventListener("keydown",(e)=>{{if(e.code==="Space"){{e.preventDefault();playBtn.click();}}const n=parseInt(e.key,10);if(n>=1&&n<=els.length)select(n-1);}});
+render();
+</script></body></html>
+"""
+
+
+def listen(args: argparse.Namespace) -> int:
+    """Build a loudness-matched local A/B listening room (+ optional 280-6400 Hz mono speaker monitors).
+
+    Adapted from MIT-licensed Leonxlnx/cinetic (cinetic-studio listen.py).
+    """
+    if not (-40.0 <= args.lufs <= -6.0):
+        raise UsageError("--lufs must be between -40 and -6 LUFS")
+    out_dir: Path = args.out
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tracks: list[dict] = []
+    for idx, src in enumerate(args.inputs, start=1):
+        audio, _ = probe(src)
+        orig = loudness(src, audio)
+        orig_lufs = orig["integrated_lufs"]
+        if not math.isfinite(orig_lufs):
+            raise UsageError(f"cannot measure finite loudness for {src}")
+        gain_db = args.lufs - orig_lufs
+        pcm = decode(src, audio, floating=True)
+        fold_db, fold_at = mono_fold_loss(pcm, audio)
+
+        wav_name = f"take-{idx}.wav"
+        wav_path = out_dir / wav_name
+        write_output(
+            src, wav_path, "-i", str(src), "-map", f"0:{audio.index}",
+            "-af", f"volume={gain_db:+.3f}dB,alimiter=limit=0.891:attack=5:release=50",
+            "-ar", "48000", "-ac", str(audio.channels), "-c:a", "pcm_s16le",
+        )
+        matched_audio, _ = probe(wav_path)
+        matched = loudness(wav_path, matched_audio)
+        label_name = src.stem
+        def _opt(val: float) -> float | None:
+            return round(val, 2) if math.isfinite(val) else None
+
+        tracks.append({
+            "id": f"take-{idx}",
+            "label": label_name,
+            "file": wav_name,
+            "speaker": False,
+            "original_lufs": _opt(orig_lufs),
+            "matched_lufs": _opt(matched["integrated_lufs"]),
+            "matched_true_peak_dbtp": _opt(matched["true_peak_dbtp"]),
+            "mono_fold_max_loss_db": fold_db,
+            "mono_fold_worst_at_s": fold_at,
+        })
+
+        if args.speaker:
+            sp_orig = small_speaker_loudness(src, audio)
+            sp_lufs = sp_orig["small_speaker_lufs"]
+            # Do not apply massive gain if mono fold-down collapsed the signal to silence.
+            sp_gain_db = (args.lufs - sp_lufs) if (math.isfinite(sp_lufs) and sp_lufs > -60.0) else 0.0
+            filt = SMALL_SPEAKER_FILTER_STEREO if audio.channels >= 2 else SMALL_SPEAKER_FILTER_MONO
+            sp_name = f"take-{idx}-speaker.wav"
+            sp_path = out_dir / sp_name
+            write_output(
+                src, sp_path, "-i", str(src), "-map", f"0:{audio.index}",
+                "-af", f"{filt},volume={sp_gain_db:+.3f}dB,alimiter=limit=0.891:attack=5:release=50",
+                "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le",
+            )
+            sp_m_audio, _ = probe(sp_path)
+            sp_matched = loudness(sp_path, sp_m_audio)
+            tracks.append({
+                "id": f"take-{idx}-speaker",
+                "label": f"{label_name} · Small speaker",
+                "file": sp_name,
+                "speaker": True,
+                "original_lufs": _opt(sp_lufs),
+                "matched_lufs": _opt(sp_matched["integrated_lufs"]),
+                "matched_true_peak_dbtp": _opt(sp_matched["true_peak_dbtp"]),
+                "mono_fold_max_loss_db": 0.0,
+                "mono_fold_worst_at_s": None,
+            })
+
+    index_path = out_dir / "index.html"
+    index_path.write_text(_render_listening_room_html(args.title, args.lufs, tracks), encoding="utf-8")
+    manifest = {"index": str(index_path), "target_lufs": args.lufs, "tracks": tracks}
+    if args.json:
+        print(json.dumps(manifest, indent=2, allow_nan=False))
+    else:
+        print(index_path)
+    return 0
+
+
 def finite(value: str) -> float:
     number = float(value)
     if not math.isfinite(number):
@@ -436,6 +671,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     qa.add_argument("--bed", type=Path)
     qa.add_argument("--stem", type=Path, action="append", default=[])
     qa.add_argument("--check-peak-window", action="store_true")
+    qa.add_argument("--check-mono-fold", action="store_true")
+    qa.add_argument("--max-mono-fold-db", type=nonnegative)
+    qa.add_argument("--check-small-speaker", action="store_true")
+    qa.add_argument("--max-small-speaker-drop-lu", type=nonnegative)
     qa.add_argument("--json", action="store_true")
     qa.set_defaults(handler=check)
 
@@ -449,6 +688,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     pad.add_argument("bed_out", type=Path)
     pad.add_argument("--pad-s", type=nonnegative, default=1.0)
     pad.set_defaults(handler=pad_sidechain)
+
+    lis = sub.add_parser("listen", help="build a loudness-matched local A/B listening room (+ small-speaker monitor)")
+    lis.add_argument("inputs", nargs="+", type=Path)
+    lis.add_argument("--out", type=Path, required=True)
+    lis.add_argument("--lufs", type=finite, default=-16.0)
+    lis.add_argument("--speaker", action="store_true", help="also render 280-6400 Hz mono small-speaker monitor WAVs")
+    lis.add_argument("--title", default="A/B Audition")
+    lis.add_argument("--json", action="store_true")
+    lis.set_defaults(handler=listen)
 
     args = parser.parse_args(argv)
     if args.command == "check":
@@ -473,6 +721,8 @@ def main(argv: list[str] | None = None) -> int:
                 setattr(args, name, path.absolute())
         if args.command == "check":
             args.stem = [path.absolute() for path in args.stem]
+        if args.command == "listen":
+            args.inputs = [path.absolute() for path in args.inputs]
         return args.handler(args)
     except (UsageError, OSError) as exc:
         print(f"audio_qa: {exc}", file=sys.stderr)

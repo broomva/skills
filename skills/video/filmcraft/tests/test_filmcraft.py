@@ -1012,3 +1012,59 @@ def test_verify_against_and_check_flashes_gates(tmp_path: Path) -> None:
     assert rc_err == 2 and r_err["ok"] is False
     assert "finish_gap" in r_err["errored_gates"]
 
+
+
+def test_verify_check_color_and_check_tempo_gates(tmp_path: Path) -> None:
+    def _w(p: Path, code: str) -> None:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(code, encoding="utf-8")
+
+    skills_root = tmp_path / "skills"
+    _w(
+        skills_root / "motion-lab/scripts/video_qa.py",
+        """import json, sys
+cmd = sys.argv[1]
+if cmd == "grade":
+    print(json.dumps({"pass": True}))
+    sys.exit(0)
+if cmd == "color":
+    ok = "bad_color" not in sys.argv[2]
+    print(json.dumps({"pass": ok}))
+    sys.exit(0 if ok else 1)
+if cmd == "tempo":
+    ok = "lull" not in sys.argv[2]
+    print(json.dumps({"pass": ok}))
+    sys.exit(0 if ok else 1)
+sys.exit(2)
+""",
+    )
+    _w(
+        skills_root / "soundcraft/scripts/audio_qa.py",
+        'import json, sys\nprint(json.dumps({"passed": True}))\nsys.exit(0)\n',
+    )
+
+    good = tmp_path / "good.mp4"
+    bad_color = tmp_path / "bad_color.mp4"
+    bad_lull = tmp_path / "good_lull.mp4"
+    _make_shaded_ref_mp4(good)
+    _make_shaded_ref_mp4(bad_color)
+    _make_shaded_ref_mp4(bad_lull)
+
+    r_ok, rc_ok = filmcraft.run_verify(
+        good, skills_root=skills_root, check_color=True, check_tempo=True
+    )
+    assert rc_ok == 0 and r_ok["ok"] is True
+    assert r_ok["gates"]["color_headers"]["passed"] is True
+    assert r_ok["gates"]["tempo_lull"]["passed"] is True
+
+    r_col, rc_col = filmcraft.run_verify(
+        bad_color, skills_root=skills_root, check_color=True
+    )
+    assert rc_col == 1 and r_col["ok"] is False
+    assert "color_headers" in r_col["failed_gates"]
+
+    r_tmp, rc_tmp = filmcraft.run_verify(
+        bad_lull, skills_root=skills_root, check_tempo=True, max_lull_s=1.5
+    )
+    assert rc_tmp == 1 and r_tmp["ok"] is False
+    assert "tempo_lull" in r_tmp["failed_gates"]
