@@ -1,0 +1,23 @@
+name: test-openwa-t3
+on:
+  pull_request:
+    paths:
+      - 'skills/messaging/openwa-t3/**'
+      - '.github/workflows/test-openwa-t3.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'skills/messaging/openwa-t3/**'
+      - '.github/workflows/test-openwa-t3.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -B -m unittest discover -s skills/messaging/openwa-t3/tests -v

@@ -1,0 +1,110 @@
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import relay
+
+CFG = dict(session="demo", chat="studio", keyword="Orbit", owner=False,
+           since=1, bridge=[sys.executable])
+
+
+def message(**changes):
+    row = dict(sessionId="demo", chatId="studio", type="text", body="orbit, ideas?",
+               direction="incoming", timestamp=int(time.time()), waMessageId="sample")
+    return {**row, **changes}
+
+
+class Relay(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.rows = [message()]
+        self.sent = []
+        self.item = {"message_id": "sample", "text": "Orbit, here is an idea"}
+
+    def bridge(self, c, name, **args):
+        self.assertEqual(c["chat"], "studio")
+        if name == "MessageList":
+            return {"messages": self.rows}
+        self.assertEqual(name, "MessageReply")
+        self.sent.append(args)
+        return {"messageId": "receipt"}
+
+    def act(self, action, **cfg):
+        return relay.run({**CFG, **cfg}, self.db, action, self.item, self.bridge)
+
+    def test_scope_and_filter_types(self):
+        p = self.act("plan")
+        self.assertEqual(p["openwa"]["filters"]["conditions"][0]["value"], ["studio"])
+        self.assertEqual(p["openwa"]["filters"]["conditions"][1]["value"], ["text"])
+        self.assertEqual(p["openwa"]["events"], ["message.received"])
+        self.assertFalse(p["t3"]["freshSession"])
+        self.assertFalse(p["t3"]["enabled"])
+        self.assertEqual(p["t3"]["schedule"]["dedupe"]["replayKey"], "{{body.data.id}}")
+        self.assertIn("message.sent", self.act("plan", owner=True)["openwa"]["events"])
+        with self.assertRaises(ValueError):
+            self.act("plan", owner="false")
+
+    def test_ineligible(self):
+        now = int(time.time())
+        for change in [dict(body="an orbit"), dict(body="orbits"), dict(type="image"),
+                       dict(direction="outgoing"), dict(timestamp=now-901), dict(timestamp=now+5),
+                       dict(status="revoked"), dict(waMessageId=""), dict(body=None)]:
+            with self.subTest(change=change):
+                self.assertFalse(relay.eligible(CFG, message(**change), now))
+        self.assertFalse(relay.eligible(dict(CFG, since=now+5), message(), now))
+
+    def test_mixed_chat_fails_closed(self):
+        for bad in [message(chatId="elsewhere"), message(sessionId="foreign")]:
+            self.rows = [message(), bad]
+            with self.assertRaises(ValueError):
+                self.act("reply")
+        self.assertFalse(self.sent)
+
+    def test_wake_without_payload(self):
+        self.rows *= 2
+        self.assertEqual(len(self.act("pending")), 1)
+        self.assertEqual(self.act("reply"), "sent")
+        self.assertEqual(self.act("reply"), "duplicate")
+        self.assertEqual(self.act("pending"), [])
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[0]["quotedMessageId"], "sample")
+
+    def test_owner_and_loop(self):
+        self.rows = [message(direction="outgoing")]
+        self.assertEqual(self.act("reply"), "rejected")
+        self.assertEqual(self.act("reply", owner=True), "sent")
+        self.rows = [message(direction="outgoing", body=self.sent[0]["text"], waMessageId="echo")]
+        self.assertEqual(self.act("pending", owner=True), [])
+
+    def test_revalidate(self):
+        self.assertTrue(self.act("pending"))
+        self.rows.clear()
+        self.assertEqual(self.act("reply"), "rejected")
+        self.assertFalse(self.sent)
+
+    def test_ambiguous_delivery(self):
+        def timeout(c, name, **args):
+            if name == "MessageReply":
+                raise TimeoutError
+            return self.bridge(c, name, **args)
+        with self.assertRaises(TimeoutError):
+            relay.run(CFG, self.db, "reply", self.item, timeout)
+        self.assertEqual(self.act("reply"), "duplicate")
+        self.assertFalse(self.sent)
+
+    def test_no_caller_destination(self):
+        self.item["chatId"] = "elsewhere"
+        self.assertEqual(self.act("reply"), "rejected")
+        self.assertFalse(self.sent)
+
+
+if __name__ == "__main__":
+    unittest.main()

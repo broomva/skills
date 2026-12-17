@@ -1,0 +1,198 @@
+"""One private deployment per directory. Uses an existing JSON-lines MCP bridge."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+from threading import Timer
+import time
+
+WINDOW = 900
+MARKER = "↩ "
+LIMIT = 100
+
+
+def validate(c):
+    required = {"session", "chat", "keyword", "owner", "bridge", "since"}
+    if set(c) != required or type(c["owner"]) is not bool:
+        raise ValueError
+    if not all(isinstance(c[k], str) and c[k].strip() == c[k] and c[k]
+               for k in ("chat", "session", "keyword")):
+        raise ValueError
+    if not re.fullmatch(r"[\w-]{2,40}", c["keyword"]) or type(c["since"]) is not int or c["since"] <= 0:
+        raise ValueError
+    if not isinstance(c["bridge"], list) or not c["bridge"] or not all(
+            isinstance(v, str) and v for v in c["bridge"]) or not Path(c["bridge"][0]).is_absolute():
+        raise ValueError
+    return c
+
+
+def plan(c):
+    events = ["message.received"]
+    conditions = [
+        dict(field="chatId", operator="is", value=[c["chat"]]),
+        dict(field="type", operator="is", value=["text"]),
+        dict(field="body", operator="contains", value=c["keyword"], caseSensitive=False),
+    ]
+    if c["owner"]:
+        events.append("message.sent")
+    else:
+        conditions.append(dict(field="fromMe", operator="is", value=False))
+    schedule = dict(
+        type="webhook", maxDeliveryAgeMinutes=WINDOW // 60,
+        signature=dict(header="X-OpenWA-Signature", encoding="hex", prefix="sha256="),
+        dedupe=dict(replayKey="{{body.data.id}}"),
+        filters=[
+            dict(path="body.event", op="in", value=events),
+            dict(path="body.sessionId", op="equals", value=c["session"]),
+            dict(path="body.data.chatId", op="equals", value=c["chat"]),
+            dict(path="body.data.type", op="equals", value="text"),
+            dict(path="body.data.id", op="exists"),
+        ])
+    return dict(openwa=dict(events=events, filters=dict(conditions=conditions)),
+                t3=dict(bindToCurrentThread=True, freshSession=False, enabled=False,
+                        schedule=schedule))
+
+
+def call(c, name, **args):
+    requests = [
+        dict(id=1, method="initialize", params=dict(protocolVersion="2025-03-26",
+             capabilities={}, clientInfo=dict(name="openwa-t3", version="1"))),
+        dict(method="notifications/initialized", params={}),
+        dict(id=2, method="tools/call", params=dict(name=name,
+             arguments=dict(sessionId=c["session"], chatId=c["chat"], **args))),
+    ]
+    wire = [json.dumps(dict(jsonrpc="2.0", **r)) + "\n" for r in requests]
+    with subprocess.Popen(c["bridge"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8") as proc:
+        timer = Timer(60, proc.kill)
+        timer.start()
+        try:
+            proc.stdin.write(wire[0])
+            proc.stdin.flush()
+            for line in proc.stdout:
+                reply = json.loads(line)
+                if type(reply.get("id")) is int and reply["id"] == 1:
+                    init = reply.get("result") or {}
+                    if ("error" in reply or init.get("protocolVersion") != requests[0]["params"]["protocolVersion"]
+                            or not isinstance(init.get("capabilities", {}).get("tools"), dict)):
+                        raise RuntimeError
+                    break
+            else:
+                raise RuntimeError
+            stdout, _ = proc.communicate("".join(wire[1:]))
+            if proc.returncode:
+                raise RuntimeError
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            timer.cancel()
+    for line in stdout.splitlines():
+        reply = json.loads(line)
+        if reply.get("id") != 2:
+            continue
+        data = reply["result"]
+        if data.get("isError"):
+            raise RuntimeError
+        for item in data["content"]:
+            text = item.get("text") or base64.b64decode(
+                item.get("resource", {}).get("blob", "")).decode()
+            if text.lstrip().startswith("{"):
+                obj = json.loads(text)
+                if obj.get("success") is False:
+                    raise RuntimeError
+                if "messages" in obj or "messageId" in obj:
+                    return obj
+    raise RuntimeError
+
+
+def eligible(c, m, now):
+    body, mid, stamp = (m.get(k) for k in ("body", "waMessageId", "timestamp"))
+    directions = ("incoming", "outgoing") if c["owner"] else ("incoming",)
+    return (m.get("chatId") == c["chat"] and m.get("sessionId") == c["session"]
+            and m.get("type") == "text" and m.get("direction") in directions
+            and m.get("status") != "revoked" and type(stamp) is int
+            and max(c["since"], now - WINDOW) <= stamp <= now
+            and isinstance(mid, str) and 0 < len(mid) <= 256
+            and isinstance(body, str) and not body.startswith(MARKER)
+            and bool(re.match(re.escape(c["keyword"]) + r"(?:[\s,:.!?¿¡]|$)", body, re.I)))
+
+
+def digest(c, mid):
+    return hashlib.sha256(json.dumps([c["session"], c["chat"], mid]).encode()).hexdigest()
+
+
+def run(c, db, action, item=None, transport=call):
+    validate(c)
+    if action == "plan":
+        return plan(c)
+    if action not in ("check", "pending", "reply"):
+        raise ValueError
+    rows = transport(c, "MessageList", limit=LIMIT)["messages"]
+    if not isinstance(rows, list) or any(
+            m.get("sessionId") != c["session"] or m.get("chatId") != c["chat"] for m in rows):
+        raise ValueError
+    if action == "check":
+        return {"read": True, "scopeObserved": bool(rows), "windowFull": len(rows) >= LIMIT}
+    now = int(time.time())
+    with db:
+        db.execute("CREATE TABLE IF NOT EXISTS ledger (k TEXT PRIMARY KEY, state TEXT, stamp INTEGER)")
+        db.execute("DELETE FROM ledger WHERE stamp < ?", (now - 86400,))
+    valid = {}
+    for m in rows:
+        if eligible(c, m, now):
+            valid[m["waMessageId"]] = m
+    if action == "pending":
+        seen = {k for k, in db.execute("SELECT k FROM ledger")}
+        return [dict(message_id=mid, question=m["body"][:3000])
+                for mid, m in sorted(valid.items(), key=lambda pair: pair[1]["timestamp"])
+                if digest(c, mid) not in seen]
+    if set(item) != {"message_id", "text"} or item["message_id"] not in valid:
+        return "rejected"
+    text = item["text"]
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 2400:
+        return "rejected"
+    mid = item["message_id"]
+    key = digest(c, mid)
+    with db:
+        if not db.execute("INSERT OR IGNORE INTO ledger VALUES (?, 'pending', ?)",
+                          (key, now)).rowcount:
+            return "duplicate"
+    result = transport(c, "MessageReply", quotedMessageId=mid, text=MARKER + text.strip())
+    if not result.get("messageId"):
+        return "unconfirmed"
+    with db:
+        db.execute("UPDATE ledger SET state='sent' WHERE k=?", (key,))
+    return "sent"
+
+
+def main():
+    os.umask(0o077)
+    _, action, config = sys.argv
+    path = Path(config).resolve(strict=True)
+    if os.name == "posix" and any(p.stat().st_mode & 0o077 for p in (path, path.parent)):
+        raise PermissionError
+    c = validate(json.loads(path.read_text(encoding="utf-8")))
+    if action == "plan":
+        with (path.parent / "plan.json").open("x", encoding="utf-8") as f:
+            json.dump(plan(c), f, indent=2)
+        print("Private plan written next to config")
+        return
+    db = sqlite3.connect(path.parent / "ledger.sqlite")
+    try:
+        result = run(c, db, action, json.load(sys.stdin) if action == "reply" else None)
+        print(json.dumps(result))
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        sys.exit("Check private configuration, bridge and ledger. Do not retry an uncertain send. "
+                 + type(error).__name__)

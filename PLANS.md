@@ -1,5 +1,18 @@
 # PLANS.md
 
+## openwa-t3
+
+- [x] Require successful MCP initialization before any tool call and reproduce rejection with a synthetic bridge.
+
+- [x] Separate optional public research and calculations from messaging permissions and test the task template.
+
+Package one-chat WhatsApp replies via an existing OpenWA bridge and signed T3 webhooks. Keep all deployments, message contents and credentials outside the skill.
+
+- [x] Check the existing messaging catalog and separate event delivery from retrieval.
+- [x] Test routing, repeat delivery, owner messages and ambiguous sends offline.
+- [x] Verify discovery, installation, privacy and catalog consistency.
+
+
 ## practice-loop
 
 Scope and constraints — Build a portable 30-day practice experiment under cadence.

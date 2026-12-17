@@ -1,0 +1,74 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+CFG = dict(session="demo", chat="studio", keyword="Orbit", owner=False,
+           since=1, bridge=[sys.executable])
+
+
+def message(**changes):
+    row = dict(sessionId="demo", chatId="studio", type="text", body="orbit, ideas?",
+               direction="incoming", timestamp=int(time.time()), waMessageId="sample")
+    return {**row, **changes}
+
+
+class Integration(unittest.TestCase):
+    def test_failed_initialization_stops_before_tool_call(self):
+        import relay
+        with tempfile.TemporaryDirectory() as d:
+            bridge = Path(d) / "reject.py"
+            bridge.write_text("""import json, sys
+from pathlib import Path
+assert json.loads(input())["method"] == "initialize"
+print(json.dumps({"id":1,"error":{"code":-32603,"message":"unavailable"}}), flush=True)
+for line in sys.stdin:
+    if json.loads(line)["method"] == "tools/call":
+        Path(__file__).with_suffix(".called").touch()
+""")
+            config = dict(CFG, bridge=[sys.executable, str(bridge)])
+            with self.assertRaises(RuntimeError):
+                relay.call(config, "MessageReply", quotedMessageId="sample", text="Hello")
+            self.assertFalse(bridge.with_suffix(".called").exists())
+
+    def test_cli_existing_stdio_bridge(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            bridge = folder / "fake.py"
+            bridge.write_text('''import json, sys, base64
+a = json.loads(input())
+print(json.dumps({"id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}}), flush=True)
+b,c = [json.loads(line) for line in sys.stdin]
+assert a["method"]=="initialize" and b["method"]=="notifications/initialized"
+args=c["params"]["arguments"]
+assert args["sessionId"]=="demo" and args["chatId"]=="studio"
+if c["params"]["name"]=="MessageList":
+    data={"messages":[ROW]}
+else:
+    assert c["params"]["name"]=="MessageReply" and args["quotedMessageId"]=="sample"
+    data={"messageId":"ack"}
+blob=base64.b64encode(json.dumps(data).encode()).decode()
+print(json.dumps({"id":2,"result":{"content":[{"resource":{"blob":blob}}]}}))
+'''.replace("[ROW]", repr([message()])))
+            config = folder / "config.json"
+            config.write_text(json.dumps(dict(CFG, bridge=[sys.executable, str(bridge)])))
+            config.chmod(0o600)
+            def invoke(action):
+                return subprocess.check_output([sys.executable, str(ROOT / "scripts/relay.py"),
+                                               action, str(config)], input=json.dumps(dict(message_id="sample", text="Hello")), text=True)
+            self.assertNotIn("studio", invoke("plan"))
+            self.assertTrue(json.loads(invoke("check"))["scopeObserved"])
+            self.assertEqual(json.loads(invoke("pending"))[0]["message_id"], "sample")
+            self.assertEqual(json.loads(invoke("reply")), "sent")
+            self.assertEqual(json.loads(invoke("reply")), "duplicate")
+            self.assertEqual(json.loads(invoke("pending")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
