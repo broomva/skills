@@ -83,11 +83,12 @@ print(sys.argv[1], flush=True)
                         result["content"].append(None)
                     response = json.dumps({"jsonrpc": "2.0", "id": 2, "result": result})
                     config = dict(CFG, bridge=[sys.executable, str(bridge), response])
-                    item = {"message_id": mid, "text": "Hello"}
+                    row = message(waMessageId=mid)
+                    item = {"message_id": mid, "version": relay.question_version(config, row), "text": "Hello"}
 
                     def transport(c, name, **args):
                         if name == "MessageList":
-                            return {"messages": [message(waMessageId=mid)]}
+                            return {"messages": [row]}
                         return relay.call(c, name, **args)
 
                     with self.assertRaises(RuntimeError):
@@ -141,13 +142,16 @@ assert sys.stdin.read() == ""
             config = folder / "config.json"
             config.write_text(json.dumps(dict(CFG, bridge=[sys.executable, str(bridge)])))
             config.chmod(0o600)
+            item = {"message_id": "sample", "text": "Hello"}
             def invoke(action):
                 return subprocess.check_output([sys.executable, str(ROOT / "scripts/relay.py"),
-                                               action, str(config)], input=json.dumps(dict(message_id="sample", text="Hello")), text=True)
+                                               action, str(config)], input=json.dumps(item), text=True)
             self.assertNotIn("studio", invoke("plan"))
             self.assertTrue(json.loads(invoke("check"))["scopeObserved"])
             self.assertFalse((folder / "ledger.sqlite").exists())
-            self.assertEqual(json.loads(invoke("pending"))[0]["message_id"], "sample")
+            pending = json.loads(invoke("pending"))[0]
+            self.assertEqual(pending["message_id"], "sample")
+            item["version"] = pending["version"]
             self.assertEqual(json.loads(invoke("reply")), "sent")
             self.assertEqual(json.loads(invoke("reply")), "duplicate")
             self.assertEqual(json.loads(invoke("pending")), [])

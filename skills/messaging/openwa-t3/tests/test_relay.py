@@ -24,7 +24,8 @@ class Relay(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.rows = [message()]
         self.sent = []
-        self.item = {"message_id": "sample", "text": "Orbit, here is an idea"}
+        self.item = {"message_id": "sample", "text": "Orbit, here is an idea",
+                     "version": relay.question_version(CFG, self.rows[0])}
 
     def bridge(self, c, name, **args):
         self.assertEqual(c["chat"], "studio")
@@ -77,9 +78,30 @@ class Relay(unittest.TestCase):
     def test_owner_and_loop(self):
         self.rows = [message(direction="outgoing")]
         self.assertEqual(self.act("reply"), "rejected")
+        self.item["version"] = self.act("pending", owner=True)[0]["version"]
         self.assertEqual(self.act("reply", owner=True), "sent")
         self.rows = [message(direction="outgoing", body=self.sent[0]["text"], waMessageId="echo")]
         self.assertEqual(self.act("pending", owner=True), [])
+
+    def test_edited_question(self):
+        original = self.act("pending")[0]
+        self.rows[0]["body"] = "Orbit, what time do we close?"
+        self.assertEqual(self.act("reply"), "rejected")
+        self.assertFalse(self.sent)
+        edited = self.act("pending")[0]
+        self.assertNotEqual(original["version"], edited["version"])
+        self.item["version"] = edited["version"]
+        self.assertEqual(self.act("reply"), "sent")
+        self.rows[0]["body"] = "Orbit, edited again"
+        self.assertEqual(self.act("pending"), [])
+
+    def test_version_required_and_conflicts_rejected(self):
+        del self.item["version"]
+        self.assertEqual(self.act("reply"), "rejected")
+        self.rows.append(message(body="Orbit, revised"))
+        with self.assertRaises(ValueError):
+            self.act("pending")
+        self.assertFalse(self.sent)
 
     def test_revalidate(self):
         self.assertTrue(self.act("pending"))
@@ -101,6 +123,7 @@ class Relay(unittest.TestCase):
         for receipt in (True, "  ", 42, None):
             with self.subTest(receipt=receipt):
                 self.item["message_id"] = self.rows[0]["waMessageId"] = str(receipt)
+                self.item["version"] = relay.question_version(CFG, self.rows[0])
 
                 def transport(c, name, **args):
                     if name == "MessageReply":

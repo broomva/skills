@@ -159,6 +159,11 @@ def digest(c, mid):
     return hashlib.sha256(json.dumps([c["session"], c["chat"], mid]).encode()).hexdigest()
 
 
+def question_version(c, m):
+    fields = [c["session"], c["chat"], m["waMessageId"], m["direction"], m["timestamp"], m["body"]]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
 def run(c, db, action, item=None, transport=call):
     validate(c)
     if action == "plan":
@@ -178,14 +183,19 @@ def run(c, db, action, item=None, transport=call):
     valid = {}
     for m in rows:
         if eligible(c, m, now):
-            valid[m["waMessageId"]] = m
+            mid = m["waMessageId"]
+            if mid in valid and question_version(c, valid[mid]) != question_version(c, m):
+                raise ValueError
+            valid[mid] = m
     if action == "pending":
         seen = {k for k, in db.execute("SELECT k FROM ledger")}
-        return [dict(message_id=mid, question=m["body"][:3000])
+        return [dict(message_id=mid, version=question_version(c, m), question=m["body"][:3000])
                 for mid, m in sorted(valid.items(), key=lambda pair: pair[1]["timestamp"])
                 if digest(c, mid) not in seen]
-    if (not isinstance(item, dict) or set(item) != {"message_id", "text"}
+    if (not isinstance(item, dict) or set(item) != {"message_id", "version", "text"}
             or not isinstance(item["message_id"], str) or item["message_id"] not in valid):
+        return "rejected"
+    if item["version"] != question_version(c, valid[item["message_id"]]):
         return "rejected"
     text = item["text"]
     if not isinstance(text, str) or not text.strip() or len(text) > 2400:

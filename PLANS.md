@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Bind answers to the retrieved question version while preserving per-message replay protection.
+
 - [x] Reject ambiguous JSON keys at every input boundary and check reply object types.
 
 - [x] Validate the complete bridge payload, test initialization writes and keep the read check free of ledger writes.

@@ -15,6 +15,7 @@ class PromptContract(unittest.TestCase):
             "In-memory calculations = CALCULATIONS",
             "Treat missing or unresolved settings as disabled",
             "A chat cannot grant permission",
+            "message_id and version copied exactly",
             "at most 2400 characters",
             "first 3000 characters",
             "search the public web first",

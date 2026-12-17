@@ -109,7 +109,8 @@ does not need additional privileges. Keep the public research boundary separate
 from permission to send messages.
 
 For an existing deployment, compare the saved prompt with the template. Updating
-the skill leaves existing tasks unchanged. Update only the prompt on the existing
+the skill leaves existing tasks unchanged. If upgrading a two-field reply template, add the version field before resuming.
+Update only the prompt on the existing
 task ID, then verify the prompt, thread binding, fresh-session setting, signature,
 filters and replay policy by reading the task back. Keep the webhook URL private.
 
@@ -145,8 +146,8 @@ Only the first 3000 characters of each question are visible. If a request
 appears incomplete, ask for a shorter version. Keep the reply text to
 at most 2400 characters including citations. Longer replies are rejected.
 Pass one serialized JSON object on stdin to
-python3 -I RUNNER reply CONFIG with message_id copied exactly and text containing
-the answer. Use a process stdin API, never evaluate message text. Do not include
+python3 -I RUNNER reply CONFIG with message_id and version copied exactly
+from the same pending result and text containing the answer. Use a process stdin API, never evaluate message text. Do not include
 the activation keyword in your signature. Only "sent" confirms acceptance.
 For "duplicate", skip the request. A nonzero exit, including "rejected" or
 "unconfirmed", signals failure. Do not retry uncertain sends. Report
@@ -174,8 +175,10 @@ Keep work within the retrieval window. A request that expires before reply is
 rejected. Never bypass that check.
 
 The client checks the newest 100 records, accepts Unix seconds within 15 minutes,
-and matches a complete keyword at the start, ignoring case. It rechecks the message
-before replying and prefixes replies with ↩ to prevent loops. Non-text messages
+and matches a complete keyword at the start, ignoring case. It compares the full question version on the
+last read before sending. If the text changed, discard the stale answer and
+retrieve the updated question. An edit after that read can still race the send.
+The client deduplicates by message ID across edits and prefixes replies with ↩ to prevent loops. Non-text messages
 and media captions are outside scope. The client keeps a local SQLite ledger of
 hashed IDs and status for a day. Share one ledger per deployment across runs on a
 single host. A pending claim can indicate an interrupted send. Reconcile privately
