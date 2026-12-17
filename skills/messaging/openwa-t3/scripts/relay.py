@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -23,12 +24,19 @@ def decode_json(text):
             raise ValueError("Duplicate JSON key")
         return obj
 
-    return json.loads(text, object_pairs_hook=unique_object)
+    def finite_number(token):
+        number = float(token)
+        if not math.isfinite(number):
+            raise ValueError("Non-finite JSON number")
+        return number
+
+    return json.loads(text, object_pairs_hook=unique_object,
+                      parse_constant=finite_number, parse_float=finite_number)
 
 
 def validate(c):
     required = {"session", "chat", "keyword", "owner", "bridge", "since"}
-    if set(c) != required or type(c["owner"]) is not bool:
+    if not isinstance(c, dict) or set(c) != required or type(c["owner"]) is not bool:
         raise ValueError
     if not all(isinstance(c[k], str) and c[k].strip() == c[k] and c[k]
                for k in ("chat", "session", "keyword")):
@@ -144,12 +152,17 @@ def tool_payload(data, name):
     return payload
 
 
+def valid_status(m):
+    return "status" not in m or (isinstance(m["status"], str)
+                                 and re.fullmatch(r"[a-z][a-z0-9_-]*", m["status"]) is not None)
+
+
 def eligible(c, m, now):
     body, mid, stamp = (m.get(k) for k in ("body", "waMessageId", "timestamp"))
     directions = ("incoming", "outgoing") if c["owner"] else ("incoming",)
     return (m.get("chatId") == c["chat"] and m.get("sessionId") == c["session"]
             and m.get("type") == "text" and m.get("direction") in directions
-            and m.get("status") != "revoked" and type(stamp) is int
+            and valid_status(m) and m.get("status") != "revoked" and type(stamp) is int
             and max(c["since"], now - WINDOW) <= stamp <= now
             and isinstance(mid, str) and 0 < len(mid) <= 256
             and isinstance(body, str) and not body.startswith(MARKER)
@@ -170,7 +183,7 @@ def checked_messages(c, rows):
         raise ValueError
     messages = {}
     for m in rows:
-        if (not isinstance(m, dict) or m.get("sessionId") != c["session"]
+        if (not isinstance(m, dict) or not valid_status(m) or m.get("sessionId") != c["session"]
                 or m.get("chatId") != c["chat"] or m.get("direction") not in ("incoming", "outgoing")
                 or not isinstance(m.get("type"), str) or not m["type"].strip()
                 or type(m.get("timestamp")) is not int or m["timestamp"] <= 0

@@ -167,6 +167,21 @@ class Relay(unittest.TestCase):
                 self.assertEqual(self.act("reply"), "rejected")
         self.assertFalse(self.sent)
 
+    def test_invalid_message_status(self):
+        for status in ({}, [], True, 0, None, "", " revoked", "REVOKED"):
+            self.rows[0]["status"] = status
+            for action in ("check", "pending", "reply"):
+                with self.subTest(status=status, action=action), self.assertRaises(ValueError):
+                    self.act(action)
+        self.assertFalse(self.sent)
+
+    def test_nonfinite_json(self):
+        for token in ("NaN", "Infinity", "-Infinity", "1e999"):
+            text = '{"messageId":"ack","extra":' + token + '}'
+            with self.subTest(token=token), self.assertRaises(ValueError):
+                relay.tool_payload({"content": [{"text": text}]}, "MessageReply")
+        self.assertEqual(relay.decode_json('{"number":1.25}'), {"number": 1.25})
+
     def test_duplicate_keys(self):
         with self.assertRaises(ValueError):
             relay.tool_payload({"content": [{"text": '{"success":false,"success":true,"messageId":"ack"}'}]},

@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Verify strict numeric decoding and reject malformed message status before eligibility.
+
 - [x] Validate message batches before filtering, including inactive edits, and avoid ledger creation for unsupported commands.
 
 - [x] Bind answers to the retrieved question version while preserving per-message replay protection.
