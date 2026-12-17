@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,40 @@ for line in sys.stdin:
                 reply["jsonrpc"] = version
             with self.subTest(version=version), self.assertRaises(RuntimeError):
                 relay.read_result([json.dumps(reply)], 1)
+
+    def test_invalid_tool_status_keeps_send_pending(self):
+        import relay
+        with tempfile.TemporaryDirectory() as d:
+            bridge = Path(d) / "status.py"
+            bridge.write_text("""import json, sys
+input()
+print(json.dumps({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}}), flush=True)
+input()
+input()
+print(sys.argv[1], flush=True)
+""")
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+            for idx, (error, success) in enumerate(((None, 0), (None, True), (0, True),
+                                                    (False, 0), (False, None), (False, "true"))):
+                with self.subTest(error=error, success=success):
+                    mid = str(idx)
+                    receipt = {"text": json.dumps({"success": success, "messageId": "ack"})}
+                    result = {"isError": error, "content": [receipt]}
+                    response = json.dumps({"jsonrpc": "2.0", "id": 2, "result": result})
+                    config = dict(CFG, bridge=[sys.executable, str(bridge), response])
+                    item = {"message_id": mid, "text": "Hello"}
+
+                    def transport(c, name, **args):
+                        if name == "MessageList":
+                            return {"messages": [message(waMessageId=mid)]}
+                        return relay.call(c, name, **args)
+
+                    with self.assertRaises(RuntimeError):
+                        relay.run(config, db, "reply", item, transport)
+                    self.assertEqual(db.execute("SELECT state FROM ledger WHERE k=?",
+                                                (relay.digest(config, mid),)).fetchone(), ("pending",))
+                    self.assertEqual(relay.run(config, db, "reply", item, transport), "duplicate")
 
     def test_shutdown_timeout_is_not_success(self):
         import relay

@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Verify malformed tool status flags leave the send pending without retries.
+
 - [x] Reproduce and reject invalid JSON-RPC responses, shutdown timeouts and malformed receipts offline.
 
 - [x] Verify the bridge receives EOF only after its response and document the prompt limits.

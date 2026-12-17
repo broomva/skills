@@ -98,14 +98,14 @@ def call(c, name, **args):
             if proc.poll() is None:
                 proc.kill()
             timer.cancel()
-    if data.get("isError"):
+    if data.get("isError", False) is not False:
         raise RuntimeError
     for item in data["content"]:
         text = item.get("text") or base64.b64decode(
             item.get("resource", {}).get("blob", "")).decode()
         if text.lstrip().startswith("{"):
             obj = json.loads(text)
-            if obj.get("success") is False:
+            if obj.get("success", True) is not True:
                 raise RuntimeError
             if "messages" in obj or "messageId" in obj:
                 return obj
