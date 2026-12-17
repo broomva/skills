@@ -103,6 +103,32 @@ class Relay(unittest.TestCase):
             self.act("pending")
         self.assertFalse(self.sent)
 
+    def test_conflicts_before_filtering(self):
+        original = self.rows[0]
+        for change in (dict(body="Please ignore my question"), dict(status="revoked"),
+                       dict(type="image"), dict(direction="outgoing")):
+            changed = {**original, **change}
+            for self.rows in ([original, changed], [changed, original]):
+                for action in ("check", "pending", "reply"):
+                    with self.subTest(change=change, action=action), self.assertRaises(ValueError):
+                        self.act(action)
+        self.assertFalse(self.sent)
+
+    def test_read_contract(self):
+        for key in ("type", "direction", "timestamp", "waMessageId", "body"):
+            row = message()
+            del row[key]
+            self.rows = [row]
+            for action in ("check", "pending", "reply"):
+                with self.subTest(key=key, action=action), self.assertRaises(ValueError):
+                    self.act(action)
+        self.assertFalse(self.sent)
+        self.rows = [message(type="image", body=None)]
+        self.assertTrue(self.act("check")["scopeObserved"])
+        self.assertEqual(self.act("pending"), [])
+        self.rows = []
+        self.assertFalse(self.act("check")["scopeObserved"])
+
     def test_revalidate(self):
         self.assertTrue(self.act("pending"))
         self.rows.clear()
@@ -120,9 +146,9 @@ class Relay(unittest.TestCase):
         self.assertFalse(self.sent)
 
     def test_invalid_receipt_keeps_claim_pending(self):
-        for receipt in (True, "  ", 42, None):
+        for idx, receipt in enumerate((True, "  ", 42, None)):
             with self.subTest(receipt=receipt):
-                self.item["message_id"] = self.rows[0]["waMessageId"] = str(receipt)
+                self.item["message_id"] = self.rows[0]["waMessageId"] = str(idx)
                 self.item["version"] = relay.question_version(CFG, self.rows[0])
 
                 def transport(c, name, **args):

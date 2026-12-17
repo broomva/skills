@@ -28,6 +28,7 @@ class Integration(unittest.TestCase):
             {"error": {"code": -32603, "message": "unavailable"}},
             {"result": {"protocolVersion": "other", "capabilities": {"tools": {}}}},
             {"result": {"protocolVersion": "2025-03-26", "capabilities": {}}},
+            {"result": {"protocolVersion": "2025-03-26", "capabilities": None}},
         ):
             with self.subTest(response=response), patch.object(relay.subprocess, "Popen") as popen:
                 proc = popen.return_value.__enter__.return_value
@@ -146,6 +147,15 @@ assert sys.stdin.read() == ""
             def invoke(action):
                 return subprocess.check_output([sys.executable, str(ROOT / "scripts/relay.py"),
                                                action, str(config)], input=json.dumps(item), text=True)
+            bad = subprocess.run([sys.executable, str(ROOT / "scripts/relay.py"), "unknown", str(config)],
+                                 capture_output=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertFalse((folder / "ledger.sqlite").exists())
+            for payload in ("{", "null", "{}", json.dumps(item)):
+                invalid = subprocess.run([sys.executable, str(ROOT / "scripts/relay.py"), "reply", str(config)],
+                                         input=payload, text=True, capture_output=True)
+                self.assertNotEqual(invalid.returncode, 0)
+                self.assertFalse((folder / "ledger.sqlite").exists())
             self.assertNotIn("studio", invoke("plan"))
             self.assertTrue(json.loads(invoke("check"))["scopeObserved"])
             self.assertFalse((folder / "ledger.sqlite").exists())

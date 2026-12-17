@@ -65,7 +65,10 @@ python3 -I scripts/relay.py pending "$CONFIG"
 
 The first command creates a private plan.json and refuses to overwrite it. It contains
 operational IDs. Never attach it to an issue. The second checks read access. An empty
-result cannot establish chat identity. The third prints private requests only. Keep
+result cannot establish chat identity. Every row must include sessionId, chatId,
+waMessageId, type, direction (incoming or outgoing) and a Unix timestamp in
+seconds. Active text rows need a string body. Conflicting rows for a single
+message ID invalidate the batch, even when one row would be filtered out. The third prints private requests only. Keep
 that output inside the authorized thread. Confirm the same commands work unattended
 with the runtime's actual permissions, working directory and executable paths.
 

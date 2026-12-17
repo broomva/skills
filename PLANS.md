@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Validate message batches before filtering, including inactive edits, and avoid ledger creation for unsupported commands.
+
 - [x] Bind answers to the retrieved question version while preserving per-message replay protection.
 
 - [x] Reject ambiguous JSON keys at every input boundary and check reply object types.

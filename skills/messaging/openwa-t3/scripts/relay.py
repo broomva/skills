@@ -96,7 +96,8 @@ def call(c, name, **args):
             proc.stdin.flush()
             init = read_result(proc.stdout, 1)
             if (init.get("protocolVersion") != requests[0]["params"]["protocolVersion"]
-                    or not isinstance(init.get("capabilities", {}).get("tools"), dict)):
+                    or not isinstance(init.get("capabilities"), dict)
+                    or not isinstance(init["capabilities"].get("tools"), dict)):
                 raise RuntimeError
             proc.stdin.writelines(wire[1:])
             proc.stdin.flush()
@@ -164,6 +165,35 @@ def question_version(c, m):
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
+def checked_messages(c, rows):
+    if not isinstance(rows, list):
+        raise ValueError
+    messages = {}
+    for m in rows:
+        if (not isinstance(m, dict) or m.get("sessionId") != c["session"]
+                or m.get("chatId") != c["chat"] or m.get("direction") not in ("incoming", "outgoing")
+                or not isinstance(m.get("type"), str) or not m["type"].strip()
+                or type(m.get("timestamp")) is not int or m["timestamp"] <= 0
+                or not isinstance(m.get("waMessageId"), str) or not m["waMessageId"].strip()
+                or len(m["waMessageId"]) > 256
+                or (m["type"] == "text" and m.get("status") != "revoked"
+                    and not isinstance(m.get("body"), str))):
+            raise ValueError
+        mid = m["waMessageId"]
+        if mid in messages and messages[mid] != m:
+            raise ValueError
+        messages[mid] = m
+    return messages
+
+
+def valid_reply(item):
+    return (isinstance(item, dict) and set(item) == {"message_id", "version", "text"}
+            and isinstance(item["message_id"], str) and item["message_id"].strip()
+            and len(item["message_id"]) <= 256
+            and isinstance(item["version"], str) and re.fullmatch("[0-9a-f]{64}", item["version"])
+            and isinstance(item["text"], str) and item["text"].strip() and len(item["text"]) <= 2400)
+
+
 def run(c, db, action, item=None, transport=call):
     validate(c)
     if action == "plan":
@@ -171,36 +201,25 @@ def run(c, db, action, item=None, transport=call):
     if action not in ("check", "pending", "reply"):
         raise ValueError
     rows = transport(c, "MessageList", limit=LIMIT)["messages"]
-    if not isinstance(rows, list) or any(
-            m.get("sessionId") != c["session"] or m.get("chatId") != c["chat"] for m in rows):
-        raise ValueError
+    messages = checked_messages(c, rows)
     if action == "check":
         return {"read": True, "scopeObserved": bool(rows), "windowFull": len(rows) >= LIMIT}
     now = int(time.time())
     with db:
         db.execute("CREATE TABLE IF NOT EXISTS ledger (k TEXT PRIMARY KEY, state TEXT, stamp INTEGER)")
         db.execute("DELETE FROM ledger WHERE stamp < ?", (now - 86400,))
-    valid = {}
-    for m in rows:
-        if eligible(c, m, now):
-            mid = m["waMessageId"]
-            if mid in valid and question_version(c, valid[mid]) != question_version(c, m):
-                raise ValueError
-            valid[mid] = m
+    valid = {mid: m for mid, m in messages.items() if eligible(c, m, now)}
     if action == "pending":
         seen = {k for k, in db.execute("SELECT k FROM ledger")}
         return [dict(message_id=mid, version=question_version(c, m), question=m["body"][:3000])
                 for mid, m in sorted(valid.items(), key=lambda pair: pair[1]["timestamp"])
                 if digest(c, mid) not in seen]
-    if (not isinstance(item, dict) or set(item) != {"message_id", "version", "text"}
-            or not isinstance(item["message_id"], str) or item["message_id"] not in valid):
-        return "rejected"
-    if item["version"] != question_version(c, valid[item["message_id"]]):
-        return "rejected"
-    text = item["text"]
-    if not isinstance(text, str) or not text.strip() or len(text) > 2400:
+    if not valid_reply(item):
         return "rejected"
     mid = item["message_id"]
+    if mid not in valid or item["version"] != question_version(c, valid[mid]):
+        return "rejected"
+    text = item["text"]
     key = digest(c, mid)
     with db:
         if not db.execute("INSERT OR IGNORE INTO ledger VALUES (?, 'pending', ?)",
@@ -218,6 +237,8 @@ def run(c, db, action, item=None, transport=call):
 def main():
     os.umask(0o077)
     _, action, config = sys.argv
+    if action not in ("plan", "check", "pending", "reply"):
+        raise ValueError
     path = Path(config).resolve(strict=True)
     if os.name == "posix" and any(p.stat().st_mode & 0o077 for p in (path, path.parent)):
         raise PermissionError
@@ -227,9 +248,13 @@ def main():
             json.dump(plan(c), f, indent=2)
         print("Private plan written next to config")
         return
+    item = decode_json(sys.stdin.read()) if action == "reply" else None
+    if action == "reply" and not valid_reply(item):
+        print(json.dumps("rejected"))
+        sys.exit(1)
     db = sqlite3.connect(":memory:" if action == "check" else path.parent / "ledger.sqlite")
     try:
-        result = run(c, db, action, decode_json(sys.stdin.read()) if action == "reply" else None)
+        result = run(c, db, action, item)
         print(json.dumps(result))
         if action == "reply" and result not in ("sent", "duplicate"):
             sys.exit(1)
