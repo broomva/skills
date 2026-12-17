@@ -100,6 +100,21 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.act("reply"), "duplicate")
         self.assertFalse(self.sent)
 
+    def test_invalid_receipt_keeps_claim_pending(self):
+        for receipt in (True, "  ", 42, None):
+            with self.subTest(receipt=receipt):
+                self.item["message_id"] = self.rows[0]["waMessageId"] = str(receipt)
+
+                def transport(c, name, **args):
+                    if name == "MessageReply":
+                        return {"messageId": receipt}
+                    return self.bridge(c, name, **args)
+
+                self.assertEqual(relay.run(CFG, self.db, "reply", self.item, transport), "unconfirmed")
+                self.assertEqual(self.db.execute("SELECT DISTINCT state FROM ledger").fetchall(), [("pending",)])
+                self.assertEqual(self.act("reply"), "duplicate")
+                self.assertFalse(self.sent)
+
     def test_no_caller_destination(self):
         self.item["chatId"] = "elsewhere"
         self.assertEqual(self.act("reply"), "rejected")

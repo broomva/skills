@@ -62,7 +62,7 @@ def read_result(stream, request_id):
     for line in stream:
         reply = json.loads(line)
         if type(reply.get("id")) is int and reply["id"] == request_id:
-            if "error" in reply or not isinstance(reply.get("result"), dict):
+            if reply.get("jsonrpc") != "2.0" or "error" in reply or not isinstance(reply.get("result"), dict):
                 raise RuntimeError
             return reply["result"]
     raise RuntimeError
@@ -92,13 +92,8 @@ def call(c, name, **args):
             proc.stdin.flush()
             data = read_result(proc.stdout, 2)
             proc.stdin.close()
-            try:
-                proc.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-            else:
-                if proc.returncode:
-                    raise RuntimeError
+            if proc.wait(timeout=2):
+                raise RuntimeError
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -170,7 +165,8 @@ def run(c, db, action, item=None, transport=call):
                           (key, now)).rowcount:
             return "duplicate"
     result = transport(c, "MessageReply", quotedMessageId=mid, text=MARKER + text.strip())
-    if not result.get("messageId"):
+    receipt = result.get("messageId")
+    if not isinstance(receipt, str) or not receipt.strip():
         return "unconfirmed"
     with db:
         db.execute("UPDATE ledger SET state='sent' WHERE k=?", (key,))

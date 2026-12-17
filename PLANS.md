@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Reproduce and reject invalid JSON-RPC responses, shutdown timeouts and malformed receipts offline.
+
 - [x] Verify the bridge receives EOF only after its response and document the prompt limits.
 
 - [x] Require successful MCP initialization before any tool call and reproduce rejection with a synthetic bridge.

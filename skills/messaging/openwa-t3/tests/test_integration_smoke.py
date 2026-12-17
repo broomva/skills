@@ -27,7 +27,7 @@ class Integration(unittest.TestCase):
             bridge.write_text("""import json, sys
 from pathlib import Path
 assert json.loads(input())["method"] == "initialize"
-print(json.dumps({"id":1,"error":{"code":-32603,"message":"unavailable"}}), flush=True)
+print(json.dumps({"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"unavailable"}}), flush=True)
 for line in sys.stdin:
     if json.loads(line)["method"] == "tools/call":
         Path(__file__).with_suffix(".called").touch()
@@ -37,18 +37,45 @@ for line in sys.stdin:
                 relay.call(config, "MessageReply", quotedMessageId="sample", text="Hello")
             self.assertFalse(bridge.with_suffix(".called").exists())
 
+    def test_invalid_response_version(self):
+        import relay
+        for version in (None, "1.0"):
+            reply = {"id": 1, "result": {}}
+            if version:
+                reply["jsonrpc"] = version
+            with self.subTest(version=version), self.assertRaises(RuntimeError):
+                relay.read_result([json.dumps(reply)], 1)
+
+    def test_shutdown_timeout_is_not_success(self):
+        import relay
+        with tempfile.TemporaryDirectory() as d:
+            bridge = Path(d) / "hang.py"
+            bridge.write_text("""import json, sys, time
+input()
+print(json.dumps({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}}), flush=True)
+input()
+input()
+receipt = {"text":json.dumps({"messageId":"ack"})}
+print(json.dumps({"jsonrpc":"2.0","id":2,"result":{"content":[receipt]}}), flush=True)
+sys.stdin.read()
+time.sleep(10)
+""")
+            config = dict(CFG, bridge=[sys.executable, str(bridge)])
+            with self.assertRaises(subprocess.TimeoutExpired):
+                relay.call(config, "MessageReply", quotedMessageId="sample", text="Hello")
+
     def test_cli_existing_stdio_bridge(self):
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d)
             bridge = folder / "fake.py"
             bridge.write_text('''import json, sys, base64
 a = json.loads(input())
-print(json.dumps({"id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}}), flush=True)
+print(json.dumps({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{}}}}), flush=True)
 b,c = json.loads(input()), json.loads(input())
 if sys.platform != "win32":
     import select
     assert not select.select([sys.stdin], [], [], 0.05)[0], "early EOF"
-print(json.dumps({"method":"notifications/progress"}), flush=True)
+print(json.dumps({"jsonrpc":"2.0","method":"notifications/progress"}), flush=True)
 assert a["method"]=="initialize" and b["method"]=="notifications/initialized"
 args=c["params"]["arguments"]
 assert args["sessionId"]=="demo" and args["chatId"]=="studio"
@@ -58,7 +85,7 @@ else:
     assert c["params"]["name"]=="MessageReply" and args["quotedMessageId"]=="sample"
     data={"messageId":"ack"}
 blob=base64.b64encode(json.dumps(data).encode()).decode()
-print(json.dumps({"id":2,"result":{"content":[{"resource":{"blob":blob}}]}}), flush=True)
+print(json.dumps({"jsonrpc":"2.0","id":2,"result":{"content":[{"resource":{"blob":blob}}]}}), flush=True)
 assert sys.stdin.read() == ""
 '''.replace("[ROW]", repr([message()])))
             config = folder / "config.json"
