@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Verify that interrupted history output leaves the final reply blocked.
+
 - [x] Reject linked work roots for outgoing files even without history access.
 
 - [x] Verify that an updated request timestamp moves the evidence cutoff.

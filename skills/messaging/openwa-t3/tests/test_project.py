@@ -151,6 +151,16 @@ class Project(unittest.TestCase):
                                          inbox=self.root), "context-required")
         self.assertFalse(self.sent)
 
+    def test_interrupted_context_output_preserves_gate(self):
+        def interrupted(rows):
+            raise BrokenPipeError
+        with self.assertRaises(BrokenPipeError):
+            project.context(CFG, self.db, self.job["version"], self.root, self.root,
+                            self.bridge, emit=interrupted)
+        self.assertEqual(project.deliver(CFG, self.db, self.item, self.root, transport=self.bridge,
+                                         inbox=self.root), "context-required")
+        self.assertFalse(self.sent)
+
     def test_history_is_required_and_scoped(self):
         import hashlib
         self.rows[0]["body"] = "Orbit registra los gastos del grupo"
