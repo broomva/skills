@@ -117,6 +117,16 @@ class Project(unittest.TestCase):
         self.assertEqual(self.send(), "unconfirmed")
         self.assertEqual(len(self.sent), 1)
 
+    def test_edited_request_moves_evidence_cutoff(self):
+        self.rows[0]["timestamp"] = 100
+        with sqlite3.connect(":memory:") as db:
+            project.queue(CFG, db, self.bridge)
+            self.rows[0].update(timestamp=200, body="Orbit updated")
+            self.rows.append(message(waMessageId="note", timestamp=150, body="new evidence"))
+            job, = project.queue(CFG, db, self.bridge)
+            evidence = project.context(CFG, db, job["version"], self.root, self.root, self.bridge)
+            self.assertEqual([row["stamp"] for row in evidence], [150, 200])
+
     def test_cutoff(self):
         self.rows = [message(waMessageId="old", timestamp=15)]
         self.assertEqual(project.queue(dict(CFG, since=16), self.db, self.bridge), [])

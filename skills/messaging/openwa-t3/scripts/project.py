@@ -73,7 +73,8 @@ def queue(c, db, transport=relay.call):
             job = db.execute("SELECT v,state FROM jobs WHERE k=?", (k,)).fetchone()
             if job and job[1] in ("open", "working"):
                 if job[0] != v:
-                    db.execute("UPDATE jobs SET v=?,state='open' WHERE k=?", (v, k))
+                    db.execute("UPDATE jobs SET v=?,stamp=?,state='open' WHERE k=?",
+                               (v, row["timestamp"], k))
                 result.append(dict(message_id=mid, version=v, question=row["body"],
                                    acknowledged=job == (v, "working")))
         db.execute("INSERT OR REPLACE INTO cursor VALUES (?,?)", (scope, now))
