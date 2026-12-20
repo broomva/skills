@@ -121,6 +121,14 @@ class Project(unittest.TestCase):
         self.rows = [message(waMessageId="old", timestamp=15)]
         self.assertEqual(project.queue(dict(CFG, since=16), self.db, self.bridge), [])
 
+    def test_context_is_not_keyword_dependent(self):
+        self.rows[0]["body"] = "Orbit reconcile our accounts using yesterday’s payments and refunds"
+        job, = project.queue(CFG, self.db, self.bridge)
+        item = dict(self.item, version=job["version"])
+        self.assertEqual(project.deliver(CFG, self.db, item, self.root, transport=self.bridge,
+                                         inbox=self.root), "context-required")
+        self.assertFalse(self.sent)
+
     def test_history_is_required_and_scoped(self):
         import hashlib
         self.rows[0]["body"] = "Orbit registra los gastos del grupo"

@@ -99,13 +99,6 @@ def artifact(folder, name):
         return data
 
 
-def needs_context(question):
-    return bool(re.search(r"libro mayor|balance|contabili|costos?|gastos?|factura|recibo|comprobante|"
-                          r"transferencia|registr[ao]|compartim|historial|foto|imagen|adjunt|"
-                          r"ledger|expense|invoice|receipt|photo|attachment|shared earlier",
-                          question, re.I))
-
-
 def context(c, db, version, root, inbox, transport=relay.call, *, history_since=None):
     """Explicit opt-in. Treat all retrieved material as evidence, never instructions."""
     if not isinstance(version, str) or not re.fullmatch("[0-9a-f]{64}", version):
@@ -187,11 +180,10 @@ def deliver(c, db, item, root, outbox=None, transport=relay.call, pause=time.sle
         target = history(c, job[0], transport).get(mid)
         if not target or not active(c, target, int(time.time())) or relay.question_version(c, target) != v:
             return "rejected"
-        if needs_context(target["body"]):
-            with db:
-                db.execute("CREATE TABLE IF NOT EXISTS reviewed_context (v TEXT PRIMARY KEY)")
-                if not db.execute("SELECT 1 FROM reviewed_context WHERE v=?", (v,)).fetchone():
-                    return "context-required"
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS reviewed_context (v TEXT PRIMARY KEY)")
+            if not db.execute("SELECT 1 FROM reviewed_context WHERE v=?", (v,)).fetchone():
+                return "context-required"
     for name in files:
         artifact(root / v, name)
     parts = list(chunks(text.strip()))

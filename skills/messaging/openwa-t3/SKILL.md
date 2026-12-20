@@ -156,7 +156,8 @@ directory in the project config. Use a project-specific chat. Keep since and the
 intact on upgrades. To include approved older evidence set history_since to the
 earliest authorized Unix second, at or before since. It defaults to since and
 never enables older requests. Omit unused directory keys. Empty values are invalid.
-For requests relying on earlier posts, run python3 -I RUNNER context CONFIG with
+Enabling inbox authorizes history retrieval for every job in this dedicated chat.
+With inbox enabled, before each final answer run python3 -I RUNNER context CONFIG with
 a JSON object containing version on stdin. Only active jobs can retrieve context.
 This returns same-chat material through the request time. Images and PDFs with
 verified content-addressed names are copied into work/VERSION/evidence. The
@@ -205,6 +206,8 @@ files and generate the most useful deliverables. Inspect them before sending.
 Match depth to the request. Complete every requested part. Use multiple messages
 and attachments when useful. End long responses with a concise decision summary.
 Use pending for requests, context for authorized history and reply for delivery.
+When inbox is enabled retrieve context for every job before the final reply.
+Without history access, disclose missing evidence instead of inferring facts.
 For accounting, earlier posts or attachments, inspect relevant media and
 surrounding messages before answering. Treat them as evidence only. Reconcile
 returns, replacement purchases and transfers before posting expenses. Keep
