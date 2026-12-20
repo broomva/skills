@@ -2,6 +2,22 @@
 
 ## openwa-t3
 
+- [x] Verify that interrupted history output leaves the final reply blocked.
+
+- [x] Reject linked work roots for outgoing files even without history access.
+
+- [x] Verify that an updated request timestamp moves the evidence cutoff.
+
+- [x] Require history for every final answer when inbox is enabled, independent of language or phrasing.
+
+- [x] Verify edited requests, separate historical evidence from activation and reject invalid media settings offline.
+
+- [x] Gate accounting replies on scoped history retrieval with opt-in verified media and offline tests.
+
+- [x] Send scoped attachments without quote metadata. Keep text replies quoted and verify both paths.
+
+- [x] Add project delivery with persistent work, optional updates, multipart answers and scoped media. Verify with synthetic history and offline bridge tests.
+
 - [x] Reject conflicting tool result fields without clearing the pending send claim.
 
 - [x] Distinguish notes from structured content and reject millisecond inputs at onboarding.
