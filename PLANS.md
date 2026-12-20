@@ -2,6 +2,12 @@
 
 ## openwa-t3
 
+- [x] Gate accounting replies on scoped history retrieval with opt-in verified media and offline tests.
+
+- [x] Send scoped attachments without quote metadata. Keep text replies quoted and verify both paths.
+
+- [x] Add project delivery with persistent work, optional updates, multipart answers and scoped media. Verify with synthetic history and offline bridge tests.
+
 - [x] Reject conflicting tool result fields without clearing the pending send claim.
 
 - [x] Distinguish notes from structured content and reject millisecond inputs at onboarding.
