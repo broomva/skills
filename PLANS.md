@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Verify edited requests, separate historical evidence from activation and reject invalid media settings offline.
+
 - [x] Gate accounting replies on scoped history retrieval with opt-in verified media and offline tests.
 
 - [x] Send scoped attachments without quote metadata. Keep text replies quoted and verify both paths.

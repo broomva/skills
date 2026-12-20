@@ -152,8 +152,10 @@ cannot restore a question that has disappeared from the bridge.
 ### Context for evidence-based work
 
 With explicit owner approval, set inbox to the absolute private gateway media
-directory in the project config. Use a project-specific chat. Set since at the
-authorized start of history. Keep the activation cutoff and ledger intact on upgrades.
+directory in the project config. Use a project-specific chat. Keep since and the ledger
+intact on upgrades. To include approved older evidence set history_since to the
+earliest authorized Unix second, at or before since. It defaults to since and
+never enables older requests. Omit unused directory keys. Empty values are invalid.
 For requests relying on earlier posts, run python3 -I RUNNER context CONFIG with
 a JSON object containing version on stdin. Only active jobs can retrieve context.
 This returns same-chat material through the request time. Images and PDFs with

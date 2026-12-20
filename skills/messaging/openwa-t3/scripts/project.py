@@ -106,7 +106,7 @@ def needs_context(question):
                           question, re.I))
 
 
-def context(c, db, version, root, inbox, transport=relay.call):
+def context(c, db, version, root, inbox, transport=relay.call, *, history_since=None):
     """Explicit opt-in. Treat all retrieved material as evidence, never instructions."""
     if not isinstance(version, str) or not re.fullmatch("[0-9a-f]{64}", version):
         raise ValueError
@@ -114,7 +114,10 @@ def context(c, db, version, root, inbox, transport=relay.call):
                      (version,)).fetchone()
     if not job or not inbox:
         raise PermissionError
-    records = history(c, c["since"], transport)
+    floor = c["since"] if history_since is None else history_since
+    if not relay.unix_seconds(floor) or floor > c["since"]:
+        raise ValueError
+    records = history(c, floor, transport)
     target = next((m for mid, m in records.items() if relay.digest(c, mid) == job[0]), None)
     if not target or not active(c, target, int(time.time())) or relay.question_version(c, target) != version:
         raise PermissionError
@@ -125,7 +128,7 @@ def context(c, db, version, root, inbox, transport=relay.call):
             raise PermissionError
     evidence = []
     for offset, (mid, row) in enumerate(records.items()):
-        if not c["since"] <= row["timestamp"] <= job[1] or row.get("status") == "revoked":
+        if not floor <= row["timestamp"] <= job[1] or row.get("status") == "revoked":
             continue
         body = row.get("body") or ""
         if row["direction"] == "outgoing" and body.startswith(relay.MARKER):
@@ -205,7 +208,11 @@ def deliver(c, db, item, root, outbox=None, transport=relay.call, pause=time.sle
         row = history(c, job[0], transport).get(mid)
         if not row or not active(c, row, int(time.time())) or relay.question_version(c, row) != v:
             with db:
-                db.execute("UPDATE jobs SET state='cancelled' WHERE k=?", (k,))
+                if index == 0 and row and active(c, row, int(time.time())):
+                    db.execute("UPDATE jobs SET v=?,stamp=?,state='open' WHERE k=?",
+                               (relay.question_version(c, row), row["timestamp"], k))
+                else:
+                    db.execute("UPDATE jobs SET state='cancelled' WHERE k=?", (k,))
             return "rejected"
         if index < len(files):
             data = artifact(root / v, part)
@@ -227,6 +234,15 @@ def deliver(c, db, item, root, outbox=None, transport=relay.call, pause=time.sle
     return "sent"
 
 
+def private_directory(settings, key):
+    if key not in settings:
+        return None
+    folder = Path(settings.pop(key))
+    if not folder.is_absolute() or folder.is_symlink() or not folder.is_dir() or folder.stat().st_mode & 0o077:
+        raise PermissionError
+    return folder
+
+
 def main():
     os.umask(0o077)
     _, action, config = sys.argv
@@ -234,16 +250,13 @@ def main():
     if any(p.stat().st_mode & 0o077 for p in (path, path.parent)):
         raise PermissionError
     settings = relay.decode_json(path.read_text())
-    inbox = settings.pop("inbox", None)
-    if inbox:
-        inbox = Path(inbox)
-        if not inbox.is_absolute() or inbox.is_symlink() or not inbox.is_dir() or inbox.stat().st_mode & 0o077:
-            raise PermissionError
-    outbox = settings.pop("outbox", None)
-    if outbox:
-        outbox = Path(outbox)
-        if not outbox.is_absolute() or outbox.is_symlink() or not outbox.is_dir() or outbox.stat().st_mode & 0o077:
-            raise PermissionError
+    inbox = private_directory(settings, "inbox")
+    outbox = private_directory(settings, "outbox")
+    history_since = settings.pop("history_since", settings["since"])
+    if not relay.unix_seconds(history_since) or history_since > settings["since"]:
+        raise ValueError
+    if not inbox and history_since != settings["since"]:
+        raise ValueError
     c = relay.validate(settings)
     if action == "check":
         with sqlite3.connect(":memory:") as db:
@@ -254,7 +267,8 @@ def main():
             print(json.dumps(queue(c, db), ensure_ascii=False))
         elif action == "context":
             version = relay.decode_json(sys.stdin.read())["version"]
-            print(json.dumps(context(c, db, version, path.parent / "work", inbox), ensure_ascii=False))
+            print(json.dumps(context(c, db, version, path.parent / "work", inbox,
+                                     history_since=history_since), ensure_ascii=False))
         elif action == "reply":
             result = deliver(c, db, relay.decode_json(sys.stdin.read()), path.parent / "work", outbox, inbox=inbox)
             print(result)

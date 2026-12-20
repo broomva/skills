@@ -60,6 +60,28 @@ class Project(unittest.TestCase):
         self.assertEqual(self.send(), "rejected")
         self.assertFalse(self.sent)
 
+        edited, = project.queue(CFG, self.db, self.bridge)
+        self.assertNotEqual(edited["version"], self.item["version"])
+        self.assertEqual(self.send(version=edited["version"]), "sent")
+
+    def test_history_before_activation_is_evidence_only(self):
+        config = dict(CFG, since=300)
+        self.rows.append(message(waMessageId="old", timestamp=200))
+        self.rows.append(message(waMessageId="excluded", timestamp=99))
+        with sqlite3.connect(":memory:") as db:
+            job, = project.queue(config, db, self.bridge)
+            evidence = project.context(config, db, job["version"], self.root, self.root,
+                                       self.bridge, history_since=100)
+            self.assertEqual([item["stamp"] for item in evidence[:-1]], [200])
+            self.assertEqual(project.queue(config, db, self.bridge), [job])
+
+    def test_invalid_media_settings(self):
+        for key in ("inbox", "outbox"):
+            self.assertIsNone(project.private_directory({}, key))
+            for value in ("", [], False, None):
+                with self.assertRaises((TypeError, PermissionError)):
+                    project.private_directory({key: value}, key)
+
     def test_revoked_during_work(self):
         self.rows[0]["status"] = "revoked"
         self.assertEqual(self.send(), "rejected")
