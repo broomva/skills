@@ -2,6 +2,8 @@
 
 ## openwa-t3
 
+- [x] Reject linked work roots for outgoing files even without history access.
+
 - [x] Verify that an updated request timestamp moves the evidence cutoff.
 
 - [x] Require history for every final answer when inbox is enabled, independent of language or phrasing.

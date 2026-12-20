@@ -81,11 +81,20 @@ def queue(c, db, transport=relay.call):
     return result
 
 
-def artifact(folder, name):
+def artifact(folder, name, *, version=None):
     if (not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}", name)
             or Path(name).suffix.lower() not in IMAGES | DOCUMENTS):
         raise ValueError
-    directory = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    directory = os.open(folder, flags)
+    if version is not None:
+        parent = directory
+        try:
+            if not re.fullmatch("[0-9a-f]{64}", version):
+                raise ValueError
+            directory = os.open(version, flags, dir_fd=parent)
+        finally:
+            os.close(parent)
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     finally:
@@ -186,7 +195,7 @@ def deliver(c, db, item, root, outbox=None, transport=relay.call, pause=time.sle
             if not db.execute("SELECT 1 FROM reviewed_context WHERE v=?", (v,)).fetchone():
                 return "context-required"
     for name in files:
-        artifact(root / v, name)
+        artifact(root, name, version=v)
     parts = list(chunks(text.strip()))
     with db:
         if stage == "progress" and db.execute(
@@ -208,7 +217,7 @@ def deliver(c, db, item, root, outbox=None, transport=relay.call, pause=time.sle
                     db.execute("UPDATE jobs SET state='cancelled' WHERE k=?", (k,))
             return "rejected"
         if index < len(files):
-            data = artifact(root / v, part)
+            data = artifact(root, part, version=v)
             filename = secrets.token_hex(8) + "-" + part
             with (outbox / filename).open("xb") as target:
                 target.write(data)

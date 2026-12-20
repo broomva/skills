@@ -87,6 +87,18 @@ class Project(unittest.TestCase):
         self.assertEqual(self.send(), "rejected")
         self.assertFalse(self.sent)
 
+    def test_attachments_require_real_work_directory(self):
+        folder = self.root / self.job["version"]
+        folder.mkdir()
+        (folder / "report.csv").write_bytes(b"sample")
+        link = self.root / "work"
+        link.symlink_to(self.root, target_is_directory=True)
+        with self.assertRaises(OSError):
+            project.deliver(CFG, self.db, dict(self.item, files=["report.csv"]),
+                            link, self.root, self.bridge, lambda _: None)
+        self.assertFalse(self.sent)
+        self.assertEqual(self.send(files=["report.csv"]), "sent")
+
     def test_media_scope(self):
         folder = self.root / self.job["version"]
         folder.mkdir()
