@@ -148,7 +148,7 @@ Use the [capture recipe](references/capture-recipe.md) and
 For a full design system, check: inferred-intent line stated, no
 bounce-back on reversible steps · observed palette/type values have
 capture provenance or an explicit measurement gap · moodboard `.md` produced with confidence
-tags · for story studies, motion record, concept map and ordered frames or explicit gaps · dual-mode tokens with semantic names (if dual-mode asked) · specimen
+tags · for story studies, motion record, concept map and storyboard with ordered frames or explicit gaps · dual-mode tokens with semantic names (if dual-mode asked) · specimen
 rendered and inspected in all supported modes (P11) · Claude
 Design manifest + diff-ready prompt emitted with absolute paths · ≥1 insight
 filed proactively (P6).

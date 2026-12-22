@@ -15,21 +15,31 @@ At a live reference, scroll through once to locate changes. Revisit the importan
 Example read-only browser evaluation. Run at chosen checkpoints, adapting the selector to the reference. Save the returned rows with the corresponding frames. Keep only relevant public content.
 
 ```js
-(() => ({
-  t: performance.now(), y: scrollY, viewport: [innerWidth, innerHeight],
-  reduce: matchMedia('(prefers-reduced-motion: reduce)').matches,
-  states: [...document.querySelectorAll('[aria-selected=true], [aria-pressed=true], [data-active=true], video')].map(el => ({
-    tag: el.localName, top: el.getBoundingClientRect().top,
-    label: el.innerText?.trim().slice(0, 60), time: el.currentTime,
-    paused: el.paused, loop: el.loop, muted: el.muted, transition: getComputedStyle(el).transition
-  })),
-  effects: document.getAnimations().slice(0, 24).map(a => ({
-    name: a.animationName || a.transitionProperty, target: a.effect?.target?.localName,
-    id: a.id, startTime: a.startTime, currentTime: a.currentTime,
-    playbackRate: a.playbackRate, playState: a.playState,
-    timing: a.effect?.getTiming(), frames: a.effect?.getKeyframes?.()
-  }))
-}))()
+(() => {
+  // Keys join rows within this sample. DOM order can change between frames.
+  const elements = [...document.querySelectorAll('*')];
+  const key = el => el && ({tag: el.localName, id: el.id, index: elements.indexOf(el)});
+  const timing = effect => {
+    const t = effect?.getTiming();
+    return t && {...t, iterations: t.iterations === Infinity ? 'Infinity' : t.iterations};
+  };
+  return {
+    t: performance.now(), y: scrollY, viewport: [innerWidth, innerHeight],
+    reduce: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    states: [...document.querySelectorAll('[aria-selected=true], [aria-pressed=true], [data-active=true], video')].map(el => ({
+      target: key(el), top: el.getBoundingClientRect().top,
+      label: el.innerText?.trim().slice(0, 60), time: el.currentTime,
+      paused: el.paused, loop: el.loop, muted: el.muted, transition: getComputedStyle(el).transition
+    })),
+    effects: document.getAnimations().slice(0, 24).map(a => ({
+      name: a.animationName || a.transitionProperty, target: key(a.effect?.target),
+      pseudo: a.effect?.pseudoElement,
+      id: a.id, startTime: a.startTime, currentTime: a.currentTime,
+      playbackRate: a.playbackRate, playState: a.playState,
+      timing: timing(a.effect), frames: a.effect?.getKeyframes?.()
+    }))
+  };
+})()
 ```
 
 ## 2. How the visual explains a complex idea
