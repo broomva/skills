@@ -8,7 +8,7 @@ At a live reference, scroll through once to locate changes. Revisit the importan
 
 - Capture entry, an intermediate state and rest. Hold the viewport still for a second sample. Advance, pause and reverse. Try an available control separately. Compare a narrow viewport. For reduced motion, distinguish a CSS rule from an exercised preference.
 - For a pin, log the sticky element's viewport top alongside document scroll and the selected item. Sample on either side of release. A constant top with changing selection suggests a pinned sequence. Sample positions bracket a change, they do not establish exact thresholds.
-- For each consequential change record trigger, target, property, order, duration, delay, easing, replay or reversal, and what stays fixed. Mark unavailable fields unknown. Check keyframe easing as well as effect timing. A stagger is the difference between successive delays.
+- For each consequential change record trigger, target, property, order, duration, delay, easing, replay or reversal, and what stays fixed. Mark unavailable fields unknown. Check keyframe easing as well as effect timing. Measure stagger between observed onsets. Subtract delays only for a shared start at normal playback speed.
 - For canvas, WebGL or video, compare frames at fixed scroll with timestamps. Record video playback time, loop, muted and pause state where available. Changes with a stationary viewport show time dependence. They do not establish the rendering algorithm or pointer control. Empty animation lists can coexist with active rendering.
 - For recordings use timecodes and visible state changes. For stills describe composition, leave timing and triggers unknown and label any suggested motion as a proposal. Do not infer scroll order from unrelated stills.
 
