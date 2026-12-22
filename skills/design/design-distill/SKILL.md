@@ -1,28 +1,14 @@
 ---
 name: design-distill
-category: design
 description: >
-  Distill a visual style from reference sites/products the user likes, then
-  articulate it into a validated, dual-mode design system and a ready-to-run
-  Claude Design ("Create Design System") handoff. Crystallized from the
-  agents-dashboard run (checkit on handrovermeulen/Obsidian-Dashboard →
-  moodboard → dual-mode tokens → Claude Design brief). It is a COMPOSITION
-  skill — it fires existing tools (agent-browser capture, the Obsidian-Dashboard
-  moodboard method, P18 format discipline, P11 dogfood validation,
-  arcan-glass / ui-ux-pro-max) in sequence; it does not reimplement them.
-  Core principle: MEASURED, NOT INFERRED — the palette and type come from
-  computed styles extracted via headless browser, never from the model
-  guessing at a screenshot. USE WHEN: distill a style, capture references,
-  build a moodboard, "I like the look of X / use these as references",
-  extract a palette from a site, design tokens from screenshots, create a
-  design system from references, dual-mode (dark+light) design system, make a
-  Claude Design brief / "run this through Claude Design". NOT FOR: implementing
-  a UI from an existing design system (use design-engineering / impeccable /
-  ui-ux-pro-max), brand-facing Broomva styling (use arcan-glass), neutral
-  artifact research with no design intent (use checkit), or primitive promotion
-  (that's a bstack-engine act). Triggers on the phrases above + /design-distill.
+  Distill reference websites, recordings or stills into a measured design
+  system, moodboard and Claude Design handoff. Use for palette and type
+  extraction, motion grammar, visual explanations of complex ideas,
+  scroll storytelling, narrative storyboards and dual-mode design tokens.
+  Use design-engineering for app implementation and checkit for neutral research.
 license: MIT
 metadata:
+  category: design
   author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/design/design-distill"
   repository: "https://github.com/broomva/skills"
@@ -51,6 +37,12 @@ recommended default** — proceed on the default for reversible token-level work
 
 ## Pipeline (what `/design-distill <refs>` does)
 
+Scope the pipeline to the request. For analysis alone, deliver the requested
+observations and interpretations with frame keys and evidence limits. A single
+still supports reading hierarchy, with timing and encounter order unknown.
+Reserve implementation, validation of a build, external handoff and knowledge
+filing for full-system work or explicit requests.
+
 1. **Ingest + declare intent** — one line: *"Distilling <refs> into a
    <dark|light|dual>-mode design system for <product>."* Name the originating
    method if there is one (e.g. the Obsidian-Dashboard moodboard step).
@@ -65,6 +57,12 @@ recommended default** — proceed on the default for reversible token-level work
    **View the screenshots** to catalogue imagery, layout, and hierarchy. Inspect a
    live interaction or recording for motion. If a reference is image-only or
    inaccessible, describe the visible qualities and label the missing measurements.
+
+   **Trace the visual story.** For a full distillation or a request about motion,
+   complex ideas or narrative, follow [the visual narrative guide](references/visual-narrative.md).
+   Save keyed frames, describe the motion, map visual marks to concepts and
+   storyboard the visitor’s questions. With limited evidence, record gaps.
+   Keep a narrow token request scoped to the requested measurements.
 
 3. **Distill** — synthesize the references: find the **shared DNA** and the
    **productive tension** (the axis the user must decide on). Produce the
@@ -83,17 +81,21 @@ recommended default** — proceed on the default for reversible token-level work
    stubs or an Arcan Glass treatment when they fit the project. Keep source assets
    attributed and translate the reference into a direction suited to the new product.
 
+   For a story-led system, translate one explanatory interaction into the
+   specimen with a static or reduced-motion equivalent.
+
 6. **Validate by interacting** (P11) — render the specimen via agent-browser. Inspect
    every supported mode over representative surfaces and check the toggle where
    present. Check contrast, keyboard focus, and layout with real or representative
    content. Save the screen evidence and console results.
+   For narrative work, test forward and reverse changes and verify that the
+   explanation survives without animation. Link the evidence from the brief.
 
-7. **Claude Design handoff** — emit the **upload manifest** (curated,
-   non-redundant reference images + the 3 moodboard `.md`) and a **self-contained
-   paste-ready prompt** (`templates/claude-design-prompt.template.md`) that
-   instructs Claude Design to *refine, not diverge* — so its output is a clean
-   **diff** against the in-stack version, not a competing direction. Give
-   absolute paths; offer a one-drag zip.
+7. **Claude Design handoff** — list the curated reference images and three
+   moodboard documents with absolute paths. For narrative work include keyed
+   frames and any linked motion record, concept map and storyboard. Fill
+   `templates/claude-design-prompt.template.md` with the evidence and decisions
+   so the result can be compared with the in-stack specimen. Offer a single zip.
 
 8. **Document proactively** (P6) — file/refresh the entity for any reusable
    insight; if the flow recurs, add/update the bstack-engine candidate-ledger
@@ -128,10 +130,10 @@ Use the [capture recipe](references/capture-recipe.md) and
 |---|---|
 | "I can read the palette off the screenshot." | No. The model approximates colour; CSS is exact. Measure with `getComputedStyle` or it's invented. |
 | "`set media light` didn't change it — guess the light mode." | The site pins its theme or uses a manual toggle. Click the toggle, or record it as a single-mode anchor. Never fabricate the missing mode. |
-| "A markdown spec is enough." | The specimen must RENDER. Render and inspect each supported mode (P11). |
+| "A markdown spec is enough." | For a system build, the specimen must render. Render and inspect each supported mode (P11). |
 | "Just give them the in-stack system, skip Claude Design." | If the user asked to run Claude Design, produce the manifest + diff-ready prompt. Don't substitute your output for the tool they chose. |
 | "Ask which accent / hero they want." | Recommend a default, proceed on it (token-level = reversible), surface alternatives as ranked next steps. |
-| "Should I file a KG entry?" | Never ask (P6). File the insight, report after. |
+| "Should I file a KG entry?" | For full-system work follow the available knowledge workflow (P6). |
 
 ## Scope
 
@@ -143,10 +145,10 @@ Use the [capture recipe](references/capture-recipe.md) and
 
 ## Validation (skill self-test)
 
-A `/design-distill` run is complete iff: inferred-intent line stated, no
+For a full design system, check: inferred-intent line stated, no
 bounce-back on reversible steps · observed palette/type values have
 capture provenance or an explicit measurement gap · moodboard `.md` produced with confidence
-tags · dual-mode tokens with semantic names (if dual-mode asked) · specimen
+tags · for story studies, motion record, concept map and storyboard with ordered frames or explicit gaps · dual-mode tokens with semantic names (if dual-mode asked) · specimen
 rendered and inspected in all supported modes (P11) · Claude
 Design manifest + diff-ready prompt emitted with absolute paths · ≥1 insight
 filed proactively (P6).

@@ -33,6 +33,12 @@ family. Display {{px}}, h1 {{}}, h2 {{}}, body {{}}, small {{}}, label {{}} uppe
 CHROMA RULE: saturated colour appears in EXACTLY ONE surface — {{hero/empty-state
 device}}. All functional UI (cards, tables, nav, sidebar) stays neutral + the single accent.
 
+VISUAL STORY (when applicable, omit for token-only work)
+{{Frame keys in order, viewer question per beat, visual encoding, evidence and limits.
+Identify measured triggers, timing, fixed elements and reversals. Label proposed motion.
+Specify one interaction to reproduce, keyboard behavior, narrow layout and the static
+or reduced-motion equivalent. State what must remain understandable without motion.}}
+
 COMPONENTS TO PRODUCE (card patterns + stubs): {{LIST, e.g. button (primary
 inverted / accent / secondary / ghost), surface card, metric scorecard, skill
 tile, sidebar nav, action-queue row, data-table row, status pill, hero surface}}.
@@ -52,6 +58,7 @@ heavy drop shadows; no bold/black type weights; no chroma inside data tables}}.
 ## Upload manifest (alongside this prompt)
 - Curated, non-redundant reference images (the anchors + one card-pattern each +
   the chrome reference) — give absolute paths.
+- For narrative work include the keyed frames and any linked motion record, concept map and storyboard.
 - The 3 moodboard docs: `Moodboard.md` · `Design-Brief.md` · `Fonts.md`.
 - Do NOT upload the in-stack `design-system/` folder — keeping it out is what
   makes the tool's return a clean diff.

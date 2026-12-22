@@ -959,3 +959,10 @@ No merge is requested; stop at linked PRs with review/check state disclosed.
   verify accepted examples, and run the repository linters and workflow syntax check.
 - The primer routes through the governance merge tier. Use the existing Bstack
   evaluator in Skills CI to verify the stability check before merging.
+
+## Design distill · motion and narrative
+
+- [x] Trace capture, synthesis, specimen and handoff. Keep source observations separate from interpretation and proposals.
+- [x] Add a motion sampling protocol, a concept map and a storyboard to the existing skill and handoff.
+- [x] Exercise on a live page and a still-only input. Check skill lint, versions, catalog, marketplace and roster.
+- The still-only test exposed an overbroad delivery checklist. Scope it to full systems and keep analysis grounded in the available frames.
