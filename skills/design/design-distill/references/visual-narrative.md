@@ -21,7 +21,7 @@ Example read-only browser evaluation. Run at chosen checkpoints, adapting the se
   states: [...document.querySelectorAll('[aria-selected=true], [aria-pressed=true], [data-active=true], video')].map(el => ({
     tag: el.localName, top: el.getBoundingClientRect().top,
     label: el.innerText?.trim().slice(0, 60), time: el.currentTime,
-    paused: el.paused, loop: el.loop, transition: getComputedStyle(el).transition
+    paused: el.paused, loop: el.loop, muted: el.muted, transition: getComputedStyle(el).transition
   })),
   effects: document.getAnimations().slice(0, 24).map(a => ({
     name: a.animationName || a.transitionProperty, target: a.effect?.target?.localName,
