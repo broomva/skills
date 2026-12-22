@@ -25,8 +25,9 @@ Example read-only browser evaluation. Run at chosen checkpoints, adapting the se
   })),
   effects: document.getAnimations().slice(0, 24).map(a => ({
     name: a.animationName || a.transitionProperty, target: a.effect?.target?.localName,
-    timing: a.effect?.getTiming(), frames: a.effect?.getKeyframes?.().map(k =>
-      [k.computedOffset, k.easing, k.opacity, k.transform])
+    id: a.id, startTime: a.startTime, currentTime: a.currentTime,
+    playbackRate: a.playbackRate, playState: a.playState,
+    timing: a.effect?.getTiming(), frames: a.effect?.getKeyframes?.()
   }))
 }))()
 ```

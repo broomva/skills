@@ -91,12 +91,11 @@ filing for full-system work or explicit requests.
    For narrative work, test forward and reverse changes and verify that the
    explanation survives without animation. Link the evidence from the brief.
 
-7. **Claude Design handoff** — emit the **upload manifest** (curated,
-   non-redundant reference images + the 3 moodboard `.md`) and a **self-contained
-   paste-ready prompt** (`templates/claude-design-prompt.template.md`) that
-   instructs Claude Design to *refine, not diverge* — so its output is a clean
-   **diff** against the in-stack version, not a competing direction. Give
-   absolute paths; offer a one-drag zip.
+7. **Claude Design handoff** — list the curated reference images and three
+   moodboard documents with absolute paths. For narrative work include keyed
+   frames and any linked motion record, concept map and storyboard. Fill
+   `templates/claude-design-prompt.template.md` with the evidence and decisions
+   so the result can be compared with the in-stack specimen. Offer a single zip.
 
 8. **Document proactively** (P6) — file/refresh the entity for any reusable
    insight; if the flow recurs, add/update the bstack-engine candidate-ledger
