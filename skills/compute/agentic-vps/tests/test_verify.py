@@ -142,3 +142,51 @@ def test_classify_too_many_auth_is_open():
 def test_classify_unknown_defaults_open():
     # unknown stderr with nonzero rc -> assume OPEN (fail closed for a security gate)
     assert verify.classify_public_ssh(255, "some unexpected ssh error") is True
+
+
+# ---- docker_firewall_safe & has_nft_docker_guard ----
+
+def test_docker_firewall_safe_passes_without_docker():
+    f = _good_facts()
+    f["docker_installed"] = False
+    f["nft_forward_guard"] = False
+    res = verify.evaluate(f)
+    gates = {g["key"]: g["ok"] for g in res["gates"]}
+    assert gates["docker_firewall_safe"] is True
+
+
+def test_docker_firewall_safe_warns_when_docker_has_no_nft_guard():
+    f = _good_facts()
+    f["docker_installed"] = True
+    f["nft_forward_guard"] = False
+    res = verify.evaluate(f)
+    gates = {g["key"]: g["ok"] for g in res["gates"]}
+    assert res["ok"] is True  # recommended gate
+    assert gates["docker_firewall_safe"] is False
+
+
+def test_docker_firewall_safe_passes_when_docker_has_nft_guard():
+    f = _good_facts()
+    f["docker_installed"] = True
+    f["nft_forward_guard"] = True
+    res = verify.evaluate(f)
+    gates = {g["key"]: g["ok"] for g in res["gates"]}
+    assert gates["docker_firewall_safe"] is True
+
+
+def test_has_nft_docker_guard_accepts_shipped_firewall():
+    fw_path = os.path.join(os.path.dirname(__file__), "..", "scripts", "firewall.nft")
+    with open(fw_path) as fh:
+        ruleset = fh.read()
+    assert verify.has_nft_docker_guard(ruleset) is True
+
+
+def test_has_nft_docker_guard_rejects_input_only_or_empty():
+    assert verify.has_nft_docker_guard("") is False
+    input_only = "chain input { type filter hook input priority filter; reject; }"
+    assert verify.has_nft_docker_guard(input_only) is False
+    no_orig_dst = (
+        "chain input { type filter hook input priority filter; reject; }\n"
+        "chain forward { type filter hook forward priority filter; reject; }\n"
+    )
+    assert verify.has_nft_docker_guard(no_orig_dst) is False

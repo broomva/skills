@@ -18,7 +18,7 @@ description: >-
   "provision agentic vps", "agentic-vps".
 latent_only: false
 metadata:
-  version: 0.1.0
+  version: 0.2.0
   provenance: distilled from a production VPS hardening session (2026-06)
   author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/compute/agentic-vps"
@@ -77,10 +77,11 @@ Run as root over SSH — idempotent, safe to re-run:
 ssh root@<host> 'AGENT_USER=agent bash -s' < scripts/provision.sh
 ```
 Creates the non-root agent user (passwordless sudo + docker), installs the
-toolchain (Node, Bun, Rust, gh, Docker, Claude Code + sandbox-runtime),
-generous resource caps (host-survival, not throttle), a `bypassPermissions`
-Claude config, and git identity. Tailscale is installed but **auth is
-interactive** (prints a login URL).
+toolchain (Node, Bun, Rust, gh, Docker, nftables, Claude Code + sandbox-runtime),
+generous resource caps (host-survival, not throttle), Linux-agent kernel sysctls
+(`/etc/sysctl.d/90-agentic-vps.conf`: AppArmor unprivileged user namespaces +
+inotify/mmap limits), a `bypassPermissions` Claude config, and git identity.
+Tailscale is installed but **auth is interactive** (prints a login URL).
 
 > The config also sets `denyRead` on credential dirs, but that **only takes
 > effect if you flip `sandbox.enabled=true`** — in the default capability-
@@ -98,7 +99,20 @@ broad keys into env**:
 ### Phase 3 — perimeter (deterministic order; see Hard rules)
 - `tailscale up --hostname=<name>` → user authorizes the printed URL.
 - Verify `ssh agent@<tailnet-ip>` in a fresh session.
-- UFW: `allow in on tailscale0` + `allow 41641/udp`, then `delete allow OpenSSH`.
+- **Host firewall (prefer `nftables` over UFW when Docker is installed):** Docker
+  writes NAT + `FORWARD` rules directly in netfilter, bypassing UFW's `INPUT`
+  chain so `docker run -p` exposes containers to the public internet. Disable
+  UFW and load `scripts/firewall.nft` (guards both `input` and `forward` via
+  `ct original proto-dst`, admits `lo`/`tailscale0` + UDP `41641`, preserves
+  container outbound egress on `docker0`/`br-*`, and keeps public TCP/22 closed):
+  ```
+  sudo systemctl disable --now ufw 2>/dev/null || true
+  sudo install -d /etc/nftables.d
+  sudo install -m 0644 scripts/firewall.nft /etc/nftables.d/agentic-vps.nft
+  sudo nft -f /etc/nftables.d/agentic-vps.nft
+  ```
+  *(On boxes without Docker, UFW `allow in on tailscale0` + `allow 41641/udp`
+  before `delete allow OpenSSH` remains valid.)*
 - Edge firewall: add UDP 41641, remove TCP/22, sync.
 
 ### Phase 4 — verify (deterministic: `scripts/verify.py`)
@@ -108,7 +122,7 @@ python3 scripts/verify.py --host agent@<tailnet-ip> [--public-ip <ip>]
 ```
 Gates (required): non-root agent user · resource caps set · Tailscale up ·
 public :22 closed · no long-lived secret in agent env. Recommended: snapshot
-exists · sandbox config present · git identity set.
+exists · sandbox config present · Docker-safe nftables forward guard (`docker_firewall_safe`).
 
 ## What's deterministic vs latent
 

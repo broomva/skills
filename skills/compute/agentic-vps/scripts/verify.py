@@ -34,10 +34,22 @@ GATES = [
      lambda f: bool(f.get("snapshot_exists"))),
     ("claude_config", False, "Claude Code settings present (bypassPermissions)",
      lambda f: f.get("claude_default_mode") == "bypassPermissions"),
+    ("docker_firewall_safe", False, "Docker ports guarded by nftables forward hook (UFW bypass closed)",
+     lambda f: f.get("docker_installed") is False or bool(f.get("nft_forward_guard"))),
 ]
 
 # secret env var names that must never be present in the agent's environment/shell init
 SECRET_ENV_NAMES = ("ANTHROPIC_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY")
+
+
+def has_nft_docker_guard(ruleset: str) -> bool:
+    """Pure: True if an nftables ruleset guards both input and forward hooks with a reject/drop policy
+    and pre-DNAT port matching (ct original proto-dst) so Docker cannot bypass the firewall."""
+    has_input = "hook input" in ruleset
+    has_forward = "hook forward" in ruleset
+    has_orig_dst = "ct original proto-dst" in ruleset
+    has_deny = ("reject" in ruleset) or ("drop" in ruleset)
+    return has_input and has_forward and has_orig_dst and has_deny
 
 # Definitive "port is CLOSED/unreachable" stderr signals (OS-portable: macOS + Linux phrasings).
 # Anything NOT matching these is treated as OPEN — a security gate must fail CLOSED, so
@@ -127,6 +139,9 @@ def collect_facts(host: str, public_ip: str | None) -> dict:
     facts["secrets_in_env"] = find_secrets_in_env(env_dump)
     facts["claude_default_mode"] = _ssh(
         host, "python3 -c \"import json;print(json.load(open(__import__('os').path.expanduser('~/.claude/settings.json'))).get('permissions',{}).get('defaultMode',''))\" 2>/dev/null")
+    facts["docker_installed"] = _ssh(host, "command -v docker >/dev/null 2>&1 && echo yes || echo no") == "yes"
+    nft_ruleset = _ssh(host, "sudo -n nft list ruleset 2>/dev/null || true")
+    facts["nft_forward_guard"] = has_nft_docker_guard(nft_ruleset)
     # public :22 reachability — probed from THIS machine against the public IP.
     # Uses the fail-closed classifier: only a definitive closed/unreachable signal
     # counts as closed; anything else (incl. host-key-changed, kex error, auth
