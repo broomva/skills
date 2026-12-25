@@ -77,3 +77,17 @@ def test_provision_installs_nftables_and_writes_agent_sysctls():
 def test_provision_parses_as_valid_bash():
     res = subprocess.run(["bash", "-n", str(PROVISION_SH)], capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
+
+
+def test_systemd_firewall_unit_persists_without_flushing_docker_tables():
+    unit = (SKILL_ROOT / "scripts" / "agentic-vps-firewall.service").read_text()
+    active = NL.join(
+        line.strip()
+        for line in unit.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    )
+    assert "Before=network-pre.target" in active
+    assert "ExecStart=/usr/sbin/nft -f /etc/nftables.d/agentic-vps.nft" in active
+    assert "ExecStop=/usr/sbin/nft delete table inet agentic_vps" in active
+    assert "WantedBy=multi-user.target" in active
+    assert "flush ruleset" not in active

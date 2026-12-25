@@ -57,8 +57,10 @@ enforces them deterministically — a plan that violates them fails the gate.
    (Tailscale/WireGuard), then in a *second, independent* session confirm
    `ssh agent@<vpn-ip>` works — *only then* remove the public :22 rule.
 3. **Allow the new path before removing the old.** UFW: `allow in on <vpn-if>`
-   before `delete allow OpenSSH`. Edge firewall: add the VPN rule, verify, then
-   drop TCP/22 and sync.
+   before `delete allow OpenSSH`. `nftables`: run from the already-verified
+   `tailscale0` SSH session (`scripts/firewall.nft` atomically admits
+   `tailscale0` and rejects public `:22` in one transaction). Edge firewall: add
+   the VPN rule, verify, then drop TCP/22 and sync.
 4. **Verify on a fresh connection after every SSH/firewall change** — never
    assume the change is safe from the session that made it.
 5. **Out-of-band recovery must exist** (cloud Browser Terminal / recovery mode)
@@ -101,15 +103,20 @@ broad keys into env**:
 - Verify `ssh agent@<tailnet-ip>` in a fresh session.
 - **Host firewall (prefer `nftables` over UFW when Docker is installed):** Docker
   writes NAT + `FORWARD` rules directly in netfilter, bypassing UFW's `INPUT`
-  chain so `docker run -p` exposes containers to the public internet. Disable
-  UFW and load `scripts/firewall.nft` (guards both `input` and `forward` via
-  `ct original proto-dst`, admits `lo`/`tailscale0` + UDP `41641`, preserves
-  container outbound egress on `docker0`/`br-*`, and keeps public TCP/22 closed):
+  chain so `docker run -p` exposes containers to the public internet. Run these
+  steps **from your verified `tailscale0` SSH session** (Hard Rule 4). Install
+  `scripts/firewall.nft` and the dedicated `scripts/agentic-vps-firewall.service`
+  unit so the table persists across reboots (`Before=network-pre.target`) without
+  enabling Ubuntu's stock `nftables.service` (whose `/etc/nftables.conf` runs
+  `flush ruleset`, which would wipe Docker's and Tailscale's `iptables-nft`
+  tables on reload/stop):
   ```
   sudo systemctl disable --now ufw 2>/dev/null || true
   sudo install -d /etc/nftables.d
   sudo install -m 0644 scripts/firewall.nft /etc/nftables.d/agentic-vps.nft
-  sudo nft -f /etc/nftables.d/agentic-vps.nft
+  sudo install -m 0644 scripts/agentic-vps-firewall.service /etc/systemd/system/agentic-vps-firewall.service
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now agentic-vps-firewall
   ```
   *(On boxes without Docker, UFW `allow in on tailscale0` + `allow 41641/udp`
   before `delete allow OpenSSH` remains valid.)*

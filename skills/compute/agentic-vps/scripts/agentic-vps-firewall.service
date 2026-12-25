@@ -1,0 +1,20 @@
+[Unit]
+Description=agentic-vps Docker-safe nftables firewall
+Documentation=https://github.com/broomva/skills/tree/main/skills/compute/agentic-vps
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Loads ONLY table inet agentic_vps (uses `destroy table inet agentic_vps`
+# instead of `flush ruleset` so Docker and Tailscale iptables-nft tables are
+# never wiped on start, reload, or stop).
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/agentic-vps.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/agentic-vps.nft
+ExecStop=/usr/sbin/nft delete table inet agentic_vps
+
+[Install]
+WantedBy=multi-user.target

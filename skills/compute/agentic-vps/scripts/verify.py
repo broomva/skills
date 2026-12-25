@@ -14,6 +14,7 @@ Gate semantics:
 from __future__ import annotations
 import argparse
 import json
+import re
 import subprocess
 
 # (key, required?, human description, predicate over facts)
@@ -34,22 +35,83 @@ GATES = [
      lambda f: bool(f.get("snapshot_exists"))),
     ("claude_config", False, "Claude Code settings present (bypassPermissions)",
      lambda f: f.get("claude_default_mode") == "bypassPermissions"),
-    ("docker_firewall_safe", False, "Docker ports guarded by nftables forward hook (UFW bypass closed)",
-     lambda f: f.get("docker_installed") is False or bool(f.get("nft_forward_guard"))),
+    ("docker_firewall_safe", False, "Docker ports guarded by persisted nftables forward hook (UFW bypass closed)",
+     lambda f: f.get("docker_installed") is False or (
+         bool(f.get("nft_forward_guard")) and f.get("firewall_persisted") is not False
+     )),
 ]
 
 # secret env var names that must never be present in the agent's environment/shell init
 SECRET_ENV_NAMES = ("ANTHROPIC_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY")
 
 
+def _extract_brace_blocks(text: str, header_re: re.Pattern[str]) -> list[tuple[str, str]]:
+    """Pure: extract (name, body) for every balanced-brace block matching header_re."""
+    blocks: list[tuple[str, str]] = []
+    pos = 0
+    while True:
+        m = header_re.search(text, pos)
+        if not m:
+            break
+        name = m.group(1)
+        brace_start = m.end() - 1
+        depth = 0
+        i = brace_start
+        while i < len(text):
+            ch = text[i]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    blocks.append((name, text[brace_start + 1:i]))
+                    pos = i + 1
+                    break
+            i += 1
+        else:
+            break
+    return blocks
+
+
+def _strip_nft_comments(ruleset: str) -> str:
+    return "\n".join(line.split("#", 1)[0] for line in ruleset.splitlines())
+
+
+def _chain_enforces_orig_dst_guard(chain_body: str, chains: dict[str, str], seen: set[str] | None = None) -> bool:
+    """Pure: True iff chain_body itself (or an unconditional jump target in the same table)
+    matches pre-DNAT ports via `ct original proto-dst` and terminates unmatched packets with reject/drop."""
+    seen = set() if seen is None else seen
+    has_orig_dst = bool(re.search(r"\bct\s+original\s+proto-dst\b", chain_body))
+    has_deny = bool(re.search(r"\b(?:reject|drop)\b", chain_body))
+    if has_orig_dst and has_deny:
+        return True
+    for target in re.findall(r"(?m)^\s*(?:jump|goto)\s+([A-Za-z0-9_-]+)\s*;?\s*$", chain_body):
+        if target in chains and target not in seen:
+            seen.add(target)
+            if _chain_enforces_orig_dst_guard(chains[target], chains, seen):
+                return True
+    return False
+
+
 def has_nft_docker_guard(ruleset: str) -> bool:
-    """Pure: True if an nftables ruleset guards both input and forward hooks with a reject/drop policy
-    and pre-DNAT port matching (ct original proto-dst) so Docker cannot bypass the firewall."""
-    has_input = "hook input" in ruleset
-    has_forward = "hook forward" in ruleset
-    has_orig_dst = "ct original proto-dst" in ruleset
-    has_deny = ("reject" in ruleset) or ("drop" in ruleset)
-    return has_input and has_forward and has_orig_dst and has_deny
+    """Pure: True iff a single `table inet <name>` block in `ruleset` defines BOTH an
+    `input` base chain and a `forward` base chain that each enforce pre-DNAT port filtering
+    (`ct original proto-dst`) with a reject/drop verdict. Comments and unrelated `table ip`
+    chains (e.g. stock Docker/Tailscale iptables-nft output) are ignored."""
+    cleaned = _strip_nft_comments(ruleset)
+    table_re = re.compile(r"\btable\s+inet\s+([A-Za-z0-9_-]+)\s*\{")
+    chain_re = re.compile(r"\bchain\s+([A-Za-z0-9_-]+)\s*\{")
+    for _tname, tbody in _extract_brace_blocks(cleaned, table_re):
+        chains = dict(_extract_brace_blocks(tbody, chain_re))
+        input_chains = [b for b in chains.values() if re.search(r"\btype\s+filter\s+hook\s+input\b", b)]
+        forward_chains = [b for b in chains.values() if re.search(r"\btype\s+filter\s+hook\s+forward\b", b)]
+        if not input_chains or not forward_chains:
+            continue
+        input_ok = any(_chain_enforces_orig_dst_guard(b, chains) for b in input_chains)
+        forward_ok = any(_chain_enforces_orig_dst_guard(b, chains) for b in forward_chains)
+        if input_ok and forward_ok:
+            return True
+    return False
 
 # Definitive "port is CLOSED/unreachable" stderr signals (OS-portable: macOS + Linux phrasings).
 # Anything NOT matching these is treated as OPEN — a security gate must fail CLOSED, so
@@ -142,6 +204,13 @@ def collect_facts(host: str, public_ip: str | None) -> dict:
     facts["docker_installed"] = _ssh(host, "command -v docker >/dev/null 2>&1 && echo yes || echo no") == "yes"
     nft_ruleset = _ssh(host, "sudo -n nft list ruleset 2>/dev/null || true")
     facts["nft_forward_guard"] = has_nft_docker_guard(nft_ruleset)
+    fw_enabled = _ssh(
+        host,
+        "systemctl is-enabled agentic-vps-firewall 2>/dev/null || "
+        "(systemctl is-enabled nftables 2>/dev/null | grep -qx enabled && "
+        "grep -Eq 'include.*(/etc/nftables\\.d|agentic-vps\\.nft)' /etc/nftables.conf 2>/dev/null && echo enabled) || true",
+    )
+    facts["firewall_persisted"] = fw_enabled.strip() == "enabled"
     # public :22 reachability — probed from THIS machine against the public IP.
     # Uses the fail-closed classifier: only a definitive closed/unreachable signal
     # counts as closed; anything else (incl. host-key-changed, kex error, auth

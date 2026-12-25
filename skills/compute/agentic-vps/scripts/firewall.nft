@@ -11,11 +11,14 @@
 #
 # Perimeter: Tailscale-only. Public TCP/22 stays CLOSED.
 # Apply ONLY in Phase 3 AFTER Tailscale is up and verified in a 2nd SSH session
-# (and confirmed by scripts/staging_check.py):
+# (and confirmed by scripts/staging_check.py). Run from the verified Tailscale
+# SSH session so you never rely on established-state from public :22:
 #   sudo systemctl disable --now ufw 2>/dev/null || true
 #   sudo install -d /etc/nftables.d
 #   sudo install -m 0644 firewall.nft /etc/nftables.d/agentic-vps.nft
-#   sudo nft -f /etc/nftables.d/agentic-vps.nft
+#   sudo install -m 0644 agentic-vps-firewall.service /etc/systemd/system/agentic-vps-firewall.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now agentic-vps-firewall
 destroy table inet agentic_vps
 table inet agentic_vps {
   # Intentionally empty by default: no public TCP ports (not even :22).
