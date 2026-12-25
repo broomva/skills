@@ -18,7 +18,7 @@ description: >-
   "provision agentic vps", "agentic-vps".
 latent_only: false
 metadata:
-  version: 0.1.0
+  version: 0.2.0
   provenance: distilled from a production VPS hardening session (2026-06)
   author: "Broomva <carlosdavidescobar@gmail.com>"
   homepage: "https://github.com/broomva/skills/tree/main/skills/compute/agentic-vps"
@@ -57,8 +57,10 @@ enforces them deterministically — a plan that violates them fails the gate.
    (Tailscale/WireGuard), then in a *second, independent* session confirm
    `ssh agent@<vpn-ip>` works — *only then* remove the public :22 rule.
 3. **Allow the new path before removing the old.** UFW: `allow in on <vpn-if>`
-   before `delete allow OpenSSH`. Edge firewall: add the VPN rule, verify, then
-   drop TCP/22 and sync.
+   before `delete allow OpenSSH`. `nftables`: run from the already-verified
+   `tailscale0` SSH session (`scripts/firewall.nft` atomically admits
+   `tailscale0` and rejects public `:22` in one transaction). Edge firewall: add
+   the VPN rule, verify, then drop TCP/22 and sync.
 4. **Verify on a fresh connection after every SSH/firewall change** — never
    assume the change is safe from the session that made it.
 5. **Out-of-band recovery must exist** (cloud Browser Terminal / recovery mode)
@@ -77,10 +79,11 @@ Run as root over SSH — idempotent, safe to re-run:
 ssh root@<host> 'AGENT_USER=agent bash -s' < scripts/provision.sh
 ```
 Creates the non-root agent user (passwordless sudo + docker), installs the
-toolchain (Node, Bun, Rust, gh, Docker, Claude Code + sandbox-runtime),
-generous resource caps (host-survival, not throttle), a `bypassPermissions`
-Claude config, and git identity. Tailscale is installed but **auth is
-interactive** (prints a login URL).
+toolchain (Node, Bun, Rust, gh, Docker, nftables, Claude Code + sandbox-runtime),
+generous resource caps (host-survival, not throttle), Linux-agent kernel sysctls
+(`/etc/sysctl.d/90-agentic-vps.conf`: AppArmor unprivileged user namespaces +
+inotify/mmap limits), a `bypassPermissions` Claude config, and git identity.
+Tailscale is installed but **auth is interactive** (prints a login URL).
 
 > The config also sets `denyRead` on credential dirs, but that **only takes
 > effect if you flip `sandbox.enabled=true`** — in the default capability-
@@ -98,7 +101,25 @@ broad keys into env**:
 ### Phase 3 — perimeter (deterministic order; see Hard rules)
 - `tailscale up --hostname=<name>` → user authorizes the printed URL.
 - Verify `ssh agent@<tailnet-ip>` in a fresh session.
-- UFW: `allow in on tailscale0` + `allow 41641/udp`, then `delete allow OpenSSH`.
+- **Host firewall (prefer `nftables` over UFW when Docker is installed):** Docker
+  writes NAT + `FORWARD` rules directly in netfilter, bypassing UFW's `INPUT`
+  chain so `docker run -p` exposes containers to the public internet. Run these
+  steps **from your verified `tailscale0` SSH session** (Hard Rule 4). Install
+  `scripts/firewall.nft` and the dedicated `scripts/agentic-vps-firewall.service`
+  unit so the table persists across reboots (`Before=network-pre.target`) without
+  enabling Ubuntu's stock `nftables.service` (whose `/etc/nftables.conf` runs
+  `flush ruleset`, which would wipe Docker's and Tailscale's `iptables-nft`
+  tables on reload/stop):
+  ```
+  sudo systemctl disable --now ufw 2>/dev/null || true
+  sudo install -d /etc/nftables.d
+  sudo install -m 0644 scripts/firewall.nft /etc/nftables.d/agentic-vps.nft
+  sudo install -m 0644 scripts/agentic-vps-firewall.service /etc/systemd/system/agentic-vps-firewall.service
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now agentic-vps-firewall
+  ```
+  *(On boxes without Docker, UFW `allow in on tailscale0` + `allow 41641/udp`
+  before `delete allow OpenSSH` remains valid.)*
 - Edge firewall: add UDP 41641, remove TCP/22, sync.
 
 ### Phase 4 — verify (deterministic: `scripts/verify.py`)
@@ -108,7 +129,7 @@ python3 scripts/verify.py --host agent@<tailnet-ip> [--public-ip <ip>]
 ```
 Gates (required): non-root agent user · resource caps set · Tailscale up ·
 public :22 closed · no long-lived secret in agent env. Recommended: snapshot
-exists · sandbox config present · git identity set.
+exists · sandbox config present · Docker-safe nftables forward guard (`docker_firewall_safe`).
 
 ## What's deterministic vs latent
 

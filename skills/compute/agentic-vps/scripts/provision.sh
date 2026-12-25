@@ -46,7 +46,7 @@ fi
 log "2. Base dev packages"
 apt-get update -qq
 apt-get install -y -qq build-essential pkg-config libssl-dev git curl wget jq unzip \
-  ca-certificates gnupg ripgrep fd-find bubblewrap socat tmux htop
+  ca-certificates gnupg ripgrep fd-find bubblewrap socat tmux htop nftables
 
 if [ "$INSTALL_NODE" = 1 ] && ! command -v node >/dev/null 2>&1; then
   log "3. Node.js 22"
@@ -111,6 +111,19 @@ $AGENT_USER  soft  nofile  16384
 $AGENT_USER  hard  nofile  32768
 $AGENT_USER  hard  core    0
 LIMITS
+# Linux-agent kernel defaults: Ubuntu 24.04+ AppArmor blocks unprivileged user
+# namespaces (breaking Chrome/Electron/Playwright and bubblewrap sandboxes), and
+# default inotify/mmap limits are too low for dev servers and watchers.
+# `-e` ignores kernel-version-specific keys absent on older kernels.
+install -d /etc/sysctl.d
+cat >/etc/sysctl.d/90-agentic-vps.conf <<'SYSCTL'
+kernel.apparmor_restrict_unprivileged_userns = 0
+kernel.apparmor_restrict_unprivileged_unconfined = 0
+fs.inotify.max_user_watches = 524288
+fs.inotify.max_user_instances = 1024
+vm.max_map_count = 1048576
+SYSCTL
+sysctl -e -p /etc/sysctl.d/90-agentic-vps.conf >/dev/null
 
 log "9. Claude Code settings (autonomy; denyRead applies only if sandbox enabled)"
 su - "$AGENT_USER" -c 'mkdir -p ~/.claude ~/workspace'

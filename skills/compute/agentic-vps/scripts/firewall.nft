@@ -1,0 +1,54 @@
+#!/usr/sbin/nft -f
+# agentic-vps Docker-safe nftables firewall.
+#
+# Why nftables instead of UFW: Docker writes NAT + FORWARD rules directly in
+# netfilter, bypassing UFW's INPUT chain so `docker run -p 8080:80` exposes
+# containers to the public internet even when UFW defaults to deny.
+#
+# This table guards BOTH `input` (host services) and `forward` (Docker
+# containers) with a single `guard` chain matching `ct original proto-dst`
+# (the port the sender asked for, before Docker DNATs it).
+#
+# Perimeter: Tailscale-only. Public TCP/22 stays CLOSED.
+# Apply ONLY in Phase 3 AFTER Tailscale is up and verified in a 2nd SSH session
+# (and confirmed by scripts/staging_check.py). Run from the verified Tailscale
+# SSH session so you never rely on established-state from public :22:
+#   sudo systemctl disable --now ufw 2>/dev/null || true
+#   sudo install -d /etc/nftables.d
+#   sudo install -m 0644 firewall.nft /etc/nftables.d/agentic-vps.nft
+#   sudo install -m 0644 agentic-vps-firewall.service /etc/systemd/system/agentic-vps-firewall.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now agentic-vps-firewall
+destroy table inet agentic_vps
+table inet agentic_vps {
+  # Intentionally empty by default: no public TCP ports (not even :22).
+  # Add a port here ONLY if the owner explicitly wants public ingress.
+  set public_tcp { type inet_service; flags interval; }
+  # Tailscale WireGuard direct peer-to-peer UDP port.
+  set public_udp { type inet_service; flags interval; elements = { 41641 } }
+
+  chain guard {
+    ct state established,related accept
+    iifname { "lo", "tailscale0" } accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    # Match the original destination port BEFORE Docker DNAT rewrites it.
+    meta l4proto tcp ct original proto-dst @public_tcp accept
+    meta l4proto udp ct original proto-dst @public_udp accept
+    counter reject with icmpx admin-prohibited
+  }
+
+  chain input {
+    type filter hook input priority filter; policy accept;
+    jump guard
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy accept;
+    # Preserve outbound internet egress for containers on Docker bridges
+    # (wildcards are separate rules because nftables forbids wildcards in sets)
+    # while still rejecting unsolicited external ingress into published ports.
+    iifname "docker0" accept
+    iifname "br-*" accept
+    jump guard
+  }
+}

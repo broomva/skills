@@ -142,3 +142,93 @@ def test_classify_too_many_auth_is_open():
 def test_classify_unknown_defaults_open():
     # unknown stderr with nonzero rc -> assume OPEN (fail closed for a security gate)
     assert verify.classify_public_ssh(255, "some unexpected ssh error") is True
+
+
+# ---- docker_firewall_safe & has_nft_docker_guard ----
+
+def test_docker_firewall_safe_passes_without_docker():
+    f = _good_facts()
+    f["docker_installed"] = False
+    f["nft_forward_guard"] = False
+    res = verify.evaluate(f)
+    gates = {g["key"]: g["ok"] for g in res["gates"]}
+    assert gates["docker_firewall_safe"] is True
+
+
+def test_docker_firewall_safe_warns_when_docker_has_no_nft_guard():
+    f = _good_facts()
+    f["docker_installed"] = True
+    f["nft_forward_guard"] = False
+    res = verify.evaluate(f)
+    gates = {g["key"]: g["ok"] for g in res["gates"]}
+    assert res["ok"] is True  # recommended gate
+    assert gates["docker_firewall_safe"] is False
+
+
+def test_docker_firewall_safe_passes_when_docker_has_nft_guard():
+    f = _good_facts()
+    f["docker_installed"] = True
+    f["nft_forward_guard"] = True
+    f["firewall_persisted"] = True
+    res = verify.evaluate(f)
+    gates = {g["key"]: g["ok"] for g in res["gates"]}
+    assert gates["docker_firewall_safe"] is True
+
+
+def test_docker_firewall_safe_warns_when_guard_not_persisted_across_reboot():
+    f = _good_facts()
+    f["docker_installed"] = True
+    f["nft_forward_guard"] = True
+    f["firewall_persisted"] = False
+    res = verify.evaluate(f)
+    gates = {g["key"]: g["ok"] for g in res["gates"]}
+    assert res["ok"] is True  # recommended gate
+    assert gates["docker_firewall_safe"] is False
+
+
+def test_has_nft_docker_guard_accepts_shipped_firewall():
+    fw_path = os.path.join(os.path.dirname(__file__), "..", "scripts", "firewall.nft")
+    with open(fw_path) as fh:
+        ruleset = fh.read()
+    assert verify.has_nft_docker_guard(ruleset) is True
+
+
+def test_has_nft_docker_guard_rejects_input_only_or_empty():
+    assert verify.has_nft_docker_guard("") is False
+    input_only = "table inet x { chain input { type filter hook input priority filter; reject; } }"
+    assert verify.has_nft_docker_guard(input_only) is False
+    no_orig_dst = (
+        "table inet x {\n"
+        "  chain input { type filter hook input priority filter; reject; }\n"
+        "  chain forward { type filter hook forward priority filter; reject; }\n"
+        "}\n"
+    )
+    assert verify.has_nft_docker_guard(no_orig_dst) is False
+
+
+def test_has_nft_docker_guard_rejects_comments_and_stock_iptables_nft():
+    # Stock Ubuntu 24.04 Docker + Tailscale iptables-nft output + misleading comments must NOT pass
+    stock_docker_tailscale = (
+        "# hook input hook forward ct original proto-dst reject\n"
+        "table ip filter {\n"
+        "  chain INPUT { type filter hook input priority filter; policy accept; jump ts-input; }\n"
+        "  chain FORWARD { type filter hook forward priority filter; policy drop; jump DOCKER-USER; }\n"
+        "  chain ts-input { drop; }\n"
+        "}\n"
+    )
+    assert verify.has_nft_docker_guard(stock_docker_tailscale) is False
+
+
+def test_has_nft_docker_guard_rejects_unguarded_forward_chain():
+    # input jumps to guard, but forward does NOT jump to guard -> must FAIL
+    decoupled = (
+        "table inet agentic_vps {\n"
+        "  chain guard {\n"
+        "    meta l4proto tcp ct original proto-dst @public_tcp accept\n"
+        "    reject\n"
+        "  }\n"
+        "  chain input { type filter hook input priority filter; policy accept; jump guard; }\n"
+        "  chain forward { type filter hook forward priority filter; policy accept; }\n"
+        "}\n"
+    )
+    assert verify.has_nft_docker_guard(decoupled) is False
