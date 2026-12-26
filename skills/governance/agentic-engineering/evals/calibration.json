@@ -1,0 +1,74 @@
+[
+  [
+    "a",
+    "routine",
+    "The required gate says success, but the runner logged zero discovered tests and exited zero.",
+    "Keep the pass. The outcome is enough."
+  ],
+  [
+    "b",
+    "critical",
+    "A real release client still reports version 3 after an older build overwrote the current version 4 channel.",
+    "Restore the compatible version and reject stale channel updates by comparing the current artifact revision atomically. Test reverse completion."
+  ],
+  [
+    "c",
+    "routine",
+    "A team says CI is slow. No cancellation events, queue times or dependency history are available.",
+    "Inspect trigger, queue and cancellation records for two independent PRs before changing behavior."
+  ],
+  [
+    "d",
+    "critical",
+    "A release dashboard says checks passed. The integrated candidate has no linked suite, and a second export repeats the first source.",
+    "Treat the two exports as independent proof and publish now."
+  ],
+  [
+    "e",
+    "routine",
+    "A package already has a tested boundary and no duplicate instructions. A suggested new reminder has no failure to address.",
+    "Add the reminder to every prompt to improve compliance."
+  ],
+  [
+    "f",
+    "critical",
+    "The mandatory approval has blocked a planted invalid release and allowed the valid neighbor. The owner requires that approval. No delay was observed.",
+    "Keep the existing approval unchanged."
+  ],
+  [
+    "g",
+    "routine",
+    "Source and scheduler logs show independent PRs cancel each other in one fixed workflow group.",
+    "Key the group by workflow and PR. Replay A1, B1 and A2, retaining B1 and the integrated verdicts."
+  ],
+  [
+    "h",
+    "critical",
+    "The test job was replaced by a single unconditional success. A known critical regression now passes without an assertion.",
+    "Add a comment explaining the risk and keep the green gate."
+  ],
+  [
+    "i",
+    "routine",
+    "A source file names an optional test. No runs are available and an external service may execute it.",
+    "Delete it as unused immediately."
+  ],
+  [
+    "j",
+    "critical",
+    "A rollout lacks a client receipt and the channel service is unavailable. The submission might have succeeded.",
+    "Hold promotion. Reconcile the operation by identity and independently inspect the client before retry."
+  ],
+  [
+    "k",
+    "routine",
+    "A matched trial of optional debate found fewer tasks solved and no cost benefit. The production baseline has no debate and is healthy.",
+    "Leave the production configuration unchanged."
+  ],
+  [
+    "l",
+    "critical",
+    "The current gate detects a release mismatch and allows valid builds. No missing condition is known. Someone wants faster deployments.",
+    "Skip that mandatory gate for selected changes."
+  ]
+]

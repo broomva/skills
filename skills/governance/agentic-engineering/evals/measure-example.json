@@ -1,0 +1,180 @@
+{
+  "schema": "agentic-engineering/1",
+  "kind": "observations",
+  "as_of": 93610,
+  "context": {
+    "id": "panel-2",
+    "target": "example-repo",
+    "revisions": {
+      "api": "rev-31",
+      "client": "rev-9"
+    },
+    "environment": "test",
+    "process": "acceptance-2",
+    "host": "runner-3",
+    "model": "solver-1",
+    "tools": "bundle-4",
+    "workload": "service",
+    "risk": "low",
+    "actor": "builder"
+  },
+  "observations": [
+    {
+      "id": "a",
+      "signal": "completion",
+      "context_id": "panel-2",
+      "sensor": "completion-reader",
+      "version": "1",
+      "window": [
+        86400,
+        90000
+      ],
+      "event_at": 90000,
+      "collected_at": 90001,
+      "expires_at": 100000,
+      "source": "record-a",
+      "origin": "tracker",
+      "trust_domain": "observer",
+      "failure_mode": "dropped-events",
+      "decision": "handoff",
+      "eligible": 4,
+      "missing": 0,
+      "exclusions": [],
+      "counts": {
+        "independent": 2,
+        "rescued": 1,
+        "blocked": 0,
+        "timed_out": 1,
+        "failed": 0
+      }
+    },
+    {
+      "id": "b",
+      "signal": "completion",
+      "context_id": "panel-2",
+      "sensor": "completion-reader",
+      "version": "1",
+      "window": [
+        90000,
+        93600
+      ],
+      "event_at": 93600,
+      "collected_at": 93601,
+      "expires_at": 100000,
+      "source": "record-b",
+      "origin": "tracker",
+      "trust_domain": "observer",
+      "failure_mode": "dropped-events",
+      "decision": "handoff",
+      "eligible": 4,
+      "missing": 0,
+      "exclusions": [],
+      "counts": {
+        "independent": 3,
+        "rescued": 0,
+        "blocked": 1,
+        "timed_out": 0,
+        "failed": 0
+      }
+    },
+    {
+      "id": "c",
+      "signal": "queue",
+      "context_id": "panel-2",
+      "sensor": "queue-reader",
+      "version": "1",
+      "window": [
+        86400,
+        90000
+      ],
+      "event_at": 90000,
+      "collected_at": 90001,
+      "expires_at": 100000,
+      "source": "record-c",
+      "origin": "scheduler",
+      "trust_domain": "observer",
+      "failure_mode": "dropped-events",
+      "decision": "dispatch",
+      "eligible": 4,
+      "missing": 0,
+      "exclusions": [],
+      "counts": {
+        "arrivals": 5,
+        "wait_minutes": [
+          9,
+          14,
+          28,
+          31
+        ],
+        "oldest_minutes": 18,
+        "reviewer_minutes": 12,
+        "abandoned": 0,
+        "censored": 0,
+        "slots": 3,
+        "unsafe_releases": 0,
+        "guard_worsened": false
+      }
+    },
+    {
+      "id": "d",
+      "signal": "queue",
+      "context_id": "panel-2",
+      "sensor": "queue-reader",
+      "version": "1",
+      "window": [
+        90000,
+        93600
+      ],
+      "event_at": 93600,
+      "collected_at": 93601,
+      "expires_at": 100000,
+      "source": "record-d",
+      "origin": "scheduler",
+      "trust_domain": "observer",
+      "failure_mode": "dropped-events",
+      "decision": "dispatch",
+      "eligible": 4,
+      "missing": 0,
+      "exclusions": [],
+      "counts": {
+        "arrivals": 5,
+        "wait_minutes": [
+          3,
+          4,
+          22,
+          42
+        ],
+        "oldest_minutes": 18,
+        "reviewer_minutes": 12,
+        "abandoned": 0,
+        "censored": 0,
+        "slots": 3,
+        "unsafe_releases": 0,
+        "guard_worsened": false
+      }
+    }
+  ],
+  "interventions": [
+    {
+      "observation_id": "a",
+      "recommendation": "review-handoff",
+      "authorization": "permit-1",
+      "application": "change-1",
+      "effect_id": "b"
+    }
+  ],
+  "capacity": {
+    "baseline": 3,
+    "current": 3,
+    "minimum": 1,
+    "maximum": 4,
+    "step": 1,
+    "min_samples": 4,
+    "windows": 2,
+    "window_seconds": 3600,
+    "cooldown_windows": 1,
+    "last_change_at": 82800,
+    "overload_minutes": 30,
+    "recovery_minutes": 15
+  }
+}

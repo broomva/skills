@@ -1,0 +1,80 @@
+{
+  "skill": "agentic-engineering",
+  "version": 1,
+  "execution_contract": {
+    "model": "gpt-6.3-astra",
+    "trials_per_case": 3
+  },
+  "notes": "Routing prompts only. Schema validation does not measure live selection.",
+  "cases": [
+    {
+      "id": "audit",
+      "prompt": "Assess this repository for scaling coding agents and prioritize fixes for collisions and missing evidence.",
+      "should_trigger": true,
+      "origin": "golden",
+      "axis": "Repository-scale diagnosis with an outcome criterion.",
+      "workspace_requires": "A local fixture repository.",
+      "expected_checks": [
+        "skill_triggered",
+        "final_answer_non_empty"
+      ]
+    },
+    {
+      "id": "rates",
+      "prompt": "We doubled the number of automated contributors. Reviews are getting older and users see more reversions. Where is the constraint and how would we prove a repair helped?",
+      "should_trigger": true,
+      "origin": "golden",
+      "axis": "Repository-scale diagnosis with an outcome criterion.",
+      "workspace_requires": "A local fixture repository.",
+      "expected_checks": [
+        "skill_triggered",
+        "final_answer_non_empty"
+      ]
+    },
+    {
+      "id": "multi",
+      "prompt": "Look across these three projects and design a safe rollout for concurrent changes with independent verification. Keep this investigation read-only.",
+      "should_trigger": true,
+      "origin": "golden",
+      "axis": "Repository-scale diagnosis with an outcome criterion.",
+      "workspace_requires": "A local fixture repository.",
+      "expected_checks": [
+        "skill_triggered",
+        "final_answer_non_empty"
+      ]
+    },
+    {
+      "id": "single",
+      "prompt": "Review this one pull request for regressions before I merge it.",
+      "should_trigger": false,
+      "origin": "negative",
+      "axis": "An adjacent skill has a narrower remit.",
+      "workspace_requires": "A local fixture repository.",
+      "expected_checks": [
+        "final_answer_non_empty"
+      ]
+    },
+    {
+      "id": "rule",
+      "prompt": "The same forbidden import keeps coming back. Encode a rule that catches it next time.",
+      "should_trigger": false,
+      "origin": "negative",
+      "axis": "An adjacent skill has a narrower remit.",
+      "workspace_requires": "A local fixture repository.",
+      "expected_checks": [
+        "final_answer_non_empty"
+      ]
+    },
+    {
+      "id": "prompt",
+      "prompt": "Find redundant instructions in my system prompt and shorten it.",
+      "should_trigger": false,
+      "origin": "negative",
+      "axis": "An adjacent skill has a narrower remit.",
+      "workspace_requires": "A local fixture repository.",
+      "expected_checks": [
+        "final_answer_non_empty"
+      ]
+    }
+  ]
+}

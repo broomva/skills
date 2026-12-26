@@ -1,0 +1,184 @@
+{
+  "10": {
+    "name": "Release engineering",
+    "strategy": "serialize-channel",
+    "question": "Can an older build replace a newer release or lose a destination?",
+    "alternative": "A channel may intentionally promote a previous artifact.",
+    "repair": "Pin immutable artifacts, serialize channel updates, confirm the client version and retry only missing destinations.",
+    "expand": "Add staged rollout after a successful recovery rehearsal.",
+    "acceptance": "Complete builds in reverse order, fail one destination and check a restored client.",
+    "claims": [
+      "monotonic-channel",
+      "partial-recovery"
+    ],
+    "undo": "Pause publication and restore the last compatible artifact.",
+    "retire": "Remove full rebuilds for partial publication failures."
+  },
+  "11": {
+    "name": "Observability",
+    "strategy": "trace-shipped-inputs",
+    "question": "Can a real regression be traced from exposure to the exact integrated inputs?",
+    "alternative": "Instrumentation might exist only in a separate deployment service.",
+    "repair": "Join release identity and digest to the integrated tree, parent, members and any repair.",
+    "expand": "Add targeted member probes where a batch obscures the cause.",
+    "acceptance": "Trace one single-member fault and one interaction through a packaged client.",
+    "claims": [
+      "release-trace",
+      "interaction-trace"
+    ],
+    "undo": "Reduce batching when attribution fails and mark the blind spot.",
+    "retire": "Drop vanity counts that never change a decision."
+  },
+  "12": {
+    "name": "Adaptive capacity",
+    "strategy": "bound-dispatch",
+    "question": "Which stage accumulates waiting work or repeated repair?",
+    "alternative": "A change in risk mix can raise delay with no loss of capacity.",
+    "repair": "Measure arrival and verified completion by cohort. Hold dispatch steady until comparable windows exist.",
+    "expand": "Pilot one reversible increment against an unchanged path with a cap and cooldown.",
+    "acceptance": "Compare retained outcomes, queue age and repair cost. Verify missing coverage freezes tuning.",
+    "claims": [
+      "cohort-benefit",
+      "guardrails-intact"
+    ],
+    "undo": "Restore the previous limit when harm increases or coverage disappears.",
+    "retire": "Retire increases that merely shift work into review."
+  },
+  "01": {
+    "name": "Intent and value",
+    "strategy": "replay-consumer",
+    "question": "Does a supported user path fail or impose measurable recurring cost?",
+    "alternative": "A test double reaches a state no shipped client can enter.",
+    "repair": "Trace one report through the supported entry point. Attach the failure and the affected outcome.",
+    "expand": "Require design review if the proposed change alters product direction.",
+    "acceptance": "Replay through the real client and preserve a nearby legitimate use.",
+    "claims": [
+      "consumer-replay",
+      "neighbor-preserved"
+    ],
+    "undo": "Withdraw the speculative change and redirect the report.",
+    "retire": "Retire mandatory design essays for reproduced trivial fixes."
+  },
+  "02": {
+    "name": "Intake and triage",
+    "strategy": "sample-duplicates",
+    "question": "Are duplicate dispositions correct and appealable?",
+    "alternative": "Similar symptoms can have distinct causes.",
+    "repair": "Sample accepted, discarded and waiting reports. Suggest canonical links while keeping appeals open.",
+    "expand": "Automate closure only after independent sampling bounds false exclusions.",
+    "acceptance": "Retain distinct causes and waiting reports while joining a true duplicate.",
+    "claims": [
+      "duplicate-match",
+      "distinct-cause"
+    ],
+    "undo": "Reopen erroneous closures and return to suggestions.",
+    "retire": "Retire blanket auto-close rules."
+  },
+  "03": {
+    "name": "Coordination",
+    "strategy": "fence-shared-writes",
+    "question": "Do two workers own the same outcome or shared contract?",
+    "alternative": "The shared path may be generated from disjoint sources.",
+    "repair": "Match active claims by outcome. Assign one writer per disputed contract with expiring generations.",
+    "expand": "Use shared conditional writes when multiple hosts compete.",
+    "acceptance": "Race claimants, expire the winner and reject its late write. Let unrelated work continue.",
+    "claims": [
+      "lease-fence",
+      "independent-progress"
+    ],
+    "undo": "Serialize the disputed resource and restore the previous owner.",
+    "retire": "Remove repository-wide locks after isolation is proven."
+  },
+  "04": {
+    "name": "Architecture",
+    "strategy": "consolidate-writers",
+    "question": "Do multiple examples teach incompatible ways to mutate the same state?",
+    "alternative": "They could represent independent versioned interfaces.",
+    "repair": "Trace producers to consumers. Move the invariant to a single interface, migrate the closest example and ratchet remaining violations.",
+    "expand": "Move the boundary into a type when multiple callers still need guard code.",
+    "acceptance": "Reject a forbidden write and replay an existing consumer through the supported path.",
+    "claims": [
+      "boundary-refusal",
+      "consumer-compatibility"
+    ],
+    "undo": "Restore the compatible interface and narrow the ratchet.",
+    "retire": "Retire instructions duplicated by the proven interface."
+  },
+  "05": {
+    "name": "Verification",
+    "strategy": "exercise-real-failure",
+    "question": "Did an applicable test exercise the reported failure?",
+    "alternative": "The runner may lack fixtures, dependencies or mounted repositories.",
+    "repair": "Reproduce on the base, count actual assertions and verify the same behavior on the candidate. Treat zero executions as missing evidence.",
+    "expand": "Use a target-device test for platform-specific effects.",
+    "acceptance": "Reject a no-op and a seeded regression. Distinguish an infrastructure failure from a refusal.",
+    "claims": [
+      "base-fails",
+      "candidate-passes",
+      "mutant-refused"
+    ],
+    "undo": "Restore the last useful suite and hold the unsupported claim.",
+    "retire": "Remove only checks proven redundant by mutation."
+  },
+  "06": {
+    "name": "Review quality",
+    "strategy": "audit-review-signal",
+    "question": "Was a finding actionable on the reviewed revision before delivery?",
+    "alternative": "A valid earlier finding might be fixed on a later revision.",
+    "repair": "Link sampled findings to the reviewed commit and decision. Independently label valid warnings, misses and false blocks.",
+    "expand": "Automate recurring mechanical comments after blind calibration.",
+    "acceptance": "Compare a seeded defect with a clean diff and a revision that has already fixed it.",
+    "claims": [
+      "defect-detected",
+      "clean-accepted"
+    ],
+    "undo": "Demote a noisy optional reviewer to advisory while retaining required review.",
+    "retire": "Move repeated mechanical review into a focused check."
+  },
+  "07": {
+    "name": "CI efficiency",
+    "strategy": "isolate-pr-concurrency",
+    "question": "Can an unrelated push cancel a required verdict?",
+    "alternative": "Runner contention, manual cancellation or base updates can produce similar delays.",
+    "repair": "Inspect triggers and cancellation reasons. Scope supersession to a single workflow and PR. Preserve verdicts for integrated commits.",
+    "expand": "Select affected suites only after dependency coverage survives a shared configuration change.",
+    "acceptance": "Interleave two PRs, supersede just one and keep a separate verdict for each integration.",
+    "claims": [
+      "isolation",
+      "supersession",
+      "integration-coverage"
+    ],
+    "undo": "Restore broader execution and the last safe concurrency group.",
+    "retire": "Retire manual restart instructions once live scheduling is verified."
+  },
+  "08": {
+    "name": "Integration safety",
+    "strategy": "verify-combined-tree",
+    "question": "Do checks cover the exact integrated candidate?",
+    "alternative": "The host may run merge checks outside the repository.",
+    "repair": "Capture parent, members and integrated revision. Replay affected consumer contracts on the combination.",
+    "expand": "Trial a queue for repeated interactions and isolate risky members.",
+    "acceptance": "Catch a two-change interaction that passes on each branch. Preserve attribution and an isolated route.",
+    "claims": [
+      "interaction-detected",
+      "member-attribution"
+    ],
+    "undo": "Reduce batch size and restore isolated verification.",
+    "retire": "Remove duplicate checks only when their inputs and targets match."
+  },
+  "09": {
+    "name": "Environments",
+    "strategy": "isolate-runtime-state",
+    "question": "Can two clean or upgraded clients share the same machine safely?",
+    "alternative": "A failure might be specific to an unsupported installation path.",
+    "repair": "Isolate ports and mutable state. Record platform, package digest and producer and consumer revisions.",
+    "expand": "Expand the matrix only for demonstrated environment sensitivity.",
+    "acceptance": "Run two instances and replay the affected path with fresh and existing state.",
+    "claims": [
+      "parallel-isolation",
+      "upgrade-compatibility"
+    ],
+    "undo": "Restore the known working environment and retain unresolved device gaps.",
+    "retire": "Retire a matrix entry only with evidence of equivalence."
+  }
+}

@@ -61,6 +61,25 @@
       "note": "typed plant, action and trace schemas with safety shields"
     },
     {
+      "name": "agentic-engineering",
+      "kind": "skill",
+      "parts": [
+        "flow",
+        "evidence",
+        "learning",
+        "verifiers"
+      ],
+      "rungs": [
+        "replay",
+        "measurement",
+        "judgment"
+      ],
+      "domains": [
+        "code"
+      ],
+      "note": "map delivery gaps to scoped repairs, independent evidence and outcome checks"
+    },
+    {
       "name": "agentic-leadership",
       "kind": "skill",
       "parts": [
