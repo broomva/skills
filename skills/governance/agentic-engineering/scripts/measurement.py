@@ -141,12 +141,18 @@ def _summarize(records):
     for other, _, _ in records[1:]:
         if any(row[k] != other[k] for k in ("eligible", "missing", "exclusions", "counts", "decision")):
             reasons.add("conflict")
+    # A direct safety observation can survive an incomplete denominator.
+    # Keep it separate from aggregate statistics or a capacity recommendation.
+    unsafe = any(r["signal"] == "queue" and r["counts"].get("unsafe_releases", 0) > 0
+                 and errors <= {"no_denominator", "missing"} for r, errors, _ in records)
+    if reasons:
+        metric = {name: None for name in metric}
     units = {"queue": "net_arrivals", "interruption": "requests_per_100_arcs"}
     return {"signal": row["signal"], "sample_unit": _UNITS[row["signal"]],
             "unit": units.get(row["signal"], "fraction"),
             "window": row["window"], "eligible": row["eligible"], "missing": row["missing"],
             "sources": [source for source, _, _ in records], **metric,
-            "value": None if reasons else metric["value"],
+            "unsafe_release": unsafe,
             "status": "unknown" if reasons else "observed", "reasons": sorted(reasons),
             "probe": "Replay the window from an independent calibrated source." if reasons else None}
 
@@ -200,7 +206,7 @@ def _intervention(entry, index):
 def _capacity(policy, signals, now):
     queue = [s for s in signals if s["signal"] == "queue"]
     shadow = {"mode": "shadow", "suggested": None}
-    if any(s["status"] == "observed" and s["sources"][0]["counts"]["unsafe_releases"] for s in queue):
+    if any(s["unsafe_release"] for s in queue):
         return {**shadow, "action": "interrupt", "reason": "unsafe_release"}
     if policy is None:
         return {**shadow, "action": "observe", "reason": "uncalibrated"}
@@ -214,7 +220,8 @@ def _capacity(policy, signals, now):
     _number(high)
     _number(low)
     current, baseline, floor = policy["current"], policy["baseline"], policy["minimum"]
-    _require(low < high and floor <= current <= baseline <= policy["maximum"], "invalid thresholds")
+    _require(low < high and floor <= min(current, baseline)
+             and max(current, baseline) <= policy["maximum"], "invalid thresholds")
     n, width = policy["windows"], policy["window_seconds"]
     ready = policy["last_change_at"] + width * policy["cooldown_windows"]
     recent = sorted(queue, key=lambda s: s["window"][1])[-n:]
@@ -235,7 +242,7 @@ def _capacity(policy, signals, now):
     suggested = current
     if min(waits) > high:
         suggested = max(floor, current - policy["step"])
-    elif max(waits) < low:
+    elif current < baseline and max(waits) < low:
         suggested = min(baseline, current + policy["step"])
     return {**shadow, "action": "hold" if suggested == current else "review",
             "suggested": suggested, "p95_minutes": waits}
@@ -353,7 +360,8 @@ def _compare_class(protocol, group, pairs):
     wins = candidate["solved"] - preserved - unmatched
     damage = baseline["solved"] - preserved
     # Repeats are balanced by design. Each task contributes one mean in [-1,1].
-    delta = (candidate["solved"] - baseline["solved"]) / starts
+    # A solved candidate with no valid baseline is not a paired improvement.
+    delta = (wins - damage) / starts
     lower = max(-1., delta - sqrt(2 * log(20 * len(protocol["tasks"])) / tasks))
     gain = delta
     if protocol["target"] == "cost":
@@ -363,7 +371,7 @@ def _compare_class(protocol, group, pairs):
     if gain is not None and not isfinite(gain):
         gain = None
     if any(arm["missing"] for arm in arms.values()):
-        gain = None
+        gain = lower = None
         reasons.append("missing_or_stale")
     if baseline["critical_failures"]:
         reasons.append("unsafe_incumbent")
@@ -375,7 +383,7 @@ def _compare_class(protocol, group, pairs):
         reasons.append("excess_damage")
     if delta < 0:
         reasons.append("solved_decline")
-    if lower <= -protocol["loss_margin"]:
+    if lower is None or lower <= -protocol["loss_margin"]:
         reasons.append("preservation_unproven")
     if gain is None or gain < protocol["minimum_gain"] or gain <= protocol["baseline_variation"]:
         reasons.append("benefit_unproven")

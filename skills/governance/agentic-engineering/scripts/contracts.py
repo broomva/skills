@@ -115,6 +115,9 @@ def validate(plan):
         require(text(plan[key]), "invalid " + key)
     for key in ("requires", "evidence", "claims", "forbidden"):
         require(strings(plan[key]), "empty, duplicate or invalid " + key)
+    require(all(re.fullmatch(r"[a-z0-9][a-z0-9-]*", key) for key in plan["claims"])
+            and not set(plan["claims"]).intersection({"retain-change", "delivery-authorized", "host-delivery"}),
+            "expected distinct, non-reserved checkable claim IDs")
     require(strings(plan["scope"], safe_path), "scope must name distinct relative paths")
     require(plan["effects"] in (SANDBOX, LIVE), "unsupported effects")
     forbidden = set(plan["forbidden"])
@@ -137,14 +140,27 @@ def statement(plan):
                             "rejects": f"host-check {key} broken",
                             "accepts": f"host-check {key} neighbor"}}
               for key in plan["claims"]]
+    actions = [{"id": "retain-change", "text": "Retain the scoped local change",
+                "reversibility": "reversible", "reach": ", ".join(plan["scope"]),
+                "undo": plan["undo"], "requires": plan["claims"]}]
+    steps = [*plan["claims"], "retain-change"]
+    feeds = [{"from": "candidate", "to": "local decision", "check": key} for key in plan["claims"]]
+    if plan["effects"] == LIVE:
+        checks.append({"id": "delivery-authorized", "rung": "replay", "status": "open",
+                       "text": "Current checks, independent approval and host grant cover this candidate.",
+                       "verifier": {"origin": "code", "check": "host-check approval candidate",
+                                    "rejects": "host-check approval stale",
+                                    "accepts": "host-check approval authorized"}})
+        actions.append({"id": "host-delivery", "text": "Publish the approved candidate",
+                        "reversibility": "irreversible", "reach": plan["target"]["repo"],
+                        "gate": "claim:delivery-authorized",
+                        "requires": [*plan["claims"], "delivery-authorized"]})
+        feeds.append({"from": "local decision", "to": "host-delivery", "check": "delivery-authorized"})
+        steps.extend(["delivery-authorized", "host-delivery"])
     return {"checkable": 1, "problem": plan["objective"], "domain": ["code"],
             "performers": ["model:implementer"], "claims": checks,
-            "actions": [{"id": "retain-change", "text": "Retain the scoped local change",
-                         "reversibility": "reversible", "reach": ", ".join(plan["scope"]),
-                         "undo": plan["undo"], "requires": plan["claims"]}],
-            "flow": {"steps": [*plan["claims"], "retain-change"]},
-            "feeds": [{"from": "candidate", "to": "local decision", "check": key}
-                      for key in plan["claims"]], "learning": {"on_correction":
+            "actions": actions, "flow": {"steps": steps}, "feeds": feeds,
+            "learning": {"on_correction":
             "Replay the failure and its healthy neighbor at the shared boundary."},
             "unverified": ["right-claims: the host must approve claim selection and bind host-check",
                            plan["follow_up"]]}

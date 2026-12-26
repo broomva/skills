@@ -54,6 +54,27 @@ class Findings(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.assess(inv)
 
+    def test_live_export_requires_delivery_approval_after_local_proof(self):
+        work = p.plan(p.assess(self.inv, self.facts), "sample/05", live=True)["work"][0]
+        live = c.statement(work["manifest"])
+        self.assertEqual(len(live["actions"]), 2)
+        gate = live["actions"][1]
+        self.assertEqual(gate["reversibility"], "irreversible")
+        self.assertEqual(gate["gate"], "claim:delivery-authorized")
+        self.assertIn("delivery-authorized", gate["requires"])
+        self.assertEqual(live["flow"]["steps"][-2:], ["delivery-authorized", "host-delivery"])
+        self.assertEqual(len(c.statement(self.work()[0]["manifest"])["actions"]), 1)
+
+    def test_preserve_matches_fresh_scoped_evidence_only(self):
+        self.fact.update(disposition="preserve", level="M3",
+                         observation="This placeholder delegates to a verified external suite.")
+        f = next(f for f in p.assess(self.inv, self.facts)["findings"] if f["id"] == "sample/05")
+        self.assertEqual(f["disposition"], "preserve")
+        self.assertEqual(f["evidence"], self.fact["evidence"])
+        self.assertNotIn("manifest", next(w for w in self.work() if w["id"] == "sample/05"))
+        self.fact.update(path="other/package.json")
+        self.assertEqual(self.work()[0]["decision"], "investigate")
+
     def test_graph_has_only_earlier_prerequisites(self):
         self.facts["records"].append(dict(self.fact, capability="09"))
         work = self.work()

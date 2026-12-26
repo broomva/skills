@@ -15,6 +15,10 @@ Use synthetic fixtures and keep actual observations outside this public reposito
 A clean install reproduced the source assessment. The pilot judge matched all twelve synthetic rows.
 Routing trial rates, independent maintainer calibration and operational gains remain unmeasured.
 
+Review reproduced seven edge cases. Tests now cover publisher failover, explicit
+delivery approval, missing comparisons, incomplete safety reports, pilot bounds
+and preservation decisions on scoped evidence.
+
 ## openwa-t3
 
 - [x] Verify that interrupted history output leaves the final reply blocked.

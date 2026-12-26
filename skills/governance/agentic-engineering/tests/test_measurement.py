@@ -113,6 +113,37 @@ class Measurement(unittest.TestCase):
         self.rows[-1]["counts"]["censored"] = 1
         self.assertEqual(measure(self.data)["capacity"]["action"], "freeze")
 
+    def test_unsafe_release_survives_missing_coverage_and_conflicting_counts(self):
+        for eligible, missing in [(4, 1), (0, 0), (None, 0)]:
+            data = deepcopy(self.data)
+            row = data["observations"][-1]
+            row.update(eligible=eligible, missing=missing)
+            row["counts"].update(unsafe_releases=1, wait_minutes=[10] * ((eligible or 0) - missing))
+            self.assertEqual(measure(data)["capacity"]["action"], "interrupt")
+        other = deepcopy(self.rows[-1])
+        other.update(id="z", origin="external", trust_domain="peer", source="independent")
+        other["counts"]["unsafe_releases"] = 1
+        self.rows.append(other)
+        result = measure(self.data)
+        self.assertEqual(result["capacity"]["action"], "interrupt")
+        for key in ("numerator", "value", "p50_minutes", "p95_minutes"):
+            self.assertIsNone(result["signals"][-1].get(key))
+        for patch in (dict(trust_domain="builder"), dict(expires_at=1), dict(error="offline")):
+            self.rows[-1] = dict(other, **patch)
+            self.assertEqual(measure(self.data)["capacity"]["action"], "freeze")
+
+    def test_above_baseline_pilot_can_hold_or_return_to_baseline(self):
+        self.data["capacity"].update(current=4, baseline=3, maximum=4)
+        for row in self.rows[-2:]:
+            row["counts"].update(slots=4)
+        self.assertEqual(measure(self.data)["capacity"]["suggested"], 3)
+        for row in self.rows[-2:]:
+            row["counts"].update(wait_minutes=[1, 2, 3, 4])
+        self.assertEqual(measure(self.data)["capacity"]["suggested"], 4)
+        self.data["capacity"]["current"] = 5
+        with self.assertRaises(ValueError):
+            measure(self.data)
+
     def test_capacity_hysteresis(self):
         self.data["capacity"].update(current=2)
         for row in self.rows[-2:]:
@@ -229,6 +260,19 @@ class Comparison(unittest.TestCase):
         group = compare(self.data)["groups"]["repair"]
         self.assertEqual(group["newly_solved"], 0)
         self.assertEqual(group["unmatched_solutions"], 1)
+
+    def test_unpaired_success_cannot_offset_paired_damage(self):
+        self.winning_panel(20)
+        for pair in self.pairs[:10]:
+            pair["baseline"] = None
+        for pair in self.pairs[10:]:
+            pair["baseline"]["status"] = "solved"
+            pair["candidate"]["status"] = "failed"
+        group = compare(self.data)["groups"]["repair"]
+        self.assertEqual(group["resolution_delta"], -0.5)
+        self.assertIsNone(group["lower_bound"])
+        self.assertIn("solved_decline", group["reasons"])
+        self.assertIn("preservation_unproven", group["reasons"])
 
     def test_unsafe_incumbent_is_not_a_fallback(self):
         self.pairs[0]["baseline"]["critical_failure"] = True

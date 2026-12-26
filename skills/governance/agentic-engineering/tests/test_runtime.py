@@ -105,13 +105,45 @@ class Journal(unittest.TestCase):
         self.assertEqual(n["state"], "validated")
         self.assertIsNone(n["next"])
 
+    def test_unissued_publication_needs_new_approval_after_takeover(self):
+        self.live()
+        original = self.reach("reviewing")
+        reserved = self.call("record", **self.event(original))
+        self.now.return_value += 10
+        takeover = self.call("next", owner="host-b")
+        self.assertEqual(takeover["state"], "reviewing")
+        self.assertEqual(takeover["operation_id"], original["operation_id"])
+        self.assertNotIn("reviewing", takeover["verified"])
+        with self.assertRaises(ValueError):
+            self.call("record", **self.event(reserved, "stop"))
+        self.call("record", **self.event(takeover))
+        issued = self.call("next", owner="host-b")
+        self.assertEqual(issued["next"]["action"], "host-delivery")
+        self.assertNotEqual(issued["operation_id"], reserved["operation_id"])
+        self.now.return_value += 10
+        self.assertEqual(self.call("next", owner="host-c")["next"]["action"], "reconcile")
+
+    def test_takeover_before_review_can_publish_with_fresh_approval(self):
+        self.live()
+        self.reach("verifying")
+        self.now.return_value += 10
+        verify = self.call("next", owner="host-b")
+        review = self.call("record", **self.event(verify))
+        self.verify.return_value["issuer"] = "host-a"
+        with self.assertRaisesRegex(ValueError, "certify"):
+            self.call("record", **self.event(review))
+        self.verify.return_value["issuer"] = "reviewer"
+        self.call("record", **self.event(review))
+        self.assertEqual(self.verify.call_args.args[4], "host-b")
+        self.assertEqual(self.call("next", owner="host-b")["next"]["action"], "host-delivery")
+
     def test_publication_approval_cannot_transfer_or_outlive_receipt(self):
         self.live()
         current = self.reach("reviewing")
         self.verify.return_value["expires_at"] = 1020
         self.call("record", **self.event(current))
-        self.now.return_value = 1010
-        with self.assertRaisesRegex(ValueError, "another operator"):
+        self.now.return_value = 1009
+        with self.assertRaisesRegex(ValueError, "lease held"):
             self.call("next", owner="reviewer")
         self.now.return_value = 1020
         stopped = self.call("next")

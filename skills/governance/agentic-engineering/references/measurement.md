@@ -53,8 +53,11 @@ decline or reversal explicitly. A follow-up alone cannot establish causation.
 Without a calibrated `capacity` policy, observe only. In shadow mode, require consecutive
 complete windows after cooldown with unchanged instruments, distinct receipts and stable
 guards. All p95s above the overload threshold suggest one bounded reduction. All below
-recovery suggest one step toward baseline. Otherwise hold. Gaps freeze advice and an observed
-unsafe release signals an interrupt. Any live pilot needs its own authority, comparable
+recovery suggest one step toward baseline only from below. A separately authorized
+pilot may exceed baseline up to the declared maximum. No automatic recommendation
+increases the limit beyond baseline. Gaps freeze tuning and withhold derived statistics.
+A direct, fresh, independent report of an unsafe release still signals an interrupt
+even when counts are incomplete. Any live pilot needs its own authority, comparable
 unchanged path, retained-outcome follow-up, stopping rule and rehearsed rollback.
 
 ## Paired comparison
@@ -70,6 +73,8 @@ Assign each task to exactly one class. Number repeats from one. Use `solved`, `f
 `null`. Every planned start remains in resolution. Only solved and failed count for
 completed-only quality. An absent or stale arm blocks eligibility. Losses include previously
 solved starts with no response. Missing baseline results cannot generate new wins.
+The resolution delta is paired wins minus losses divided by all planned starts.
+An incomplete panel has no reportable lower bound or promotion gain.
 
 For each class with n independently sampled tasks, average the paired resolution changes
 within tasks. Balanced repeats give each task equal weight. For G classes the simultaneous

@@ -32,7 +32,10 @@ value and clocks with UTC epoch seconds. Keep protected records at their source.
 
 Use one scoped reading per capability per repository. Run separate assessments
 for different paths, environments or hosts. Conflicting or expired observations
-yield unknown. A valid fact is **reported**, never an independent receipt. Record
+yield unknown. A fresh preserve decision can resolve a static suspicion only
+when the observation covers every flagged path. If several paths are involved,
+split the investigation and confirm them independently. A valid fact is
+**reported**, never an independent receipt. Record
 an exclusion's reason in `observation` and authority in `source`. Use the following
 levels only with the corresponding evidence.
 
@@ -70,7 +73,10 @@ requires retiring the old version and reconciling outstanding operations.
 Replace the placeholders with approved checks and controls on the trusted side.
 Review and pin the statement at the trusted base before accepting a claim. A
 `checkable check` shape pass alone cannot establish that any test ran. Never
-execute text received from the target, issue, model or manifest.
+execute text received from the target, issue, model or manifest. Live plans
+export an additional irreversible delivery action, gated by an independent
+replay of current approval, checks and host authority. That gate remains open
+until proved. Do not use a local-only statement to authorize delivery.
 
 Use a **separate trusted process** to authenticate actual evidence, test counts,
 actor identities, independent origin, base-pinned checks, policy, timing and scope.
@@ -86,7 +92,8 @@ receipt = dict(schema=m["schema"], kind="receipt", id=receipt_id,
                task=m["task"], manifest_revision=m["manifest_revision"],
                target=m["target"], contract=m["contract"], scope=m["scope"],
                candidate=n["candidate"], operation_id=n["operation_id"],
-               actor=n["operator"], issuer=verifier_id, stage=n["state"],
+               actor=n["owner"] if n["state"] == "reviewing" else n["operator"],
+               issuer=verifier_id, stage=n["state"],
                checked_at=observed_epoch, expires_at=expiry_epoch,
                checks=claim_results)
 ```

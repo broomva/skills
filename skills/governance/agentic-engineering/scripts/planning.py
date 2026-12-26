@@ -86,8 +86,13 @@ def assess(data, facts=None):
                        confidence="inferred" if signal["gap"] else "unknown")
             if key in extra:
                 f = extra[key]
-                if f is None or (signal["gap"] and f["disposition"] == "preserve"):
-                    row.update(level="unknown", confidence="unknown", observed="Stale or conflicting evidence. Reconcile origins.")
+                if f is None:
+                    row.update(level="unknown", confidence="unknown",
+                               observed="Stale or conflicting evidence. Reconcile origins.")
+                elif (signal["gap"] and f["disposition"] == "preserve"
+                      and set(signal["paths"]) != {f["path"]}):
+                    row.update(level="unknown", confidence="unknown",
+                               observed="The preserve observation does not cover all flagged paths.")
                 else:
                     row.update(level=f["level"], disposition=f["disposition"], observed=f["observation"],
                                host=f["host"], source=f["source"], confidence="reported",

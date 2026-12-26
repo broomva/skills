@@ -45,6 +45,13 @@ Replace example evidence IDs with actual references. Owner, event ID and evidenc
 
 The last four rows also require `proof={"operation_id": n["operation_id"], "receipt": receipt_id}` in the request. Pass `--receipt receipt.json` to `record`. The host supplies `AE_RECEIPT_SHA256` through a protected environment, pinned independently to the exact bytes of the trusted receipt. Never derive that trust from a worker's supplied file. The receipt actor must match the operator who received the effect. Verification and review use the edit ID. Delivery confirmation and observation use the publication ID. A rejected proof never advances a task.
 
+The edit operator remains the subject of local proof after a lease change.
+Review authorizes the current lease owner to publish. A reassignment before
+publication discards the unissued reservation and requests a new review
+against the original edit. After issuance a replacement can only reconcile
+the publication by ID. A verifier must be independent of the editor, operator
+and current lease owner.
+
 ## First issuance, interruption and recovery
 
 - `start` binds the task to one immutable manifest. Use a lease of 1–86400 whole seconds. `status` reads the last committed snapshot. An exact retry of `start` or `record` returns its historical result. Reusing an event ID with different data fails. Call `next` for a fresh action.

@@ -118,18 +118,23 @@ def _next(db, manifest, state, req, now):
     if state["state"] not in TERMINALS and now >= state["deadline"]:
         _stop(state, "deadline")
         cause = "deadline"
-    if state["state"] == "delivering" and not state["issued"]:
-        if now >= state["proof_expires"]:
-            _stop(state, "approval-expired")
-            cause = "approval-expired"
-        else:
-            require(req["owner"] == state["operator"], "publication approval belongs to another operator")
     if state["state"] not in TERMINALS or state["recovery_required"]:
         if now >= state["lease_expires"]:
             state.update(owner=req["owner"], lease_generation=state["lease_generation"] + 1,
                          lease_expires=now + state["lease_seconds"])
             cause = "reacquire"
         require(req["owner"] == state["owner"], "lease held by another owner")
+    if state["state"] == "delivering" and not state["issued"]:
+        if now >= state["proof_expires"]:
+            _stop(state, "approval-expired")
+            cause = "approval-expired"
+        elif state["owner"] != state["operator"]:
+            # Retire the unissued reservation. A replacement must obtain its own
+            # approval on the original edit. Issued effects always reconcile.
+            state["verified"].pop("reviewing")
+            state.update(state="reviewing", operation_id=state["edit_id"], operator=state["editor"],
+                         proof_expires=state["verified"]["verifying"]["expires_at"])
+            cause = "renew-approval"
     step = state["state"]
     answer = {"kind": "next_action", "next": None}
     if step not in TERMINALS:
@@ -161,16 +166,20 @@ def _advance(manifest, state, req, verify):
     if step == "implementing":
         candidate = req["new_candidate"]
         require(revision(candidate) and candidate != state["candidate"], "expected a new immutable candidate")
-        state["candidate"] = candidate
+        state.update(candidate=candidate, editor=state["operator"])
     if step in PROOFS:
         proof = req["proof"]
         require(isinstance(proof, dict) and proof.get("operation_id") == state["operation_id"],
                  "proof does not match the reserved operation")
-        verification = verify(manifest, state["candidate"], proof, step, state["operator"])
+        # A review authorizes the current publisher, which can differ from the editor.
+        actor = state["owner"] if step == "reviewing" else state["operator"]
+        verification = verify(manifest, state["candidate"], proof, step, actor)
         require(isinstance(verification, dict) and token(verification.get("issuer"))
                 and type(verification.get("expires_at")) is int, "invalid verifier result")
-        if verification["issuer"].casefold() == state["owner"].casefold():
-            raise VerificationError("lease owner cannot certify its own step")
+        if verification["issuer"].casefold() in {state[k].casefold() for k in ("owner", "editor", "operator")}:
+            raise VerificationError("a worker cannot certify its own step")
+        if step == "reviewing":
+            state["operator"] = actor
         state["proof_expires"] = verification["expires_at"]
         state["verified"] = {**state.get("verified", {}), step: verification}
     if step in ("ready", "reviewing"):
@@ -209,6 +218,7 @@ def _transition(db, manifest, state, req, verify):
         state.pop("wake", None)
         state.pop("proof_expires", None)
         state.pop("verified", None)
+        state.pop("editor", None)
         if seen.issuperset(req["evidence"]):
             _stop(state, "unchanged-failure")
         elif state["attempts_left"] <= 0:
