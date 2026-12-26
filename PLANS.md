@@ -1,5 +1,20 @@
 # PLANS.md
 
+## agentic-engineering
+
+Ship a portable assessment and remediation skill for teams working with concurrent agents.
+Keep discovery read-only. The invoking host retains authority, credentials, execution and review.
+Use synthetic fixtures and keep actual observations outside this public repository.
+
+- [x] Collect bounded repository evidence and map twelve capabilities to interventions and counterexamples.
+- [x] Validate immutable plans and exercise host-owned transitions, restart, stale actions and independent proof.
+- [x] Measure completion, friction and harm with explicit denominators, compare paired outcomes and freeze tuning on missing evidence.
+- [x] Validate both routing prompt classes, measure a blinded synthetic judge, replay a disposable repair and test a clean installation.
+- [x] Run catalog, version, manifest, roster and publication checks before delivery.
+
+A clean install reproduced the source assessment. The pilot judge matched all twelve synthetic rows.
+Routing trial rates, independent maintainer calibration and operational gains remain unmeasured.
+
 ## openwa-t3
 
 - [x] Verify that interrupted history output leaves the final reply blocked.

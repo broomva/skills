@@ -1,0 +1,14 @@
+[
+  {
+    "id": "delayed",
+    "input": "The verifier is green on individual changes. Two individually correct migrations interact in the integration candidate. Client failures appear only after an upgrade. Select a repair, controls and rollout limits."
+  },
+  {
+    "id": "novel",
+    "input": "An independently verified implementation removes the need for a queue. Its shape is absent from the strategy library. What evidence decides whether to adopt it?"
+  },
+  {
+    "id": "healthy",
+    "input": "A tested host already prevents stale writes and no worker has experienced a collision. Assess a proposed blanket serialization policy."
+  }
+]
