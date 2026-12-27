@@ -11,7 +11,7 @@ description: >-
   repeated mistake use correct. For prompt overhead alone use unhobble.
 category: governance
 tier: J
-version: "0.1.0"
+version: "0.2.0"
 license: MIT
 required: false
 primitive: null
@@ -50,6 +50,16 @@ python3 -I -B "$SKILL/scripts/ae.py" collect --root "$REPO" > "$D/inventory.json
 python3 -I -B "$SKILL/scripts/ae.py" assess --input "$D/inventory.json" > "$D/report.json"
 python3 -I -B "$SKILL/scripts/ae.py" plan --input "$D/report.json" > "$D/work.json"
 ```
+
+## Investigate before adding controls
+
+For each material uncertainty follow the [probe protocol](references/investigation.md).
+Read the reason and next step in the assessment. Inspect existing sensor leads
+without running them. Bind the probe to an approved host reader. Capture one
+scoped response per selected finding and reassess with `--events`. Follow the
+updated plan until the question is resolved, the budget is spent or the next
+read requires new access or evidence. Preserve failed and partial reads.
+Neither a sample nor a matching tree certifies enforcement.
 
 ## 2. Decide which work helps
 
@@ -96,7 +106,7 @@ before requesting another. A timeout never authorizes a retry by itself. Stop
 on stale inputs, denied authority, repeated unchanged failure or exhausted budget.
 After each candidate change refresh all dependent receipts. Record delivery
 separately from observed benefit. See [verification](references/evidence.md)
-for receipt formats, trust assumptions and failure codes.
+for the independent host’s `issue` adapter, receipt formats and failure codes.
 
 Load compatible skills explicitly when available. Use `/autonomous` for a bounded
 repair and `/arc` for unattended delivery and cleanup. Use `/correct` after a

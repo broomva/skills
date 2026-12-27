@@ -57,3 +57,18 @@ other aliases, explicit tags and unsupported workflow
 shapes leave a parsing gap. Inspect `coverage` and the affected paths before
 trusting a comparison. The host still owns authority, policy checks, live
 verification and any proposed change.
+
+## Additional coverage
+
+The scanner recognizes structured issue fields, selected Make recipes,
+head-check lookups and publication commands. These indicate configured
+mechanisms only. It also samples likely sensor scripts under root `scripts`
+and `bin` after the primary scan. Names appear as leads for inspection
+without adding a grade. `--no-leads` omits this search for a narrow baseline.
+Use the same sampling options for comparisons. Added sources change the
+fingerprint and invalidate old facts.
+
+For a single root, repeat `--guide team/process.md` to include up to sixteen
+explicit additional Markdown paths of at most eight components. Use simple
+relative names. The usual traversal budgets, checkout and symlink boundaries
+still apply. Inspect skipped counts for unreadable or missing requests.

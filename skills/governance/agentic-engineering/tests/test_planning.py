@@ -96,6 +96,16 @@ class Findings(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.work()
 
+    def test_identical_stale_records_are_not_conflicting(self):
+        for change, reason in [({"expires_at": 2}, "stale_fact"), ({"fingerprint": "d"*64}, "wrong_snapshot")]:
+            old = dict(self.fact, **change)
+            self.facts["records"] = [old, dict(old)]
+            item = next(w for w in self.work() if w["id"] == "sample/05")
+            self.assertEqual(item["probe"]["reason"], reason)
+            self.facts["records"].append(dict(old, host="other"))
+            item = next(w for w in self.work() if w["id"] == "sample/05")
+            self.assertEqual(item["probe"]["reason"], "conflicting_facts")
+
     def test_manifest_rejects_traversal_and_ambiguous_revisions(self):
         m = self.work()[0]["manifest"]
         for path in ("/outside", ".", "a//b", "../outside", ".git/config", "x\\y", "*"):

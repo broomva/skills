@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import measurement
 import planning
 import runtime
-from contracts import (LIMIT, VerificationError, decode, envelope, message, raw, require,
+from contracts import (LIMIT, VerificationError, decode, envelope, issue, message, raw, require,
                        statement, validate, verifier)
 
 
@@ -31,13 +31,16 @@ def parser():
     p = Parser(description=__doc__)
     sub = p.add_subparsers(dest="op", required=True)
     for op in ("discover", "collect", "assess", "plan", "validate", "statement",
-               "start", "next", "record", "status", "verify", "measure", "compare"):
+               "start", "next", "record", "status", "verify", "issue", "measure", "compare"):
         cmd = sub.add_parser(op, allow_abbrev=False)
         if op in ("discover", "collect", "assess"):
             group = cmd.add_mutually_exclusive_group()
             group.add_argument("--root", type=Path, action="append", help="one root per repository")
+            cmd.add_argument("--no-leads", action="store_true", help="omit script leads for a narrow baseline")
+            cmd.add_argument("--guide", action="append", default=[], help="additional relative Markdown guide")
             if op == "assess":
                 group.add_argument("--input", help="frozen inventory")
+                cmd.add_argument("--events", help="read-only probe responses from the host")
                 cmd.add_argument("--facts", help="scoped observations supplied by the operator")
         else:
             cmd.add_argument("--input", required=True, help="JSON file, or - for standard input")
@@ -47,9 +50,9 @@ def parser():
             cmd.add_argument("--owner")
             cmd.add_argument("--live", action="store_true", help="propose host delivery")
             cmd.add_argument("--manifest-only", action="store_true")
-        if op in ("start", "next", "record", "status", "verify"):
+        if op in ("issue", "start", "next", "record", "status", "verify"):
             cmd.add_argument("--manifest", required=True)
-            if op != "verify":
+            if op not in ("issue", "verify"):
                 cmd.add_argument("--store", type=Path, required=True)
             if op in ("verify", "record"):
                 cmd.add_argument("--receipt", type=Path)
@@ -60,12 +63,18 @@ def run(args):
     op = args.op
     if op in ("discover", "collect", "assess"):
         if op == "assess" and args.input:
+            require(not args.guide and not args.no_leads, "set sampling options when collecting the inventory")
             inventory = read(args.input)
         else:
-            inventory = planning.freeze(args.root or [Path.cwd()])
+            inventory = planning.freeze(args.root or [Path.cwd()], args.guide, leads=not args.no_leads)
         if op == "assess":
-            return planning.assess(inventory, read(args.facts) if args.facts else None)
+            require([args.input, args.facts, args.events].count("-") <= 1, "use stdin once")
+            return planning.assess(inventory, read(args.facts) if args.facts else None,
+                                   read(args.events) if args.events else None)
         return inventory
+    if op == "issue":
+        require(args.input != "-" and args.manifest != "-", "use protected replay and manifest files")
+        return issue(validate(read(args.manifest)), args.input)
     data = read(args.input)
     if op == "plan":
         plan = planning.plan(data, args.select, args.scope, args.live, args.owner)
