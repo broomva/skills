@@ -49,10 +49,13 @@ class CliTest(unittest.TestCase):
         self.plan = self.tmp / "plan.json"
         self.db = self.tmp / "arc.db"
 
-    def call(self, *args, data=None, exit=0, pin=None):
+    def call(self, *args, data=None, exit=0, pin=None, results_pin=None):
         argv = [sys.executable, "-I", "-B", str(HERE / "scripts/ae.py"), *map(str, args)]
         env = os.environ.copy()
         env.pop("AE_RECEIPT_SHA256", None)
+        env.pop("AE_RESULTS_SHA256", None)
+        if results_pin:
+            env["AE_RESULTS_SHA256"] = results_pin
         if pin:
             env["AE_RECEIPT_SHA256"] = pin
         if data is not None:
@@ -106,13 +109,37 @@ class CliTest(unittest.TestCase):
                 self.workflow["concurrency"]["group"] = "constant"
                 self.assertFalse(replay(self.workflow))
                 self.assertIsNone(self.call("collect")["repos"][0]["signals"]["07"]["gap"])
-                receipt = {k: m[k] for k in ("task", "manifest_revision", "target", "contract", "scope")}
                 now = int(time.time())
-                receipt.update(schema=SCHEMA, kind="receipt", id="receipt-1", issuer="test-oracle",
-                               actor="worker", stage=n["state"], candidate=n["candidate"],
-                               operation_id=n["operation_id"], checked_at=now, expires_at=now+60,
-                               checks={c: dict(base="fail", candidate="pass", neighbor="pass", mutant="fail")
-                                       for c in m["claims"]})
+                candidate = n["candidate"]
+                roles = {"base": m["target"]["base"], "candidate": candidate,
+                         "neighbor": candidate, "mutant": "e"*64}
+                runs = {c: {role: dict(id=role+"-"+c, revision=rev, skipped=0, errors=0,
+                                       failed=[c] if role in ("base", "mutant") else [],
+                                       passed=[c] if role in ("candidate", "neighbor") else [])
+                            for role, rev in roles.items()} for c in m["claims"]}
+                report = dict(schema=SCHEMA, kind="replay", issuer="test-oracle", actor="worker",
+                              manifest_revision=m["manifest_revision"], operation_id=n["operation_id"],
+                              candidate=candidate, checked_at=now, expires_at=now+60, runs=runs)
+                source = self.tmp / "results.json"
+                def save():
+                    source.write_text(json.dumps(report))
+                    return hashlib.sha256(source.read_bytes()).hexdigest()
+                issue = ["issue", "--manifest", self.plan, "--input", source]
+                approved = save()
+                self.call(*issue, exit=3)
+                self.call(*issue, results_pin="0"*64, exit=3)
+                control = runs[m["claims"][0]]["mutant"]
+                for key, value in (("failed", []), ("failed", ["wrong"]), ("revision", candidate),
+                                   ("errors", 1), ("skipped", 1), ("id", "base-"+m["claims"][0])):
+                    original = control[key]
+                    control[key] = value
+                    self.call(*issue, results_pin=save(), exit=3)
+                    control[key] = original
+                report["issuer"] = "WORKER"
+                self.call(*issue, results_pin=save(), exit=3)
+                report["issuer"] = "test-oracle"
+                self.assertEqual(save(), approved)
+                receipt = self.call(*issue, results_pin=approved)
                 rec["proof"] = {"operation_id": n["operation_id"], "receipt": receipt["id"]}
                 path = self.tmp / "receipt.json"
                 path.write_text(json.dumps(receipt))

@@ -136,3 +136,36 @@ explains the change. If a fixed hypothesis library fails, invite a new mechanism
 and a prediction it uniquely makes. Run the same independent acceptance suite.
 Do not force an explanation onto a working baseline, retrieve private reasoning,
 or block a better solution because it was absent from the library.
+
+## Independent verifier adapter
+
+An independent host can convert a protected test-runner export into the
+`verifying` receipt with the following command in its own isolated environment.
+
+```sh
+python3 -I -B "$SKILL/scripts/ae.py" issue --input "$PROTECTED_RESULTS" --manifest "$APPROVED_PLAN"
+```
+
+The parent authenticates the runner and artifact and supplies the expected
+SHA-256 of the exact input bytes in `AE_RESULTS_SHA256`. It checks the
+manifest against the approved base, the worker and candidate against the
+outstanding operation, and binds each execution ID to the approved assertion
+and fixture. It must reject crashes, unrelated test failures and missing
+controls before exporting. Protect the program, inputs, environment, journal
+and output from the worker. An operator controlling both pins can simulate
+the exchange, so this command alone cannot establish independence.
+
+Export `schema=agentic-engineering/1`, `kind=replay`, issuer, actor,
+manifest_revision, operation_id, candidate, checked_at, expires_at and runs.
+For every claim, runs maps its ID to exactly base, candidate, neighbor and
+mutant. Each control records a unique execution id, full revision, passed
+and failed arrays of assertion IDs, and integer errors and skipped counts.
+Use a dedicated assertion per control. Only the claim ID belongs in failed
+for base and mutant and in passed for candidate and neighbor. The other
+array must be empty. Both counts must be zero. The neighbor runs on the
+candidate and the mutant must be a different revision. See the
+[process-level example](../tests/test_integration_smoke.py).
+
+On success the parent pins the resulting receipt bytes separately through
+`AE_RECEIPT_SHA256` for the existing record step. Keep both digests and the
+source export. This adapter cannot approve review, delivery or benefit.

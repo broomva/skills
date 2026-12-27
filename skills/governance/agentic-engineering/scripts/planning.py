@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import investigation
+
 from contracts import (LIVE, SANDBOX, decode, digest, envelope, fields, message, plan_revision,
                        raw, require, revision, safe_path, strings, target, text, token, validate)
 
@@ -9,9 +11,10 @@ BOOK = decode(raw(Path(__file__).resolve().parents[1] / "references/strategies.j
 LEVELS = {"unknown", "M0", "M1", "M2", "M3", "M4", "out-of-scope"}
 
 
-def freeze(roots):
+def freeze(roots, guides=(), *, leads=True):
     from inventory import collect
-    repos = [collect(root) for root in roots]
+    require(not guides or len(roots) == 1, "scope custom guides to one root")
+    repos = [collect(root, guides, leads=leads) for root in roots]
     require(len({r["repo"] for r in repos}) == len(repos), "use distinct repository names")
     return envelope("inventory", repos=repos, snapshot=digest(repos))
 
@@ -67,16 +70,19 @@ def fact_index(bundle, repos):
         fresh = (f["fingerprint"] == by_repo[f["repo"]]["fingerprint"]
                  and f["collected_at"] <= now < f["expires_at"])
         # Never combine hosts, paths or multiple origins into a stronger single rating.
-        if not fresh or (key in index and index[key] != f):
-            index[key] = None
+        if key in index and index[key] != f:
+            index[key] = "conflicting_facts"
+        elif not fresh:
+            index[key] = "stale_fact" if f["fingerprint"] == by_repo[f["repo"]]["fingerprint"] else "wrong_snapshot"
         else:
             index[key] = f
     return index
 
 
-def assess(data, facts=None):
+def assess(data, facts=None, events=None):
     repos = checked_inventory(data)
     extra = fact_index(facts, repos)
+    readings = investigation.responses(events, repos, facts)
     findings = []
     for repo in repos:
         for code, recipe in BOOK.items():
@@ -84,20 +90,31 @@ def assess(data, facts=None):
             key = repo["repo"], code
             row = dict(signal, disposition="investigate", host="local", source="static",
                        confidence="inferred" if signal["gap"] else "unknown")
+            reason = None
             if key in extra:
                 f = extra[key]
-                if f is None:
+                if isinstance(f, str):
+                    reason = f
                     row.update(level="unknown", confidence="unknown",
                                observed="Stale or conflicting evidence. Reconcile origins.")
                 elif (signal["gap"] and f["disposition"] == "preserve"
                       and set(signal["paths"]) != {f["path"]}):
+                    reason = "incomplete_scope"
                     row.update(level="unknown", confidence="unknown",
                                observed="The preserve observation does not cover all flagged paths.")
                 else:
                     row.update(level=f["level"], disposition=f["disposition"], observed=f["observation"],
                                host=f["host"], source=f["source"], confidence="reported",
                                paths=[f["path"]], evidence=f["evidence"])
-            findings.append(dict(row, id="/".join(key), capability=code, recipe=recipe,
+                    if f["level"] == "unknown":
+                        reason = "reported_unknown"
+            finding = "/".join(key)
+            if row["disposition"] == "investigate":
+                row["probe"] = investigation.probe(repo, code, row, readings.get(finding),
+                                                    events["as_of"] if events else None, reason)
+            else:
+                require(finding not in readings, "separate observations from a disposition")
+            findings.append(dict(row, id=finding, capability=code, recipe=recipe,
                                  owner="maintainer", dependencies=["current-inputs", "independent-proof"],
                                  target={k: repo[k] for k in ("repo", "base", "policy")},
                                  fingerprint=repo["fingerprint"]))
@@ -133,6 +150,8 @@ def plan(report, selected=None, scope=None, live=False, owner=None):
                 "strategy": recipe["strategy"], "repair": recipe["repair"], "expand": recipe["expand"],
                 "retire": recipe["retire"], "acceptance": recipe["acceptance"], "undo": recipe["undo"],
                 "evidence": row["evidence"], "scope": scope or row["paths"], "depends_on": []}
+        if "probe" in row:
+            item["probe"] = row["probe"]
         if candidate and not item["scope"]:
             item["blocker"] = "confirm a bounded write scope"
         elif candidate:
@@ -150,7 +169,7 @@ def plan(report, selected=None, scope=None, live=False, owner=None):
                 if same_repo and overlap:
                     item["depends_on"].append(previous["id"])
         elif action == "investigate":
-            item["blocker"] = "obtain applicable evidence before proposing a write"
+            item["blocker"] = row.get("probe", {}).get("next", "obtain applicable evidence before proposing a write")
         work.append(item)
     require(work and (not selected or len(work) == 1), "unknown or ambiguous finding")
     return envelope("plan", work=work, revisions=report["revisions"],

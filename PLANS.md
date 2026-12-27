@@ -1,5 +1,16 @@
 # PLANS.md
 
+## Investigating gaps in agentic-engineering 0.2
+
+An unknown finding needs a concrete next observation. Distinguish partial coverage,
+stale or conflicting data, applicability, and missing operational evidence.
+Keep the scanner read-only and keep execution and proof in separate trust domains.
+
+- [x] Recognize configured intake, checks, publication, and custom instrumentation without executing the target.
+- [x] Connect read-only host observations to the next probe, including scope and freshness checks.
+- [x] Exercise independent receipt issuance with negative controls. Forbid self-issued promotion.
+- [x] Replay the same roots with both versions. Run the test matrix, calibration and publication checks.
+
 ## agentic-engineering
 
 Ship a portable assessment and remediation skill for teams working with concurrent agents.

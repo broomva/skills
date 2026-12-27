@@ -34,7 +34,25 @@ SPECIAL = {".control", ".github", ".github/workflows", ".github/ISSUE_TEMPLATE",
 LIMIT = 256 * 1024
 
 
+# A matching filename only locates something to inspect. Do not execute it
+# or count it as even documented intent. Read after the primary inventory.
+LEADS = {
+    "02": r"triage|dedup", "03": r"worktree|ownership|lease", "04": r"architecture|boundaries",
+    "05": r"smoke|coverage", "06": r"review", "07": r"concurrency|scheduler",
+    "08": r"integration|merge", "09": r"doctor|preflight", "10": r"publish|release",
+    "11": r"lineage|provenance", "12": r"queue|latency|capacity|sensor",
+}
+
+
+def _leads(name):
+    return [code for code, pattern in LEADS.items()
+            if re.search(r"(?:^|[-_])(?:" + pattern + r")(?:[-_.]|$)", name, re.I)]
+
+
 def _kind(path, name):
+    if (path.startswith(("scripts/", "bin/")) and name.endswith((".py", ".sh", ".js", ".ts"))
+            and not name.startswith(("test_", "test-", "mutate")) and _leads(name)):
+        return "lead"
     if path in POLICY or name in ("AGENTS.md", "CLAUDE.md"):
         return "policy"
     if path.startswith(".github/workflows/") and path.endswith((".yaml", ".yml")):
@@ -102,7 +120,14 @@ def _git_head(root):
     return None
 
 
-def _scan(root):
+def _scan(root, guides, leads):
+    parents = set()
+    for path in guides:
+        parts = path.split("/")
+        if (not path.endswith(".md") or len(parts) > 8 or
+                not all(re.fullmatch(r"[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,127}", part) for part in parts)):
+            raise ValueError("expected a relative Markdown guide under the requested root")
+        parents.update("/".join(parts[:end]) for end in range(1, len(parts)))
     sources, texts, skipped = {}, {}, Counter()
     directories = 0
     remaining = 4 * 1024 * 1024
@@ -118,10 +143,12 @@ def _scan(root):
         if prefix and ".git" in names:
             skipped["nested_checkout"] += 1
             return
-        children = []
+        children, deferred = [], []
         for name in names:
             path = prefix + name
-            kind = _kind(path, name)
+            kind = _kind(path, name) or ("guide" if path in guides else None)
+            if kind == "lead" and not leads:
+                continue
             if kind:
                 if not re.fullmatch(r"[A-Za-z0-9_.@-]+", name):
                     skipped["unsafe_name"] += 1
@@ -142,11 +169,15 @@ def _scan(root):
                     texts[path] = raw.decode("utf-8-sig")
                 except UnicodeDecodeError:
                     skipped["encoding"] += 1
-            elif path in SPECIAL or path in PACKAGES or (
+            elif leads and path in ("scripts", "bin"):
+                deferred.append(name)
+            elif path in parents or path in SPECIAL or path in PACKAGES or (
                 prefix.partition("/")[0] in PACKAGES and prefix.count("/") <= 2
                 and name not in {"node_modules", "target", "vendor", "dist", "build"}
             ):
                 children.append(name)
+        if not prefix:
+            children.extend(deferred)
         for name in children:
             if directories >= 256:
                 skipped["budget"] += 1
@@ -165,6 +196,9 @@ def _scan(root):
                 skipped["directory"] += 1
 
     visit(root)
+    missing = set(guides) - texts.keys()
+    if missing:
+        skipped["requested_guide"] = len(missing)
     return sources, texts, dict(skipped)
 
 
@@ -298,6 +332,46 @@ def _workflow(config):
     return events, risk, matrix
 
 
+def _form(config, path, record):
+    body = config.get("body")
+    if not (isinstance(body, list) and all(isinstance(field, dict) for field in body)
+            and all(isinstance(config.get(k), str) and config[k].strip() for k in ("name", "description"))):
+        raise ValueError("unsupported issue form")
+    for field in body:
+        attrs = field.get("attributes")
+        if (field.get("type") in ("input", "textarea", "dropdown") and isinstance(attrs, dict)
+                and isinstance(attrs.get("label"), str) and attrs["label"].strip()):
+            record("02", path, "An issue form collects structured input. Triage decisions remain untested.")
+            if field.get("id") in ("problem", "impact", "repro", "expected", "expected-behavior"):
+                record("01", path, "An issue form requests problem or reproduction evidence. Check actual reports.")
+
+
+def _make(text, path, record):
+    # A named recipe is a lead. Do not interpret make expressions or execute recipes.
+    targets = {"review-queue": "12", "ci-latency": "12", "provenance-verify": "11",
+               "provenance-check": "11", "provenance-trace": "11", "check-local": "05", "test": "05", "smoke": "05",
+               "integration-test": "08", "integration-tests": "08"}
+    for match in re.finditer(r"^([a-z-]+):[^\n]*\n\t[ @+-]*([^\n]*)", text, re.M):
+        name, command = match.groups()
+        if name in targets and re.match(r"(?:\./|python3? |node |cargo |go |pytest\b|bash |npm |bun )", command):
+            record(targets[name], path, "A named Make recipe invokes a tool. Verify its inputs and results.")
+
+
+def _workflow_signals(config, events, path, record):
+    for job in config["jobs"].values():
+        for step in job["steps"]:
+            command = step.get("run", "")
+            if not isinstance(command, str):
+                continue
+            if re.search(r"^[ \t]*(?:gh release (?:create|upload)|npm publish|cargo publish)\b(?!.*--dry-run)",
+                         command, re.M):
+                record("10", path, "A workflow contains a publication command. Check destination and ordering.")
+            if ("pull_request" in events or "pull_request_target" in events) and (
+                    "github.event.pull_request.head.sha" in str(step.get("env", {}))
+                    and re.search(r"^[^#\n]*\bgh api [^\n]*/check-runs\b", command, re.M)):
+                record("08", path, "A job references the PR head and reads check runs. Verify the integrated tree.")
+
+
 def _assess(sources, texts):
     signals = {f"{n:02}": {"level": "unknown", "observed": "No supported local evidence in this sample.",
                             "paths": [], "evidence": [], "gap": None} for n in range(1, 13)}
@@ -310,21 +384,33 @@ def _assess(sources, texts):
             return
         if row["observed"] != observation:
             row.update(level=level, observed=observation, gap=gap, paths=[], evidence=[])
+        if path in row["paths"]:
+            return
         row["paths"].append(path)
         row["evidence"].append(sources[path]["id"])
 
     for path, text in texts.items():
         kind = sources[path]["kind"]
         name = path.split("/")[-1]
+        if kind == "lead":
+            continue
         if kind in {"guide", "intake", "policy"} and name.endswith(".md"):
             for code, pattern in TOPICS.items():
                 if re.search(r"\b(?:" + pattern + r")\b", text, re.I):
                     record(code, path, "Guidance mentions this capability. Inspect the wording and applicability.", level="M1")
+        elif kind == "intake" and name != "config.yml" and name != "config.yaml":
+            try:
+                _form(_mapping(text, allow_yaml=True), path, record)
+            except (ValueError, RecursionError):
+                unparsed.append(path)
+        elif name == "Makefile":
+            _make(text, path, record)
         elif kind == "workflow" or name in {"package.json", "pnpm-workspace.yaml"}:
             try:
                 config = _mapping(text, allow_yaml=kind == "workflow" or name.endswith(".yaml"))
                 if kind == "workflow":
                     events, risk, matrix = _workflow(config)
+                    _workflow_signals(config, events, path, record)
                     if risk:
                         record("07", path, "PR checks share a cancellation group. Cross-PR cancellation is possible.",
                                "cross-pr-cancel")
@@ -365,14 +451,16 @@ def _assess(sources, texts):
     return signals, layout, unparsed
 
 
-def collect(root: Path) -> dict:
+def collect(root: Path, guides=(), *, leads=True) -> dict:
     """Read one explicit directory. Evidence and path strings are always untrusted."""
     if not isinstance(root, Path) or not hasattr(os, "O_NOFOLLOW") or os.scandir not in os.supports_fd:
         raise ValueError("an explicit path and descriptor-relative filesystem access are required")
+    if len(guides) > 16:
+        raise ValueError("at most sixteen explicit guides")
     try:
         with _directory(root) as fd:
             head = _git_head(fd)
-            sources, texts, skipped = _scan(fd)
+            sources, texts, skipped = _scan(fd, guides, leads)
     except (OSError, ValueError) as exc:
         raise ValueError("root must be a readable directory, not a symbolic link") from exc
 
@@ -392,6 +480,8 @@ def collect(root: Path) -> dict:
         "coverage": {
             "mode": "local-only", "layout": layout, "git_head": head, "base_source": "git-head" if head else "content",
             "files": len(sources), "skipped": skipped, "unparsed": unparsed,
+            "lead_search": leads,
+            "leads": {path: _leads(Path(path).name) for path, src in sources.items() if src["kind"] == "lead"},
             "missing": ["remote activity", "live enforcement", "host permissions", "outcome measurements"],
         },
     }

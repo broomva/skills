@@ -210,3 +210,50 @@ def verifier(path, pin=None):
         return {"receipt": receipt["id"], "issuer": receipt["issuer"], "stage": stage,
                 "candidate": candidate, "pin": expected, "expires_at": end, "claims": plan["claims"]}
     return verify
+
+
+def issue(plan, path):
+    """Verifier-side adapter for authenticated replay results only.
+
+    The independent parent supplies the exact bytes and their digest. That parent
+    owns the runner, assertion identities and revision mapping, not the worker.
+    """
+    data = raw(path)
+    pin = hashlib.sha256(data).hexdigest()
+    if pin != os.environ.get("AE_RESULTS_SHA256"):
+        raise VerificationError("missing or mismatched protected replay pin")
+    report = decode(data)
+    message(report, "replay", "issuer actor manifest_revision operation_id candidate checked_at expires_at runs")
+    issuer, actor = report["issuer"], report["actor"]
+    start, end = report["checked_at"], report["expires_at"]
+    candidate = report["candidate"]
+    base = plan["target"]["base"]
+    if not (token(issuer) and token(actor) and issuer.casefold() != actor.casefold()
+            and token(report["operation_id"]) and report["manifest_revision"] == plan["manifest_revision"]
+            and revision(candidate) and candidate != base and type(start) is int and type(end) is int
+            and 0 < start <= time.time() < end):
+        raise VerificationError("wrong replay identity, scope or clock")
+    runs = report["runs"]
+    if not isinstance(runs, dict) or set(runs) != set(plan["claims"]):
+        raise VerificationError("expected every claim exactly once")
+    checks, seen = {}, set()
+    for claim, controls in runs.items():
+        fields(controls, "base candidate neighbor mutant")
+        checks[claim] = {}
+        for role, run in controls.items():
+            fields(run, "id revision passed failed errors skipped")
+            expected = [claim] if role in ("base", "mutant") else []
+            rev = run["revision"]
+            if not (token(run["id"]) and run["id"] not in seen and revision(rev)
+                    and (rev == base if role == "base" else
+                         rev != candidate if role == "mutant" else rev == candidate)
+                    and type(run["errors"]) is int and run["errors"] == 0
+                    and type(run["skipped"]) is int and run["skipped"] == 0
+                    and run["failed"] == expected and run["passed"] == ([] if expected else [claim])):
+                raise VerificationError("missing or inconsistent replay control")
+            seen.add(run["id"])
+            checks[claim][role] = "fail" if expected else "pass"
+    bound = {k: plan[k] for k in ("task", "manifest_revision", "target", "contract", "scope")}
+    return envelope("receipt", id="replay:" + pin, issuer=issuer, actor=actor, stage="verifying",
+                    operation_id=report["operation_id"], candidate=candidate, checked_at=start,
+                    expires_at=end, checks=checks, **bound)
