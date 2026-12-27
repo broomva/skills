@@ -56,12 +56,74 @@ contract travels to any agent environment installed from skills.sh.
 | **Competitor / product / startup** | Competitive + differentiation analysis: what they do, what we'd adopt, where our edge is → file with a "bearing on our work" note. |
 | **Blog post / article / thread** | Extract the insight → is it actionable for us → connect to existing knowledge → a synthesis note if it combines with ≥2 prior notes. **For a social thread / image post (X, Reddit, HN, public LinkedIn, App Store, IG photo, FB):** prefer `rsrc` (`research-sources`, when on `PATH`) as the zero-login Tier-1 direct-lookup fast-path (see §Direct social lookup fast-path below) and **pull the pixels too** — a markdown extractor drops the images. Recipe: `research/entities/pattern/full-fidelity-content-ingest.md`. |
 | **Image / screenshot / diagram** | Identify what it is → relevance → if it encodes a decision/architecture, transcribe into text (don't leave knowledge trapped in a PNG). |
-| **Video / reel / short / TikTok** | Follow the [video modes in SKILL.md](../SKILL.md). Default to `video=auto` for native inspection where supported. Honor `video=portable` throughout, including embedded media. Report which channels you inspected. |
+| **Video / reel / short / TikTok** | Follow the [video modes](#video-modes). Default to `video=auto` for native inspection where supported. Honor `video=portable` throughout, including embedded media. Report which channels you inspected. |
 | **File in our repo / @-mention** | Review current state → trace dependencies → what's the next step → tie to a task. |
 | **Bare topic string** | Prospective scoped research: triangulate ≥2 sources → landscape / best-practices map → file + suggest the decision it informs. |
 
 When the artifact doesn't fit a row, default to the **GitHub-repo shape**
 (evaluate-against-our-stack) — the highest-probability intent for a builder.
+
+## Video modes
+
+For uploads, files, links and embedded clips, apply this selection **before**
+step 3 of [SKILL.md](../SKILL.md). Its video recipe supplies local acquisition
+and fallback. A successful native read can finish the inspection on its own.
+Treat its Antigravity offload as optional, only in auto mode with explicit
+authorization, even for long clips and high-confidence claims.
+
+Choose a mode for this request, including any follow-up windows. Accept
+`/checkit video=portable <source>` or the equivalent in plain language.
+These are skill options, never flags for the Python script.
+
+- **`video=auto` (default)** uses the active host's video reader for the
+  channels the model can consume. Fill gaps with the portable workflow
+  below. Check live tools and returned media even on GPT-6.3 Astra.
+- **`video=portable`** skips native readers and provider offloads, including
+  Antigravity. Use the local workflow in step 3 of SKILL.md, even when Astra is available.
+
+**Native inspection (auto).** Use an existing authorized attachment or
+local file. In Codex, pass an upload's exact `sediment://` pointer to
+`video_view`. For a local file, call `get_metadata(path)` once and reuse
+its `source_ref`. In a host exposing OpenAI's [video_read](https://developers.openai.com/api/docs/guides/tools-video-understanding),
+use that tool's own schema. Keep frames in the video reader so Astra
+can encode them together. Do not open a separate paid API session,
+upload private media elsewhere or switch providers to enable this path.
+
+For a web URL, use the acquisition command in step 3 with `--keep-video`
+when a local reader or a second pass is useful. Reuse the successful
+manifest's `video_path` and transcript. Never pass a page URL as a file
+reference. If the reader cannot open the file, use the same manifest.
+
+Inspect the requested interval first. For long clips, locate candidate
+windows with a transcript, scene sheet or sparse overview. Request
+frames and audio together when supported and relevant. In `video_view`
+use seconds (`start`, exclusive `end`), `fps` and `modalities`. Follow
+`next_cursor` with unchanged settings for remaining pages in scope.
+Re-read only ambiguous moments at higher fps or resolution. Check
+actual timestamps before claiming event order or audiovisual sync.
+
+**Check the returned channels.** Keep usable evidence if a read fails
+partway. Metadata, a successful call or a WAV path alone proves no
+observation. Skip further extraction when the question is resolved.
+
+| Available evidence | How to complete the read |
+| --- | --- |
+| Frames only | Use captions or local ASR for speech. Leave tone and sound effects unverified. |
+| Audio only | Use the portable sheet and zoom if the model accepts images. Otherwise leave visual claims open. |
+| No reader, unsupported file or failed read | Run portable on the accessible source. If an upload has no local copy, use authorized materialization when available. |
+| Text-only model | Read the transcript and manifest. Skip image reads. Report any missing speech or visual evidence. |
+
+Distinguish a confirmed absent audio track from an unread one. If no
+usable source remains, name the missing input. Report the route used,
+relevant windows, channels actually inspected and any gaps. Apply the
+same evidence rules in portable mode.
+
+For portable analysis, `VIDEO_URL` may also be a local file path. Read any
+available transcript even without vision. Check transcript attempt status
+and degradations before inferring silence. For a local zoom, pass the actual
+`manifest.video_path` as the quoted source argument in place of the example
+`$DIR/video.mp4`. Keep source paths and queries in harness-exported variables.
+Use the authorized local acquisition path for gated links and keep cookies local.
 
 ## Proportionality: depth follows stakes (BRO-2844)
 
