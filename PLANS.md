@@ -1,5 +1,29 @@
 # PLANS.md
 
+## Bounded orchestration and evidence in agentic-engineering 0.3
+
+Preserve a portable default. Keep one authoritative task history per run.
+The manifest, host policy and independent checks bound the effects. Leave
+exploration and technique to the worker. Give observation its own lifetime.
+
+- [x] Specify ownership, transitions, proof, composition and evaluation for both backends.
+- [x] Extract the transition rules and exercise the journal and optional kernel path.
+- [x] Test stale actors, interrupted effects, deadlines, competing work and negative controls.
+- [x] Compare both paths on fixtures and run a read-only assessment on a real workspace.
+- [x] Check the version, catalog and publication boundaries.
+
+The PR holds the independent verdict for its exact head. The first review
+led to stricter pre-edit predecessor checks and distinct negatives for
+tampering and self-certification. Recheck the revised commit before delivery.
+
+The kernel trial uses native verified work nodes and protected evidence.
+Keep the live edit and publication protocol on the single-writer journal.
+The shared transition and independent receipt checks passed on both paths,
+including a rejected submission in an isolated kernel instance.
+All 82 tests passed with the native trial enabled on Python 3.10 and 3.13.
+The new and baseline plans agreed on frozen inputs. All 36 investigation
+nodes compiled without granting a write. Long-term benefit is still untested.
+
 ## Investigating gaps in agentic-engineering 0.2
 
 An unknown finding needs a concrete next observation. Distinguish partial coverage,

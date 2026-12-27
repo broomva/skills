@@ -248,6 +248,48 @@ class Journal(unittest.TestCase):
         current = self.call("next")
         self.assertEqual(self.call("record", **self.event(current))["reason"], "deadline")
 
+    def test_confirmed_publication_detaches_and_cannot_reopen_even_while_waiting(self):
+        self.live()
+        n = self.reach("delivered")
+        self.assertTrue(n["observation_only"])
+        self.assertEqual(n["on_failure"], "stop")
+        waiting = self.call("record", **self.event(n, "defer", wake="cohort closes"))
+        successor = dict(self.manifest, task="new", scope=["other"])
+        successor["manifest_revision"] = plan_revision(successor)
+        self.call("start", validate(successor))
+        self.now.return_value = 1200
+        resumed = self.call("next", owner="host-b")
+        self.assertEqual(resumed["state"], "waiting")
+        self.assertEqual(resumed["operation_id"], n["operation_id"])
+        self.assertGreater(resumed["lease_generation"], waiting["lease_generation"])
+        for step in ("waiting", "delivered"):
+            self.assertEqual(resumed["state"], step)
+            with self.assertRaisesRegex(ValueError, "observation"):
+                self.call("record", **self.event(resumed, "diagnose", recovery="undo"))
+            if step == "waiting":
+                resumed = self.call("record", **self.event(resumed, "resume"))
+        self.assertEqual(self.call("record", **self.event(resumed))["state"], "validated")
+
+    def test_lost_publication_still_holds_repository_after_deadline(self):
+        self.live()
+        n = self.reach("delivering")
+        self.assertEqual(self.call("next")["next"]["action"], "reconcile")
+        self.now.return_value += 120
+        stopped = self.call("next")
+        self.assertTrue(stopped["recovery_required"])
+        self.assertEqual(stopped["operation_id"], n["operation_id"])
+        other = dict(self.manifest, task="other", scope=["other"])
+        other["manifest_revision"] = plan_revision(other)
+        with self.assertRaisesRegex(ValueError, "scope held"):
+            self.call("start", validate(other))
+
+    def test_unknown_benefit_can_close_without_publication_recovery(self):
+        self.live()
+        n = self.call("record", **self.event(self.reach("delivered"), "stop"))
+        self.assertFalse(n["recovery_required"])
+        self.assertEqual(n["state"], "stopped")
+        self.assertNotIn("delivered", n["verified"])
+
 
 if __name__ == "__main__":
     unittest.main()

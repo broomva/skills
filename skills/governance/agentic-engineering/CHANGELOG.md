@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0] - 2026-12-27
+
+### Added
+
+- Optional Maestro topology export and sandbox trials with host-pinned evidence.
+- Budgeted skill suggestions, composition experiments and an integration reference.
+
+### Changed
+
+- Confirmed publications release the write scope. Observation can outlast the edit
+  budget and cannot restart the edit. Ambiguous effects still require recovery.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added
