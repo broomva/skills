@@ -1,5 +1,24 @@
 # PLANS.md
 
+## Refresh evidence in agentic-engineering 0.4
+
+Keep the portable scan stable. Give the invoking host bounded, read-only
+requests and a way to renew individual measurements without new authority.
+
+- [x] Define trusted inputs, freshness and evidence ceilings.
+- [x] Add typed source adapters and a host callback with a bounded read budget.
+- [x] Exercise renewals, collisions, incomplete results and clock boundaries.
+- [x] Replay the unknown findings on a multi-repository workspace and verify expiry.
+- [x] Check the package, calibration, command line and both supported execution backends.
+
+Twelve new tests exercise the trust boundary. Refresh resolved the scoped
+mechanism questions on a real workspace. Expiry restored the original
+assessment. Operational coverage and retained value remain open.
+
+Delivery evidence belongs with the exact reviewed commit. Require an
+independent verdict, green merge gates and an installed copy matching
+the merged tree. Repeat the cycle against that installation.
+
 ## Bounded orchestration and evidence in agentic-engineering 0.3
 
 Preserve a portable default. Keep one authoritative task history per run.

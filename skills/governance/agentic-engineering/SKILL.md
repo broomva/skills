@@ -11,7 +11,7 @@ description: >-
   repeated mistake use correct. For prompt overhead alone use unhobble.
 category: governance
 tier: J
-version: "0.3.0"
+version: "0.4.0"
 license: MIT
 required: false
 primitive: null
@@ -50,6 +50,17 @@ python3 -I -B "$SKILL/scripts/ae.py" collect --root "$REPO" > "$D/inventory.json
 python3 -I -B "$SKILL/scripts/ae.py" assess --input "$D/inventory.json" > "$D/report.json"
 python3 -I -B "$SKILL/scripts/ae.py" plan --input "$D/report.json" > "$D/work.json"
 ```
+
+## Refresh unknown findings
+
+On each authorized assessment, [refresh](references/refresh.md) unknown
+findings through the host's approved readers. Use the Python callback for
+automatic acquisition or `refresh --root "$REPO" --packet "$D/host.json"`
+with an independently pinned host export. Honor read budgets, current scope,
+failures and original expiry. Recheck on a host event or at `next_expiry`.
+Use the returned assessment for planning. Without a trusted binding, keep
+the unknown and follow the probe below. Refresh establishes at most a reported
+M2 mechanism. Keep live enforcement and user benefit separate.
 
 ## Investigate before adding controls
 

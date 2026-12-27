@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0] - 2026-12-27
+
+### Added
+
+- Bounded host callbacks, pinned file exchange and per-finding cache renewal for unknowns.
+- Scoped readings for coordination, control replays, integration, environments and outcomes.
+- Explicit missing job identities, censored outcomes and follow-up steps in advisory reports.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

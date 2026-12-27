@@ -13,6 +13,7 @@ import composition
 import flow
 import measurement
 import planning
+import refresh
 import runtime
 from contracts import (LIMIT, VerificationError, decode, digest, envelope, issue, message, raw, require,
                        statement, validate, verifier)
@@ -32,14 +33,17 @@ def read(path):
 def parser():
     p = Parser(description=__doc__)
     sub = p.add_subparsers(dest="op", required=True)
-    for op in ("discover", "collect", "assess", "plan", "compose", "shadow", "flow", "milestone", "validate", "statement",
+    for op in ("discover", "collect", "assess", "refresh", "plan", "compose", "shadow", "flow", "milestone", "validate", "statement",
                "start", "next", "record", "status", "verify", "issue", "measure", "compare"):
         cmd = sub.add_parser(op, allow_abbrev=False)
-        if op in ("discover", "collect", "assess"):
+        if op in ("discover", "collect", "assess", "refresh"):
             group = cmd.add_mutually_exclusive_group()
             group.add_argument("--root", type=Path, action="append", help="one root per repository")
             cmd.add_argument("--no-leads", action="store_true", help="omit script leads for a narrow baseline")
             cmd.add_argument("--guide", action="append", default=[], help="additional relative Markdown guide")
+            if op == "refresh":
+                cmd.add_argument("--packet", required=True, help="pinned private host export")
+                cmd.add_argument("--assessment-only", action="store_true", help="emit input for plan")
             if op == "assess":
                 group.add_argument("--input", help="frozen inventory")
                 cmd.add_argument("--events", help="read-only probe responses from the host")
@@ -69,7 +73,12 @@ def parser():
 
 def run(args):
     op = args.op
-    if op in ("discover", "collect", "assess"):
+    if op in ("discover", "collect", "assess", "refresh"):
+        if op == "refresh":
+            require(args.root, "refresh requires explicit live roots")
+            result = refresh.imported(lambda: planning.freeze(args.root, args.guide, leads=not args.no_leads),
+                                      args.packet)
+            return result["assessment"] if args.assessment_only else result
         if op == "assess" and args.input:
             require(not args.guide and not args.no_leads, "set sampling options when collecting the inventory")
             inventory = read(args.input)
