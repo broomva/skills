@@ -9,23 +9,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Callable
 
-from contracts import LIVE, SANDBOX, SCHEMA, VerificationError, message, require, revision, strings, text, token
-
-TERMINALS = {"local_complete", "validated", "stopped"}
-PROOFS = {"verifying", "reviewing", "delivering", "delivered"}
-WRITES = {"implementing", "delivering"}
-# Each entry names the host operation, accepted outcome label and successor.
-STEPS = {
-    "discovered": ("reproduce", "record-diagnosis", "diagnosed"),
-    "diagnosed": ("validate-plan", "record-plan", "planned"),
-    "planned": ("confirm-prerequisites", "record-readiness", "ready"),
-    "ready": ("reserve-edit", "reserve-edit", "implementing"),
-    "implementing": (None, "pin-candidate", "verifying"),
-    "verifying": ("fixture-replay", "record-local-proof", "reviewing"),
-    "reviewing": ("independent-review", "reserve-publication", "delivering"),
-    "delivering": ("host-delivery", "confirm-destination", "delivered"),
-    "delivered": ("observe-benefit", "confirm-benefit", "validated"),
-}
+from contracts import LIVE, SANDBOX, SCHEMA, VerificationError, message, require, strings, text, token
+from transitions import PROOFS, STEPS, TERMINALS, WRITES, advance
 
 
 def _encode(value):
@@ -88,6 +73,8 @@ def _start(db, manifest, req, now):
     """)
     for plan, result in current:
         other = json.loads(result)
+        if other.get("observation_only") and not other["recovery_required"]:
+            continue
         if other["state"] not in TERMINALS or other["recovery_required"]:
             require(not _overlap(json.loads(plan), manifest), "scope held by another task")
     db.execute("INSERT INTO plans VALUES (?, ?)", (manifest["task"], _encode(manifest)))
@@ -108,14 +95,18 @@ def _append(db, state, request, cause, now):
     return state
 
 
+def _expired(state, now):
+    return not state.get("observation_only") and now >= state["deadline"]
+
+
 def _stop(state, reason):
     state.update(state="stopped", reason=reason, recovery_owner=state["owner"],
-                 recovery_required=state["operation_id"] is not None)
+                 recovery_required=state["operation_id"] is not None and not state.get("observation_only", False))
 
 
 def _next(db, manifest, state, req, now):
     cause = None
-    if state["state"] not in TERMINALS and now >= state["deadline"]:
+    if state["state"] not in TERMINALS and _expired(state, now):
         _stop(state, "deadline")
         cause = "deadline"
     if state["state"] not in TERMINALS or state["recovery_required"]:
@@ -150,50 +141,16 @@ def _next(db, manifest, state, req, now):
                     state.update(issued=True, operator=req["owner"])
                     cause = "issue"
         answer.update(next={"action": action, "checks": manifest["claims"] if step in PROOFS else []},
-                      on_pass=label, on_missing="wait" if step == "waiting" else "defer", on_failure="diagnose")
+                      on_pass=label, on_missing="wait" if step == "waiting" else "defer", on_failure="stop" if state.get("observation_only") else "diagnose")
     if cause:
         _append(db, state, req, cause, now)
     return {**state, **answer}
 
 
-def _advance(manifest, state, req, verify):
-    step = state["state"]
-    require(step in STEPS, "cannot pass in this state")
-    require(("new_candidate" in req) == (step == "implementing") and
-             ("proof" in req) == (step in PROOFS), "wrong fields for this step")
-    if step in WRITES:
-        require(state["issued"], "obtain the operation from next first")
-    if step == "implementing":
-        candidate = req["new_candidate"]
-        require(revision(candidate) and candidate != state["candidate"], "expected a new immutable candidate")
-        state.update(candidate=candidate, editor=state["operator"])
-    if step in PROOFS:
-        proof = req["proof"]
-        require(isinstance(proof, dict) and proof.get("operation_id") == state["operation_id"],
-                 "proof does not match the reserved operation")
-        # A review authorizes the current publisher, which can differ from the editor.
-        actor = state["owner"] if step == "reviewing" else state["operator"]
-        verification = verify(manifest, state["candidate"], proof, step, actor)
-        require(isinstance(verification, dict) and token(verification.get("issuer"))
-                and type(verification.get("expires_at")) is int, "invalid verifier result")
-        if verification["issuer"].casefold() in {state[k].casefold() for k in ("owner", "editor", "operator")}:
-            raise VerificationError("a worker cannot certify its own step")
-        if step == "reviewing":
-            state["operator"] = actor
-        state["proof_expires"] = verification["expires_at"]
-        state["verified"] = {**state.get("verified", {}), step: verification}
-    if step in ("ready", "reviewing"):
-        state.update(operation_id=uuid.uuid4().hex, issued=False)
-        if step == "ready":
-            require(state["attempts_left"] > 0, "no attempts remaining")
-            state.update(attempts_left=state["attempts_left"] - 1, edit_id=state["operation_id"])
-    state["state"] = STEPS[step][2]
-    if step == "verifying" and manifest["effects"] == SANDBOX:
-        state["state"] = "local_complete"
-
-
 def _transition(db, manifest, state, req, verify):
     outcome, step = req["outcome"], state["state"]
+    if state.get("observation_only"):
+        require(outcome != "diagnose", "observation cannot reopen a confirmed publication")
     if step in TERMINALS:
         require(outcome == "resolve" and state["recovery_required"], "terminal state")
         state["recovery_required"] = False
@@ -225,7 +182,7 @@ def _transition(db, manifest, state, req, verify):
             _stop(state, "attempts-exhausted")
     else:
         require(outcome == "pass", "resolve requires a stopped task with unresolved effects")
-        _advance(manifest, state, req, verify)
+        advance(manifest, state, req, verify, lambda: uuid.uuid4().hex)
 
 
 def _record(db, manifest, state, req, verify, now):
@@ -234,12 +191,12 @@ def _record(db, manifest, state, req, verify, now):
         require(state[key] == req[key], f"stale {key}")
     require(now < state["lease_expires"], "lease expired, call next to reacquire")
     updated = state.copy()
-    if state["state"] in TERMINALS or now < state["deadline"]:
+    if state["state"] in TERMINALS or not _expired(state, now):
         _transition(db, manifest, updated, req, verify)
     # A trusted verifier may take time. Fence the actual append, too.
     now = time.time()
     require(state["recorded_at"] <= now < state["lease_expires"], "clock changed or lease expired")
-    if state["state"] not in TERMINALS and now >= state["deadline"]:
+    if state["state"] not in TERMINALS and _expired(state, now):
         _stop(state, "deadline")
         return _append(db, state, req, "deadline", now)
     if req["outcome"] == "pass" and state["state"] in PROOFS and now >= updated["proof_expires"]:

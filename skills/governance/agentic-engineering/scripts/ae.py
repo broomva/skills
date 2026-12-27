@@ -9,10 +9,12 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import composition
+import flow
 import measurement
 import planning
 import runtime
-from contracts import (LIMIT, VerificationError, decode, envelope, issue, message, raw, require,
+from contracts import (LIMIT, VerificationError, decode, digest, envelope, issue, message, raw, require,
                        statement, validate, verifier)
 
 
@@ -30,7 +32,7 @@ def read(path):
 def parser():
     p = Parser(description=__doc__)
     sub = p.add_subparsers(dest="op", required=True)
-    for op in ("discover", "collect", "assess", "plan", "validate", "statement",
+    for op in ("discover", "collect", "assess", "plan", "compose", "shadow", "flow", "milestone", "validate", "statement",
                "start", "next", "record", "status", "verify", "issue", "measure", "compare"):
         cmd = sub.add_parser(op, allow_abbrev=False)
         if op in ("discover", "collect", "assess"):
@@ -44,6 +46,12 @@ def parser():
                 cmd.add_argument("--facts", help="scoped observations supplied by the operator")
         else:
             cmd.add_argument("--input", required=True, help="JSON file, or - for standard input")
+        if op == "milestone":
+            cmd.add_argument("--step", required=True, choices=flow.TRIAL)
+            cmd.add_argument("--previous", help="preceding accepted output, omitted on the first step")
+        if op == "compose":
+            cmd.add_argument("--select", required=True)
+            cmd.add_argument("--context", required=True)
         if op == "plan":
             cmd.add_argument("--select", help="one finding ID, e.g. demo/07")
             cmd.add_argument("--scope", action="append", help="reviewed relative path, repeatable")
@@ -76,6 +84,20 @@ def run(args):
         require(args.input != "-" and args.manifest != "-", "use protected replay and manifest files")
         return issue(validate(read(args.manifest)), args.input)
     data = read(args.input)
+    if op == "compose":
+        require(args.context != "-" or args.input != "-", "use stdin once")
+        return composition.compose(data, args.select, read(args.context))
+    if op in ("flow", "milestone"):
+        path = Path(args.input)
+        definition = flow.definition(data, path)
+        if op == "flow":
+            return definition
+        needs = definition["nodes"][args.step]["needs"]
+        require(bool(needs) == bool(args.previous), "expected exactly the declared predecessor")
+        previous = {key: {"outputs": read(args.previous)} for key in needs}
+        return flow.milestone(path.resolve().parent, digest(data), args.step, previous)
+    if op == "shadow":
+        return flow.shadow(planning.plan(data))
     if op == "plan":
         plan = planning.plan(data, args.select, args.scope, args.live, args.owner)
         if args.manifest_only:

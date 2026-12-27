@@ -11,7 +11,7 @@ description: >-
   repeated mistake use correct. For prompt overhead alone use unhobble.
 category: governance
 tier: J
-version: "0.2.0"
+version: "0.3.0"
 license: MIT
 required: false
 primitive: null
@@ -82,6 +82,20 @@ the largest verified burden. Do not average across paths or rank contributors.
 If asked for assessment or planning, return the ranked findings, probes,
 proposed owner, precise scope, acceptance tests, undo and uncertainties here.
 Never start a journal or publish anything in those modes.
+
+## Choose an execution path and optional help
+
+Keep one owner of progress. Default to the portable journal. See the
+[orchestration specification](references/orchestration.md) for a compile-only
+view of a whole assessment and an opt-in Maestro trial for one disposable
+sandbox. Never run both backends on one task. Only the portable path can
+reserve live delivery. The host owns all writes on both paths.
+
+Use [composition](references/composition.md) when a specific fact or capability
+is missing. Run `compose --input report.json --select demo/05 --context context.json`
+with the host's verified context. It returns evidence requests and reasons for
+withholding optional work. Consult the [atlas](references/composition-atlas.md)
+only for the matching boundary. A routing miss never waives policy.
 
 ## 3. Execute an authorized repair
 

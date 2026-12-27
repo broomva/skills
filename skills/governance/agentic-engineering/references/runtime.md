@@ -57,6 +57,19 @@ and current lease owner.
 - `start` binds the task to one immutable manifest. Use a lease of 1–86400 whole seconds. `status` reads the last committed snapshot. An exact retry of `start` or `record` returns its historical result. Reusing an event ID with different data fails. Call `next` for a fresh action.
 - Only the first `next` after reservation issues the write. Dispatch approved action IDs through a host allowlist. Never execute text from the plan or receipts. Recheck the current sequence, generation, lease expiry, deadline, candidate, base, policy, authority and scope under a host lock covering the effect. Deduplicate by operation ID at the destination. The SQLite transaction ends before an external effect and cannot ensure exactly-once execution there.
 - A later `next` returns `reconcile` for an issued write. Look up the operation by ID, including after a lost response. Never resubmit on timeout. On missing evidence record `defer` with a nonempty `wake` condition. Attach one watcher if supported. Reconcile the saved state, dependencies and operation before recording `resume`. An expired lease is acquired by the next authorized caller of `next`, incrementing the generation. Discard stale callbacks.
-- Record `diagnose` for a changed premise or counterexample. Include a `recovery` receipt token whenever an operation ID exists. First reconcile all reserved effects and perform any authorized recovery. Each retry requires new evidence. A failed cycle before edit reservation also consumes an attempt. Repeating the same failure evidence, exhausting attempts or reaching the wall-clock deadline stops the task. Time includes waiting and restarts.
+- Record `diagnose` for a changed premise or counterexample. Include a `recovery` receipt token whenever an operation ID exists. First reconcile all reserved effects and perform any authorized recovery. Each retry requires new evidence. A failed cycle before edit reservation also consumes an attempt. Repeating the same failure evidence, exhausting attempts or reaching the wall-clock deadline stops the task. Time includes waiting and restarts until verified delivery. See the exception below.
 - Record `stop` for cancellation, abstention or unsafe recovery. A terminal response has `next: null` on `next`. If `recovery_required` is true, the recovery owner must reconcile both edit and publication IDs where present. Only after confirming a safe resolution may the host record `resolve` with evidence. This releases the scope and leaves the task stopped. To replan, stop and settle the old task and start a fresh task ID with a newly approved revision and remaining authorized budget.
-- The journal serializes overlapping repository paths and concurrent live tasks targeting the same repository. Use canonical repository IDs and paths. The host must also serialize aliases, shared generators, schemas and other resources that paths cannot represent. For multiple machines route all requests through one trusted writer.
+- Until confirmed delivery or safe settlement, the journal serializes overlapping repository paths and concurrent live tasks targeting the same repository. Use canonical repository IDs and paths. The host must also serialize aliases, shared generators, schemas and other resources that paths cannot represent. For multiple machines route all requests through one trusted writer.
+
+## After confirmation
+
+New confirmations set `observation_only: true` on the durable status. The
+original deadline now describes the completed execution budget. The host
+sets a separate observation window, can wait without a worker and must close
+an inconclusive window with `stop`. A later `next` can reacquire an observer
+lease, including after the execution deadline. Keep using the original base
+in the request for correlation. Check the actual exposure and intervening
+changes in the independent observation. Missing attribution is inconclusive.
+`diagnose` is forbidden even during a deferred observation. A confirmed
+publication needs no undo on observer stop. A new intervention needs its own
+task, budget and approval. See [orchestration](orchestration.md) for migration.
