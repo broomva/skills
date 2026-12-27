@@ -1,5 +1,16 @@
 # PLANS.md
 
+## Preserve job provenance during refresh
+
+- [x] Trace the workflow receipt through the GitHub adapter and into the host assessment.
+- [x] Check run, attempt, candidate, parents and tree before attributing a job.
+- [x] Replay missing, mixed and stale records alongside legacy normalized observations.
+- [x] Verify both Python versions, package checks and producer-to-reader replay.
+
+The candidate passed 95 tests per Python version. A local depth-one merge
+fixture exercised the producer, the summary and the adapter together. A
+production integration still needs a real provider run and landed tree.
+
 ## Refresh evidence in agentic-engineering 0.4
 
 Keep the portable scan stable. Give the invoking host bounded, read-only

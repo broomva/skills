@@ -139,6 +139,29 @@ insufficient. [Executable examples](../tests/test_refresh.py) cover all profiles
 | `github` 10 | `releases` with id, destination, generation and published_at. Include `controls` for ordering and fallback. Compare multiple events within one destination. Investigate intentional rollback separately. |
 | `outcomes` 12 | `cutoff`, `eligible` and disjoint counts `retained`, `reverted`, `regressed`, `unknown`. Include `adopted` and `supervision_seconds` or null, and `controls` for censoring and valid outcomes. Retain the original window even for a new reader replay. Incomplete cohorts cannot yield a rate. |
 
+## Compact job receipts
+
+For GitHub 07–08, a host with structured pull request receipts can avoid
+inferring a tested SHA from green checks or truncated logs. Keep the trusted
+integration fields above. Add `repository` (owner/name), `run` (provider run
+ID as a string) and `receipts`. Replace the normalized jobs with records
+containing `name`, `status`, `job` (workflow job ID) and `attempt` (positive
+integer). Obtain the roster, display-name mapping, selected run, actual
+per-job attempts and conclusions independently from the provider. Include
+the workflow and roster revisions in the approved source context.
+
+Each receipt has exactly `repository`, `run`, `event` (pull_request),
+`job`, `attempt`, `candidate`, `tree` and ordered `parents`. Select only
+required jobs from the trusted run's summary. Supply the actual tested
+merge commit and tree. The reader rejects duplicate or extra receipts,
+different runs, mismatched attempts and different commit graphs. Successful
+jobs reused after a partial rerun retain their original attempt numbers.
+Missing receipts remain unbound. No receipt means no attribution.
+
+Use this profile only after checking the workflow that produced the records.
+A candidate can modify its own workflow. A log line alone cannot authenticate
+a test or prove enforcement. See [the receipt controls](../tests/test_refresh.py).
+
 ## On each authorized wake
 
 1. Recollect and check current source grants. Only static unknowns enter the

@@ -56,6 +56,35 @@ def maestro(data, row, at):
             "Compare all eligible writers with broker claims and replay expired-owner recovery.")
 
 
+def job_evidence(data):
+    """Cross-check receipt identities against host-resolved provider checks."""
+    fields(data, "head base candidate parents landed tested_tree landed_tree required jobs repository run receipts")
+    require(text(data["repository"]) and token(data["run"]), "invalid workflow identity")
+    receipts = {}
+    for item in array(data["receipts"]):
+        fields(item, "job attempt repository event run candidate tree parents")
+        key = item["job"]
+        require(token(key) and key not in receipts and count(item["attempt"]) and item["attempt"] > 0
+                and item["repository"] == data["repository"] and item["event"] == "pull_request"
+                and item["run"] == data["run"] and item["candidate"] == data["candidate"]
+                and item["tree"] == data["tested_tree"] and item["parents"] == data["parents"],
+                "duplicate or mismatched workflow receipt")
+        receipts[key] = item["attempt"]
+    seen, jobs = set(), []
+    for job in array(data["jobs"]):
+        fields(job, "name status job attempt")
+        key = job["job"]
+        require(token(key) and key not in seen and count(job["attempt"]) and job["attempt"] > 0,
+                "invalid provider job")
+        seen.add(key)
+        attempt = receipts.pop(key, None)
+        require(attempt is None or attempt == job["attempt"], "wrong job attempt")
+        jobs.append(dict(name=job["name"], status=job["status"],
+                         tested=data["candidate"] if attempt is not None else None))
+    require(not receipts, "unexpected job receipt")
+    return jobs
+
+
 def github(data, row, at):
     code = row["capability"]
     if code == "10":
@@ -69,7 +98,11 @@ def github(data, row, at):
         controls(data["controls"])
         require(data["head"] == data["reviewed"] == row["target"]["base"], "stale review")
         return "Matched review to the candidate.", "Check material resolutions and escaped defects."
-    fields(data, "head base candidate parents landed tested_tree landed_tree required jobs")
+    if "receipts" in data:
+        jobs = job_evidence(data)
+    else:
+        fields(data, "head base candidate parents landed tested_tree landed_tree required jobs")
+        jobs = array(data["jobs"])
     require(all(revision(data[k]) for k in ("head", "base", "candidate", "landed", "tested_tree", "landed_tree"))
             and data["landed"] == row["target"]["base"] and data["tested_tree"] == data["landed_tree"]
             and data["parents"] == [data["base"], data["head"]]
@@ -78,7 +111,7 @@ def github(data, row, at):
     require(strings(data["required"], text), "missing required checks")
     names = set()
     bound = 0
-    for job in array(data["jobs"]):
+    for job in jobs:
         fields(job, "name status tested")
         require(text(job["name"]) and job["name"] not in names and job["status"] == "success"
                 and job["tested"] in (None, data["candidate"]), "failed, conflicting or duplicate job")

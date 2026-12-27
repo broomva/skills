@@ -189,6 +189,29 @@ class Cycle(unittest.TestCase):
             self.data[key] = dict(data, **bad)
             self.assertEqual(self.cycle()["decisions"][key]["status"], "invalid")
 
+    def test_receipts_bind_provider_attempt_and_commit_graph(self):
+        base, head, tree = map(digest, ("parent", "head", "tree"))
+        sha = digest("merge")
+        jobs = [dict(name="Check " + key, job=key, status="success", attempt=attempt)
+                for key, attempt in (("build", 1), ("test", 2))]
+        receipts = [dict(repository="demo/project", event="pull_request", run="42", job=j["job"],
+                         attempt=j["attempt"], candidate=sha, tree=tree, parents=[base, head]) for j in jobs]
+        data = dict(repository="demo/project", run="42", head=head, base=base, candidate=sha,
+                    parents=[base, head], landed=self.baseline["revisions"]["demo"],
+                    tested_tree=tree, landed_tree=tree, required=[j["name"] for j in jobs],
+                    jobs=jobs, receipts=receipts)
+        key = self.bind("08", "github", data)
+        self.assertIn("2 of 2 required jobs bound", str(self.cycle()["assessment"]))
+        self.data[key] = dict(data, receipts=receipts[:1])
+        self.assertIn("1 of 2 required jobs bound", str(self.cycle()["assessment"]))
+        for change in (dict(job="build"), dict(job="undeclared"), dict(attempt=1),
+                       dict(run="41"), dict(candidate=head), dict(tree=head), dict(event="push"),
+                       dict(repository="other/project"), dict(parents=[head, base])):
+            self.data[key] = dict(data, receipts=[receipts[0], dict(receipts[1], **change)])
+            self.assertEqual(self.cycle()["decisions"][key]["status"], "invalid", change)
+        self.data[key] = dict(data, jobs=[jobs[0], dict(jobs[1], status="failure")])
+        self.assertEqual(self.cycle()["decisions"][key]["status"], "invalid")
+
     def test_review_and_release_evidence(self):
         head = self.baseline["revisions"]["demo"]
         review = self.bind("06", "github", dict(head=head, reviewed=head, controls=CONTROLS))

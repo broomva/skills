@@ -11,7 +11,7 @@ description: >-
   repeated mistake use correct. For prompt overhead alone use unhobble.
 category: governance
 tier: J
-version: "0.4.0"
+version: "0.4.1"
 license: MIT
 required: false
 primitive: null
