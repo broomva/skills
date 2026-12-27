@@ -162,17 +162,30 @@ def _summarize(sensor, rows, base, collected):
     return dict(counts)
 
 
+def _affected(path, code):
+    if path.startswith(".github/ISSUE_TEMPLATE/"):
+        return code in ("01", "02")
+    if path.startswith(".github/workflows/"):
+        return code in ("07", "08", "09", "10")
+    return path.split("/")[-1] == "package.json" and code == "05"
+
+
 def probe(repo, code, row, entry, now, reason=None):
     sensor, read, follow = PROBES[code]
     coverage = repo["coverage"]
     # Bind even a negative response to the precise question, policy and sampled bytes.
     request = digest([repo["repo"], repo["base"], repo["policy"], repo["fingerprint"],
                       code, sensor, READINGS[sensor], read])
-    leads = [path for path, codes in coverage.get("leads", {}).items() if code in codes]
+    tools = coverage.get("leads", {})
+    failed = coverage.get("unparsed", [])
+    require(isinstance(tools, dict) and isinstance(failed, list)
+            and all(isinstance(p, str) for p in failed), "invalid coverage")
+    leads = [path for path, codes in tools.items() if code in codes]
+    unparsed = [path for path in failed if _affected(path, code)]
     if reason is None:
         if row["level"] != "unknown":
             reason = "operating_evidence_needed"
-        elif coverage.get("unparsed") and code in ("01", "02", "07", "08", "09", "10"):
+        elif unparsed:
             reason = "unparsed_inputs"
         elif coverage.get("skipped"):
             reason = "partial_scan"
@@ -183,10 +196,12 @@ def probe(repo, code, row, entry, now, reason=None):
         else:
             reason = "no_local_match"
     result = dict(request=request, sensor=sensor, reason=reason, read=read, leads=leads,
-                  fields=READINGS[sensor].split(),
+                  fields=READINGS[sensor].split(), unparsed=unparsed,
                   status="not_requested", next=read, after_sample=follow)
     if entry is None:
-        if reason == "inspect_local_leads":
+        if reason in ("stale_fact", "wrong_snapshot", "conflicting_facts", "incomplete_scope"):
+            result["next"] = row["observed"]
+        elif reason == "inspect_local_leads":
             result["next"] = "Inspect the candidate tools as text and verify applicability before the host read."
         elif reason == "unparsed_inputs":
             result["next"] = "Check unparsed inventory paths and parser availability before the host read."
@@ -227,6 +242,16 @@ def capture(report, selected, reader, as_of):
     index = {r["id"]: r for r in rows}
     require(len(index) == len(rows) and all(key in index and "probe" in index[key] for key in selected),
             "select unique investigations from this assessment")
+    require(type(as_of) is int and as_of > 0, "use a positive UTC epoch")
+    for key in selected:
+        row = index[key]
+        repo, base = row["target"]["repo"], row["target"]["base"]
+        require(key == repo + "/" + row["capability"] and token(repo) and revision(base),
+                "invalid read target")
+        if PROBES[row["capability"]][0] in ("runs", "integration"):
+            coverage = report["coverage"][repo]
+            require(coverage.get("base_source") == "git-head" and coverage.get("git_head") == base
+                    and row["fingerprint"] != base, "resolve Git HEAD before requesting revision-bound reads")
     events = []
     for key in selected:
         row = index[key]

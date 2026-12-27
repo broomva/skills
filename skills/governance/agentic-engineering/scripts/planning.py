@@ -53,7 +53,7 @@ def fact_index(bundle, repos):
     now = bundle["as_of"]
     require(type(now) is int and now > 0 and isinstance(bundle["records"], list), "invalid facts")
     by_repo = {r["repo"]: r for r in repos}
-    index = {}
+    index, original = {}, {}
     for f in bundle["records"]:
         fields(f, "repo fingerprint capability host path level disposition observation "
                "evidence source collected_at expires_at")
@@ -70,7 +70,7 @@ def fact_index(bundle, repos):
         fresh = (f["fingerprint"] == by_repo[f["repo"]]["fingerprint"]
                  and f["collected_at"] <= now < f["expires_at"])
         # Never combine hosts, paths or multiple origins into a stronger single rating.
-        if key in index and index[key] != f:
+        if original.setdefault(key, f) != f or index.get(key) == "conflicting_facts":
             index[key] = "conflicting_facts"
         elif not fresh:
             index[key] = "stale_fact" if f["fingerprint"] == by_repo[f["repo"]]["fingerprint"] else "wrong_snapshot"
@@ -96,7 +96,9 @@ def assess(data, facts=None, events=None):
                 if isinstance(f, str):
                     reason = f
                     row.update(level="unknown", confidence="unknown",
-                               observed="Stale or conflicting evidence. Reconcile origins.")
+                               observed={"stale_fact": "Refresh the expired or future observation.",
+                                         "wrong_snapshot": "Recollect the fact on this inventory.",
+                                         "conflicting_facts": "Reconcile conflicting observations."}[reason])
                 elif (signal["gap"] and f["disposition"] == "preserve"
                       and set(signal["paths"]) != {f["path"]}):
                     reason = "incomplete_scope"

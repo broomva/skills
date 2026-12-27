@@ -50,9 +50,6 @@ def _leads(name):
 
 
 def _kind(path, name):
-    if (path.startswith(("scripts/", "bin/")) and name.endswith((".py", ".sh", ".js", ".ts"))
-            and not name.startswith(("test_", "test-", "mutate")) and _leads(name)):
-        return "lead"
     if path in POLICY or name in ("AGENTS.md", "CLAUDE.md"):
         return "policy"
     if path.startswith(".github/workflows/") and path.endswith((".yaml", ".yml")):
@@ -132,7 +129,7 @@ def _scan(root, guides, leads):
     directories = 0
     remaining = 4 * 1024 * 1024
 
-    def visit(fd, prefix=""):
+    def visit(fd, prefix="", primary=True):
         nonlocal directories, remaining
         directories += 1
         with os.scandir(fd) as entries:
@@ -146,9 +143,12 @@ def _scan(root, guides, leads):
         children, deferred = [], []
         for name in names:
             path = prefix + name
-            kind = _kind(path, name) or ("guide" if path in guides else None)
-            if kind == "lead" and not leads:
-                continue
+            kind = _kind(path, name) if primary else None
+            if not kind and path in guides:
+                kind = "guide"
+            if (leads and prefix in ("scripts/", "bin/") and name.endswith((".py", ".sh", ".js", ".ts"))
+                    and not name.startswith(("test_", "test-", "mutate")) and _leads(name)):
+                kind = "lead"
             if kind:
                 if not re.fullmatch(r"[A-Za-z0-9_.@-]+", name):
                     skipped["unsafe_name"] += 1
@@ -170,15 +170,15 @@ def _scan(root, guides, leads):
                 except UnicodeDecodeError:
                     skipped["encoding"] += 1
             elif leads and path in ("scripts", "bin"):
-                deferred.append(name)
-            elif path in parents or path in SPECIAL or path in PACKAGES or (
+                deferred.append((name, False))
+            elif path in SPECIAL or path in PACKAGES or (
                 prefix.partition("/")[0] in PACKAGES and prefix.count("/") <= 2
                 and name not in {"node_modules", "target", "vendor", "dist", "build"}
             ):
-                children.append(name)
-        if not prefix:
-            children.extend(deferred)
-        for name in children:
+                children.append((name, True))
+            elif path in parents:
+                children.append((name, False))
+        for name, ordinary in children + deferred:
             if directories >= 256:
                 skipped["budget"] += 1
                 break
@@ -189,7 +189,7 @@ def _scan(root, guides, leads):
                 if name.startswith(".") and prefix + name not in SPECIAL:
                     continue
                 with _directory(name, fd) as child:
-                    visit(child, prefix + name + "/")
+                    visit(child, prefix + name + "/", ordinary)
             except NotADirectoryError:
                 continue
             except OSError:
@@ -382,8 +382,12 @@ def _assess(sources, texts):
         row = signals[code]
         if (row["level"] == "M2" and level == "M1") or (row["gap"] and not gap):
             return
-        if row["observed"] != observation:
+        # Keep peer mechanisms together. A specific diagnostic owns only
+        # its affected paths so the sandbox proposal cannot grow by accident.
+        if row["level"] != level or row["gap"] != gap:
             row.update(level=level, observed=observation, gap=gap, paths=[], evidence=[])
+        elif observation not in row["observed"]:
+            row["observed"] += " " + observation
         if path in row["paths"]:
             return
         row["paths"].append(path)
@@ -461,7 +465,7 @@ def collect(root: Path, guides=(), *, leads=True) -> dict:
         with _directory(root) as fd:
             head = _git_head(fd)
             sources, texts, skipped = _scan(fd, guides, leads)
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
         raise ValueError("root must be a readable directory, not a symbolic link") from exc
 
     def digest(kind=None):

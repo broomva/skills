@@ -130,6 +130,7 @@ class CliTest(unittest.TestCase):
                 self.call(*issue, results_pin="0"*64, exit=3)
                 control = runs[m["claims"][0]]["mutant"]
                 for key, value in (("failed", []), ("failed", ["wrong"]), ("revision", candidate),
+                                   ("revision", m["target"]["base"]),
                                    ("errors", 1), ("skipped", 1), ("id", "base-"+m["claims"][0])):
                     original = control[key]
                     control[key] = value

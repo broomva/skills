@@ -246,7 +246,7 @@ def issue(plan, path):
             rev = run["revision"]
             if not (token(run["id"]) and run["id"] not in seen and revision(rev)
                     and (rev == base if role == "base" else
-                         rev != candidate if role == "mutant" else rev == candidate)
+                         rev not in (candidate, base) if role == "mutant" else rev == candidate)
                     and type(run["errors"]) is int and run["errors"] == 0
                     and type(run["skipped"]) is int and run["skipped"] == 0
                     and run["failed"] == expected and run["passed"] == ([] if expected else [claim])):

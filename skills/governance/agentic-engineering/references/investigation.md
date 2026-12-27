@@ -25,7 +25,8 @@ A missing source never implies a missing control. Keep the current limit while e
 Use the trusted installed scripts directory in an isolated Python process.
 `investigation.capture(report, selected, reader, as_of)` accepts an assessment,
 an explicit list of finding IDs, a host function and the UTC evaluation epoch.
-It checks the entire selection before dispatch. The callback receives only
+It checks the clock and entire selection before dispatch. Runs and integration
+reads require a resolved Git HEAD. Other probes can use a sample fingerprint. The callback receives only
 `(finding_id, sensor, base)`. Match the tuple to host-owned configuration,
 verify source and repository identity, and refuse every other request.
 Never dynamically import a reader from target data. Keep exceptions visible.

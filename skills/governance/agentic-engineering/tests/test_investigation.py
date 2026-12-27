@@ -186,3 +186,64 @@ class Investigation(unittest.TestCase):
         probe = planning.plan(result, "demo/08")["work"][0]["probe"]
         self.assertEqual(probe["status"], "unbound_checks")
         self.assertEqual(probe["summary"]["same_tree"], 1)
+
+    def test_extra_directories_cannot_expand_policy_or_experiment_scope(self):
+        for folder in ("scripts", "bin", "team", "team/process", "packages/app/sub/sub"):
+            self.put(folder+"/package.json", {"scripts": {"test": "true"}})
+            self.put(folder+"/AGENTS.md", "claim ownership")
+            self.put(folder+"/Makefile", "review-queue:\n\tpython3 queue.py\n")
+        self.put("scripts/doctor.py", "exit(1)")
+        self.put("team/process/guide.md", "Use a merge queue")
+        self.put("packages/app/sub/sub/guide.md", "Read the policy")
+        only = planning.freeze([self.root])["repos"][0]
+        self.assertEqual([s["path"] for s in only["sources"]], ["scripts/doctor.py"])
+        scoped = planning.freeze([self.root], ["team/process/guide.md", "packages/app/sub/sub/guide.md"],
+                                 leads=False)["repos"][0]
+        self.assertEqual(len(scoped["sources"]), 2)
+        self.assertEqual(scoped["policy"], only["policy"])
+        self.assertEqual(scoped["signals"]["05"]["level"], "unknown")
+        self.assertEqual(scoped["signals"]["08"]["level"], "M1")
+
+    def test_keep_peer_mechanisms_but_do_not_expand_flagged_paths(self):
+        self.put("Makefile", "test:\n\tpython3 suite.py\nintegration-test:\n\t./integration\n")
+        self.put("package.json", {"scripts": {"test": "vitest"}})
+        self.put(".github/workflows/gate.yml", {"on": ["pull_request", "merge_group"],
+            "jobs": {"test": {"runs-on": "linux", "steps": [{
+                "env": {"SHA": "${{ github.event.pull_request.head.sha }}"},
+                "run": "gh api commits/$SHA/check-runs"}]}}})
+        s = self.signals()
+        self.assertEqual(s["05"]["paths"], ["Makefile", "package.json"])
+        self.assertEqual(s["08"]["paths"], ["Makefile", ".github/workflows/gate.yml"])
+        self.assertIn("merge_group", s["08"]["observed"])
+        self.assertIn("PR head", s["08"]["observed"])
+        self.assertEqual(len(s["08"]["evidence"]), 2)
+        self.put("packages/app/package.json", {"scripts": {"test": "true"}})
+        self.assertEqual(self.signals()["05"]["paths"], ["packages/app/package.json"])
+
+    def test_parse_failure_is_specific_to_capability(self):
+        self.put("package.json", "{broken")
+        self.put("scripts/triage.py", "")
+        self.prepare()
+        self.assertEqual(self.probes["05"]["reason"], "unparsed_inputs")
+        self.assertEqual(self.probes["02"]["reason"], "inspect_local_leads")
+        self.assertEqual(self.probes["07"]["reason"], "no_local_match")
+        self.put(".github/workflows/invalid.yml", "???")
+        self.prepare()
+        self.assertEqual(self.probes["01"]["reason"], "no_local_match")
+        self.assertEqual(self.probes["07"]["unparsed"], [".github/workflows/invalid.yml"])
+
+    def test_invalid_guide_diagnostic(self):
+        with self.assertRaisesRegex(ValueError, "Markdown guide"):
+            planning.freeze([self.root], ["../outside.md"])
+
+    def test_validate_entire_read_batch_before_dispatch(self):
+        import investigation
+        from unittest.mock import Mock
+        self.put(".git", "gitdir: elsewhere")
+        report = planning.assess(planning.freeze([self.root]))
+        reader = Mock(return_value=dict(host="host", source="sample:9", collected_at=9, expires_at=12,
+                                        status="ok", records=[]))
+        for selected, clock in [(["demo/03"], True), (["demo/03", "demo/05"], 10), (["demo/08"], 10)]:
+            with self.assertRaises(ValueError):
+                investigation.capture(report, selected, reader, clock)
+            reader.assert_not_called()

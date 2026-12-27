@@ -163,7 +163,7 @@ and failed arrays of assertion IDs, and integer errors and skipped counts.
 Use a dedicated assertion per control. Only the claim ID belongs in failed
 for base and mutant and in passed for candidate and neighbor. The other
 array must be empty. Both counts must be zero. The neighbor runs on the
-candidate and the mutant must be a different revision. See the
+candidate and the mutant must differ from both base and candidate. See the
 [process-level example](../tests/test_integration_smoke.py).
 
 On success the parent pins the resulting receipt bytes separately through
