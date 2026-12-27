@@ -10,7 +10,11 @@ exploration and technique to the worker. Give observation its own lifetime.
 - [x] Extract the transition rules and exercise the journal and optional kernel path.
 - [x] Test stale actors, interrupted effects, deadlines, competing work and negative controls.
 - [x] Compare both paths on fixtures and run a read-only assessment on a real workspace.
-- [x] Check the version, catalog and publication boundaries. Record independent review against the final commit on the PR.
+- [x] Check the version, catalog and publication boundaries.
+
+The PR holds the independent verdict for its exact head. The first review
+led to stricter pre-edit predecessor checks and distinct negatives for
+tampering and self-certification. Recheck the revised commit before delivery.
 
 The kernel trial uses native verified work nodes and protected evidence.
 Keep the live edit and publication protocol on the single-writer journal.

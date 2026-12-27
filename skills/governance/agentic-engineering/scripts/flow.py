@@ -7,8 +7,8 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from contracts import (LIMIT, SANDBOX, decode, digest, message,
-                       raw, require, strings, token, validate, verifier)
+from contracts import (LIMIT, SANDBOX, decode, digest, fields, message,
+                       raw, require, revision, strings, token, validate, verifier)
 from transitions import advance
 
 TRIAL = ("discovered", "diagnosed", "planned", "ready", "implementing", "verifying")
@@ -66,7 +66,13 @@ def milestone(directory, pin, step, previous):
     require(set(previous) == set(TRIAL[max(0, i - 1):i]), "missing or extra dependency")
     parent = previous[TRIAL[i - 1]]["outputs"] if i else None
     if i:
-        require(isinstance(parent, dict) and parent["state"] == step, "wrong predecessor")
+        fields(parent, "state candidate operation_id packet")
+        require(parent["state"] == step and revision(parent["packet"]) and len(parent["packet"]) == 64,
+                "wrong predecessor")
+        if step != "verifying":
+            require(parent["candidate"] == m["target"]["base"], "candidate changed before edit")
+        if step not in ("implementing", "verifying"):
+            require(parent["operation_id"] is None, "unexpected operation before reservation")
     packet = decode(raw(directory / (step + ".json")))
     extra = {"implementing": " new_candidate", "verifying": " proof receipt_sha256"}.get(step, "")
     message(packet, "milestone", "run step predecessor evidence" + extra)

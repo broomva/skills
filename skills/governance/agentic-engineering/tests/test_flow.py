@@ -101,10 +101,22 @@ class Trial(unittest.TestCase):
                 packet["proof"] = dict(receipt="test", operation_id=parent["operation_id"])
                 packet["receipt_sha256"] = hashlib.sha256(self.save("receipt", receipt).read_bytes()).hexdigest()
                 self.save(step, packet)
-                self.save("receipt", dict(receipt, issuer="worker"))
-                with self.assertRaises(c.VerificationError):
+                other = self.save("receipt", dict(receipt, issuer="worker"))
+                with self.assertRaisesRegex(c.VerificationError, "receipt pin mismatch"):
+                    flow.milestone(self.tmp, pin, step, previous)
+                self.save(step, dict(packet, receipt_sha256=hashlib.sha256(other.read_bytes()).hexdigest()))
+                with self.assertRaisesRegex(c.VerificationError, "issuer is not independent"):
                     flow.milestone(self.tmp, pin, step, previous)
                 self.save("receipt", receipt)
+            if step in ("diagnosed", "planned", "ready", "implementing"):
+                changes = [("candidate", "c" * 40, "candidate changed before edit")]
+                if step != "implementing":
+                    changes.append(("operation_id", "early", "unexpected operation"))
+                for field, value, reason in changes:
+                    altered = dict(parent, **{field: value})
+                    self.save(step, dict(packet, predecessor=c.digest(altered)))
+                    with self.assertRaisesRegex(ValueError, reason):
+                        flow.milestone(self.tmp, pin, step, {next(iter(previous)): {"outputs": altered}})
             self.save(step, dict(packet, predecessor="wrong"))
             with self.assertRaisesRegex(ValueError, "predecessor"):
                 flow.milestone(self.tmp, pin, step, previous)
