@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1] - 2026-12-27
+
+### Fixed
+
+- Preserve per-job revision evidence when CI logs are truncated. Cross-check
+  compact receipts against independently resolved workflow and Git identities.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added
