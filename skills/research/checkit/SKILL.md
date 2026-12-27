@@ -79,8 +79,56 @@ note-taking tools in sequence; it does **not** reimplement them.
    first screen;
    **social-network link → use the validated path, do not improvise a pipeline.**
    Two shapes, each with a dogfooded route:
-     - **Video** (YouTube / Shorts / TikTok / IG Reel / hosted mp4) → run the tested
-       tool, not a hand-rolled ffmpeg loop:
+     - **Video** (uploads, local files, hosted clips and embedded social media).
+       Choose a mode for this request, including any follow-up windows. Accept
+       `/checkit video=portable <source>` or the equivalent in plain language.
+       These are skill options, never flags for the Python script.
+
+       - **`video=auto` (default)** uses the active host's video reader for the
+         channels the model can consume. Fill gaps with the portable workflow
+         below. Check live tools and returned media even on GPT-6.3 Astra.
+       - **`video=portable`** skips native readers and provider offloads, including
+         Antigravity. Use the local workflow below, even when Astra is available.
+
+       **Native inspection (auto).** Use an existing authorized attachment or
+       local file. In Codex, pass an upload's exact `sediment://` pointer to
+       `video_view`. For a local file, call `get_metadata(path)` once and reuse
+       its `source_ref`. In a host exposing OpenAI's [video_read](https://developers.openai.com/api/docs/guides/tools-video-understanding),
+       use that tool's own schema. Keep frames in the video reader so Astra
+       can encode them together. Do not open a separate paid API session,
+       upload private media elsewhere or switch providers to enable this path.
+
+       For a web URL, use the acquisition command below with `--keep-video`
+       when a local reader or a second pass is useful. Reuse the successful
+       manifest's `video_path` and transcript. Never pass a page URL as a file
+       reference. If the reader cannot open the file, use the same manifest.
+
+       Inspect the requested interval first. For long clips, locate candidate
+       windows with a transcript, scene sheet or sparse overview. Request
+       frames and audio together when supported and relevant. In `video_view`
+       use seconds (`start`, exclusive `end`), `fps` and `modalities`. Follow
+       `next_cursor` with unchanged settings for remaining pages in scope.
+       Re-read only ambiguous moments at higher fps or resolution. Check
+       actual timestamps before claiming event order or audiovisual sync.
+
+       **Check the returned channels.** Keep usable evidence if a read fails
+       partway. Metadata, a successful call or a WAV path alone proves no
+       observation. Skip further extraction when the question is resolved.
+
+       | Available evidence | How to complete the read |
+       | --- | --- |
+       | Frames only | Use captions or local ASR for speech. Leave tone and sound effects unverified. |
+       | Audio only | Use the portable sheet and zoom if the model accepts images. Otherwise leave visual claims open. |
+       | No reader, unsupported file or failed read | Run portable on the accessible source. If an upload has no local copy, use authorized materialization when available. |
+       | Text-only model | Read the transcript and manifest. Skip image reads. Report any missing speech or visual evidence. |
+
+       Distinguish a confirmed absent audio track from an unread one. If no
+       usable source remains, name the missing input. Report the route used,
+       relevant windows, channels actually inspected and any gaps. Apply the
+       same evidence rules in portable mode.
+
+       **Portable workflow and URL acquisition.** Set `VIDEO_URL` to the
+       source URL or local file path. Run
        `python3 scripts/video_ingest.py "$VIDEO_URL" --query "$VIDEO_Q"`
        (from the broomva workspace; from any other cwd use the absolute
        `~/broomva/scripts/video_ingest.py`). **Pass both through exported variables,
@@ -91,17 +139,16 @@ note-taking tools in sequence; it does **not** reimplement them.
        is BRO-1979 — self-degrading (scenedetect/imagehash optional → falls back to
        ffmpeg + Pillow) and prints a JSON manifest to **stdout** (also written to
        `<outdir>/manifest.json` — pass `--outdir DIR` to pin the location, else it's a
-       temp dir echoed as `manifest.outdir`). Then **Read `manifest.contact_sheet`** (ONE
-       cheap vision Read of the whole visual arc — title cards, diagrams, on-screen text
-       the audio skips), **Read `manifest.transcript_path` only when it is non-null**
-       (it's null for no-speech `frames-mandatory` clips — skip the Read then), and
-       follow `manifest.recommendation.mode`: `transcript-only` (speech-dense, no signal)
+       temp dir echoed as `manifest.outdir`). Read a non-null `manifest.transcript_path`.
+       Check transcript attempt status and degradations before inferring silence.
+       With vision, inspect the available `manifest.contact_sheet` for title
+       cards, diagrams and on-screen text. Within available capabilities follow `manifest.recommendation.mode`: `transcript-only` (speech-dense, no signal)
        · `escalate-frames` (deixis / high scene-rate / on-screen text → Read the
        per-window frames) · `frames-mandatory` (no speech).
-       **Escalation is a SECOND PASS, not a re-read of pass 1.** Add `--keep-video` to
+       **Escalation is a second pass.** Add `--keep-video` to
        the first run, then re-inspect the unresolved window by pointing pass 2 at the
-       file pass 1 kept:
-       `python3 scripts/video_ingest.py "$DIR/video.mp4" --outdir "$DIR2" --from 4:12
+       file pass 1 kept (export `VIDEO_PATH` from `manifest.video_path`):
+       `python3 scripts/video_ingest.py "$VIDEO_PATH" --outdir "$DIR2" --from 4:12
        --to 4:20 --fps 8 [--zoom-audio]` → Read `manifest.contact_sheet`
        (`zoom_sheet.jpg`).
        A URL is **re-acquired** for pass 2, never adopted from the directory, so
@@ -130,8 +177,9 @@ note-taking tools in sequence; it does **not** reimplement them.
        one frame per distinct visual state) → montage contact sheet → escalate only
        unresolved windows; never uniform-poll per second (drowns talking heads,
        aliases fast screencasts). Spec: `research/entities/pattern/adaptive-video-ingest.md`.
-       **Long video (>~20 min), or a visual claim you are about to tag `[HIGH]`** →
-       offload to Antigravity instead of pulling a large contact sheet into context:
+       **Optional independent interpretation** for long videos or a visual
+       claim tagged `[HIGH]`. Only in auto mode with explicit authorization
+       for Antigravity, use:
        `python3 scripts/video_agy.py "$VIDEO_URL" --question "$VIDEO_Q"`, with both
        values exported by the harness rather than pasted into the command line.
        **Single-quoting an untrusted URL is necessary but NOT sufficient** — one

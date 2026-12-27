@@ -56,7 +56,7 @@ contract travels to any agent environment installed from skills.sh.
 | **Competitor / product / startup** | Competitive + differentiation analysis: what they do, what we'd adopt, where our edge is → file with a "bearing on our work" note. |
 | **Blog post / article / thread** | Extract the insight → is it actionable for us → connect to existing knowledge → a synthesis note if it combines with ≥2 prior notes. **For a social thread / image post (X, Reddit, HN, public LinkedIn, App Store, IG photo, FB):** prefer `rsrc` (`research-sources`, when on `PATH`) as the zero-login Tier-1 direct-lookup fast-path (see §Direct social lookup fast-path below) and **pull the pixels too** — a markdown extractor drops the images. Recipe: `research/entities/pattern/full-fidelity-content-ingest.md`. |
 | **Image / screenshot / diagram** | Identify what it is → relevance → if it encodes a decision/architecture, transcribe into text (don't leave knowledge trapped in a PNG). |
-| **Video / reel / short / TikTok** | *Watch it, don't just transcribe.* Run the validated tool — `python3 scripts/video_ingest.py '<url>' --query '…'` (single-quote both — untrusted input; BRO-1979; `~/broomva/scripts/…` from other cwd) — then Read `manifest.contact_sheet` + follow `manifest.recommendation.mode` (transcript-only · escalate-frames · frames-mandatory). Gated IG/FB: `--cookies-from-browser chrome` (reads your own local session, stays local). Recipe/fallback: `research/entities/pattern/adaptive-video-ingest.md`. |
+| **Video / reel / short / TikTok** | Follow the [video modes in SKILL.md](../SKILL.md). Default to `video=auto` for native inspection where supported. Honor `video=portable` throughout, including embedded media. Report which channels you inspected. |
 | **File in our repo / @-mention** | Review current state → trace dependencies → what's the next step → tie to a task. |
 | **Bare topic string** | Prospective scoped research: triangulate ≥2 sources → landscape / best-practices map → file + suggest the decision it informs. |
 
@@ -67,7 +67,7 @@ When the artifact doesn't fit a row, default to the **GitHub-repo shape**
 
 Size a /checkit to what rides on it, before the first tool call:
 
-- **Light path, the default.** Use it for a social post, reel, thread or link nobody has made a decision on. Read the primary source, write the S/D/P entity, and keep a small evidence folder of declarative files only: captured sources, a `SHA256SUMS`, and the transcript, frames and manifest `video_ingest.py` already produced. Write no checker script, no mutation tests and no extra capture tooling. Anything in the PR that is not a declarative file in the knowledge locations moves it to P20's code tier and its full panel: a script, but also an `.html` page or the `video.mp4` that `--keep-video` leaves. Save pages as `.md` or `.pdf` and drop the kept video. Otherwise the PR is knowledge-only, and P20 runs one claims review, cross-vendor when codex is available (`cross-review` §Stakes tiers lists the file types). Target: one session hour and one review round.
+- **Light path, the default.** Use it for a social post, reel, thread or link nobody has made a decision on. Read the primary source, write the S/D/P entity, and keep a small evidence folder of declarative files only: captured sources, a `SHA256SUMS`, and any transcript, frames and manifest produced by `video_ingest.py`. For native reads, record the inspected intervals, channels and observations without saving private file handles. Write no checker script, no mutation tests and no extra capture tooling. Anything in the PR that is not a declarative file in the knowledge locations moves it to P20's code tier and its full panel: a script, but also an `.html` page or the `video.mp4` that `--keep-video` leaves. Save pages as `.md` or `.pdf` and drop the kept video. Otherwise the PR is knowledge-only, and P20 runs one claims review, cross-vendor when codex is available (`cross-review` §Stakes tiers lists the file types). Target: one session hour and one review round.
 - **Heavy path.** Use it only when the finding feeds a spec, a plan, a public claim or a decision someone is about to take. Say so in the ticket, and run P20 as `cross-review pre-push --strata=A`: the claims rubric stays, and its reviewer must be cross-vendor. Verification scripts are allowed then, but every script is review surface and moves the PR to the code tier, whose rubric does not ask about claims. Add one only when a claim needs it, and then also hand one stratum `cross-review/references/claims-rubric.md` for the page.
 
 If review findings start landing on your scaffolding rather than on your claims, delete the scaffolding. Hardening it is the failure mode: BRO-2829 spent about 3.3M tokens, 14 review subagents and 3 hours on a Low-priority reel whose finding was known 8 minutes in.
@@ -113,7 +113,7 @@ When `rsrc` (`SamuelZ12/research-sources`) is installed on `PATH`, use it as the
   `/i/article/<id>`, which exits `2`; syndication fallback on `x read` only) and
   `rsrc x thread <id|status-url>` (bare ID or `/status/<id>` only). Inspect
   **`raw.media`**, **`raw.article.images`**, and **`raw.quoted.media`** — pass
-  videos to `scripts/video_ingest.py` and download images to `Read` so pixels
+  videos through the selected video mode and download images to `Read` so pixels
   enter vision. Fall back to `agent-browser` / `interceptor` if FxTwitter leaves
   unresolved article placeholders such as `[image]` in `text`, or when a
   signed-in session or full-page visual capture is needed.
@@ -143,9 +143,8 @@ When `rsrc` (`SamuelZ12/research-sources`) is installed on `PATH`, use it as the
    a landing page is *discovery*, not the source): **repo** → walk the full tree
    (`gh api …/git/trees/<ref>?recursive=1` or clone) + read SPEC/README/key
    sources; **docs** → follow the doc tree; **paper** → mechanism-bearing
-   sections; **video** → run `scripts/video_ingest.py <url> --query "…"`, Read the
-   contact sheet, follow the manifest recommendation (adaptive-video-ingest), never
-   uniform-poll per second; **social thread/image post** → use `rsrc` zero-login
+   sections; **video** → use the selected video mode above and inspect
+   unresolved windows more closely; **social thread/image post** → use `rsrc` zero-login
    Tier-1 fast-path when available (§Direct social lookup fast-path) and pull the
    pixels too (full-fidelity-content-ingest), a markdown extractor drops images. **Verify
    every URL.** **Provenance honesty:** a `[HIGH]` tag names
