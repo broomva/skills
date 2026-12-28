@@ -12,6 +12,17 @@ Versioning is per-skill within the `broomva/skills` monorepo; releases are tagge
 
 ### Added
 
+- **`health activities`: wired workout query & summary command** (replaces the v1 stub).
+  Queries `TraceRepository.query_workouts` over `--from`/`--to`, filters by `--source` and
+  case-insensitive `--type` substring, and returns totals (`total_duration_min`,
+  `total_distance_km`, `total_kcal`, `max_hr`), per-type `by_type` rollups, and chronological
+  workout rows (or summary-only via `--summary`).
+- **`health checkin` estimated flag & `--live-only` filter:** `parse_value` now accepts
+  boolean `"estimated"` (`true`/`false`) so imputed catch-up days stay cleanly separable from
+  live check-ins, and `health checkin show --live-only` excludes estimated entries.
+- **`Workflows/CheckIn.md` & `Workflows/MealLog.md` anti-dredge & photo-first guidance:**
+  documents rotating context-aware reflection prompts, non-blocking sync when sleep is already
+  present, watch-vs-felt divergence checks, and zero-weighing photo-first meal logging.
 - **`Workflows/CheckIn.md`: a holistic daily check-in covering physical, mental and spiritual
   health** (spiritual in the non-religious sense: meaning, connection, presence). The trace
   store measures the body. The check-in records what it can't see (mood, stress, meaning,

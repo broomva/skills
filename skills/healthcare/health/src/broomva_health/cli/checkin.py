@@ -83,6 +83,8 @@ def record(
     if parsed.get("safety_stop") is True and set(parsed) != {"safety_stop"}:
         # A safety stop stores the marker and nothing else (Workflows/CheckIn.md).
         raise typer.BadParameter("safety_stop is recorded alone, with no other answers")
+    if "estimated" in parsed and set(parsed) == {"estimated"}:
+        raise typer.BadParameter("estimated cannot be recorded alone without answers")
     if day is not None and (
         not day.isascii() or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day)
     ):
@@ -112,11 +114,14 @@ def record(
 @app.command("show")
 def show(
     days: int = typer.Option(7, "--days", min=1, help="How many recent entries (at least 1)."),
+    live_only: bool = typer.Option(
+        False, "--live-only", help="Exclude catch-up entries marked estimated=true."
+    ),
     journal: Path | None = typer.Option(None, "--journal"),
 ) -> None:
     """The last N entries, one JSON object per line."""
     try:
-        entries = _journal(journal).recent(days)
+        entries = _journal(journal).recent(days, live_only=live_only)
     except OSError as exc:
         typer.echo(f"cannot read the journal: {type(exc).__name__}", err=True)
         raise typer.Exit(1) from exc

@@ -81,6 +81,9 @@ def parse_value(key: str, raw: Any) -> Any:
     elif key == "safety_stop":
         if raw is not True:
             raise ValueError("safety_stop must be true")
+    elif key == "estimated":
+        if not isinstance(raw, bool):
+            raise ValueError("estimated must be a JSON boolean")
     elif not isinstance(raw, str):
         raise ValueError("answers must be JSON strings")
     return raw
@@ -135,9 +138,18 @@ class JsonlJournal:
         entries, _ = self._read_ordered()
         return {k: v for k, v in entries.items() if isinstance(v, dict)}
 
-    def recent(self, n: int) -> list[dict[str, Any]]:
+    def recent(self, n: int, *, live_only: bool = False) -> list[dict[str, Any]]:
         entries = self.read()
-        return [entries[d] for d in sorted(entries)[-n:]]
+        days = [
+            d
+            for d in sorted(entries)
+            if not (
+                live_only
+                and entries[d].get("estimated") is True
+                and entries[d].get("safety_stop") is not True
+            )
+        ]
+        return [entries[d] for d in days[-n:]]
 
     def record(self, day: str, fields: dict[str, Any], *, at: str | None = None) -> dict[str, Any]:
         """Merge ``fields`` into ``day``'s entry and persist atomically. Returns the merged entry."""
@@ -148,6 +160,11 @@ class JsonlJournal:
                 raise ValueError("safety_stop can only be True")
             if set(fields) != {"safety_stop"}:
                 raise ValueError("safety_stop is recorded alone, with no other answers")
+        if "estimated" in fields:
+            if not isinstance(fields["estimated"], bool):
+                raise ValueError("estimated must be a JSON boolean")
+            if set(fields) == {"estimated"}:
+                raise ValueError("estimated cannot be recorded alone without answers")
         if self.path.exists() and not self.path.is_file():
             raise ValueError(f"{self.path} exists and is not a regular file")
         if self.path.is_symlink():
@@ -161,12 +178,37 @@ class JsonlJournal:
             self._acquire(lock)
             try:
                 entries, order = self._read_ordered()
-                merged = dict(entries.get(day) or {})
+                prior = dict(entries.get(day) or {})
+                is_safety = fields.get("safety_stop") is True
+                prior_has_live_answers = (
+                    prior.get("estimated") is not True
+                    and bool(set(prior) - {"date", "at", "safety_stop"})
+                )
+                if fields.get("estimated") is True and prior_has_live_answers:
+                    raise ValueError("cannot mark a day with existing live answers as estimated")
+                # Replacing an estimated entry with live answers drops prior imputed fields
+                # so rough catch-up data is never promoted to live data; safety_stop stays intact.
+                answer_keys = {
+                    k
+                    for k in fields
+                    if k not in ("date", "at", "estimated", "safety_stop")
+                    and not k.endswith("_score")
+                }
+                if prior.get("estimated") is True and not is_safety and fields.get("estimated") is not True:
+                    if not answer_keys:
+                        raise ValueError("replacing an estimated entry requires at least one answer")
+                    merged: dict[str, Any] = {}
+                    if prior.get("safety_stop") is True:
+                        merged["safety_stop"] = True
+                else:
+                    merged = prior
                 for key, answer in fields.items():
                     score_key = f"{key}_score"
                     if not key.endswith("_score") and merged.get(key) != answer and score_key not in fields:
                         merged.pop(score_key, None)
                 merged.update(fields)
+                if fields.get("estimated") is False:
+                    merged.pop("estimated", None)
                 merged["date"] = day
                 if at:
                     merged["at"] = at

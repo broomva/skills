@@ -490,3 +490,177 @@ def test_cli_rejects_non_ascii_date_digits(tmp_path: Path, monkeypatch: pytest.M
     assert r.exit_code == 2
     assert "\u0662\u0660\u0662\u0666" not in r.output
     assert not (tmp_path / "data" / "journal.jsonl").exists()
+
+
+def test_estimated_flag_validation_and_live_only_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from broomva_health.cli.checkin import app
+
+    assert parse_value("estimated", True) is True
+    assert parse_value("estimated", False) is False
+    with pytest.raises(ValueError, match="boolean"):
+        parse_value("estimated", "yes")
+    with pytest.raises(ValueError, match="boolean"):
+        parse_value("estimated", 1)
+
+    j_path = tmp_path / "data" / "journal.jsonl"
+    monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
+
+    runner = CliRunner()
+    r1 = runner.invoke(
+        app, ["record", "--date", "2026-01-15"], input='{"body":"Okay","body_score":5}'
+    )
+    assert r1.exit_code == 0, r1.output
+    r2 = runner.invoke(
+        app,
+        ["record", "--date", "2026-01-16"],
+        input='{"body":"Okay","body_score":5,"estimated":true}',
+    )
+    assert r2.exit_code == 0, r2.output
+    r3 = runner.invoke(
+        app, ["record", "--date", "2026-01-17"], input='{"body":"Strong","body_score":8}'
+    )
+    assert r3.exit_code == 0, r3.output
+
+    # Invalid estimated value is rejected cleanly
+    r_bad = runner.invoke(
+        app, ["record", "--date", "2026-01-18"], input='{"body":"Okay","estimated":"yes"}'
+    )
+    assert r_bad.exit_code == 2
+
+    # Default show returns all 3; --live-only excludes 2026-01-16
+    all_out = runner.invoke(app, ["show", "--days", "7"])
+    assert all_out.exit_code == 0, all_out.output
+    all_rows = [json.loads(line) for line in all_out.stdout.splitlines() if line.strip()]
+    assert [row["date"] for row in all_rows] == ["2026-01-15", "2026-01-16", "2026-01-17"]
+
+    live_out = runner.invoke(app, ["show", "--days", "7", "--live-only"])
+    assert live_out.exit_code == 0, live_out.output
+    live_rows = [json.loads(line) for line in live_out.stdout.splitlines() if line.strip()]
+    assert [row["date"] for row in live_rows] == ["2026-01-15", "2026-01-17"]
+    assert j_path.exists()
+
+
+def test_live_record_replaces_estimated_entry_and_preserves_safety_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from broomva_health.cli.checkin import app
+
+    monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
+    runner = CliRunner()
+
+    # Record an estimated entry with imputed fields
+    assert runner.invoke(
+        app,
+        ["record", "--date", "2026-01-20"],
+        input='{"body":"Okay","body_score":5,"mind":"Okay","mind_score":5,"estimated":true}',
+    ).exit_code == 0
+
+    # Safety stop on an estimated day must remain visible under --live-only
+    assert runner.invoke(
+        app,
+        ["record", "--date", "2026-01-20"],
+        input='{"safety_stop":true}',
+    ).exit_code == 0
+    live_with_stop = runner.invoke(app, ["show", "--days", "7", "--live-only"])
+    assert live_with_stop.exit_code == 0
+    rows = [json.loads(line) for line in live_with_stop.stdout.splitlines() if line.strip()]
+    assert len(rows) == 1
+    assert rows[0]["date"] == "2026-01-20"
+    assert rows[0]["safety_stop"] is True
+
+    # A later live check-in on that same day drops imputed fields, clears estimated,
+    # and keeps safety_stop intact.
+    assert runner.invoke(
+        app,
+        ["record", "--date", "2026-01-20"],
+        input='{"body":"Strong","body_score":8}',
+    ).exit_code == 0
+    final_out = runner.invoke(app, ["show", "--days", "7", "--live-only"])
+    final_rows = [json.loads(line) for line in final_out.stdout.splitlines() if line.strip()]
+    assert len(final_rows) == 1
+    entry = final_rows[0]
+    assert entry["body"] == "Strong"
+    assert entry["body_score"] == 8
+    assert "mind" not in entry  # imputed field was not promoted to live data
+    assert "estimated" not in entry
+    assert entry["safety_stop"] is True
+
+
+def test_estimated_guards_reject_live_overwrite_and_flag_only_updates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from broomva_health.cli.checkin import app
+
+    monkeypatch.setenv("BROOMVA_HEALTH_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("BROOMVA_HEALTH_JOURNAL", raising=False)
+    runner = CliRunner()
+
+    # Record a live entry first
+    assert runner.invoke(
+        app,
+        ["record", "--date", "2026-01-21"],
+        input='{"body":"Strong","body_score":8}',
+    ).exit_code == 0
+
+    # Estimated update onto a day with existing live answers is rejected; live data stays intact
+    res_est_on_live = runner.invoke(
+        app,
+        ["record", "--date", "2026-01-21"],
+        input='{"mind":"Okay","mind_score":5,"estimated":true}',
+    )
+    assert res_est_on_live.exit_code == 1
+    live_rows = [
+        json.loads(line)
+        for line in runner.invoke(app, ["show", "--days", "7", "--live-only"]).stdout.splitlines()
+        if line.strip()
+    ]
+    assert len(live_rows) == 1
+    assert live_rows[0]["body"] == "Strong"
+    assert "mind" not in live_rows[0]
+    assert "estimated" not in live_rows[0]
+
+    # Flag-only {"estimated": false} or {"estimated": true} is rejected and never wipes data
+    assert runner.invoke(
+        app,
+        ["record", "--date", "2026-01-22"],
+        input='{"body":"Okay","body_score":5,"estimated":true}',
+    ).exit_code == 0
+    assert runner.invoke(
+        app,
+        ["record", "--date", "2026-01-22"],
+        input='{"estimated":false}',
+    ).exit_code == 2
+    assert runner.invoke(
+        app,
+        ["record", "--date", "2026-01-23"],
+        input='{"estimated":true}',
+    ).exit_code == 2
+    all_rows = [
+        json.loads(line)
+        for line in runner.invoke(app, ["show", "--days", "7"]).stdout.splitlines()
+        if line.strip()
+    ]
+    row_22 = next(r for r in all_rows if r["date"] == "2026-01-22")
+    assert row_22["body"] == "Okay"
+    assert row_22["estimated"] is True
+
+    # Empty, metadata-only, or score-only updates cannot wipe an estimated entry or leave an orphan score
+    j_direct = JsonlJournal(tmp_path / "data" / "journal.jsonl")
+    with pytest.raises(ValueError, match="at least one answer"):
+        j_direct.record("2026-01-22", {})
+    with pytest.raises(ValueError, match="at least one answer"):
+        j_direct.record("2026-01-22", {"date": "2026-01-22", "at": "12:00"})
+    res_score_only = runner.invoke(
+        app,
+        ["record", "--date", "2026-01-22"],
+        input='{"body_score":6,"estimated":false}',
+    )
+    assert res_score_only.exit_code == 1
+    row_22_after = j_direct.read()["2026-01-22"]
+    assert row_22_after["body"] == "Okay"
+    assert row_22_after["body_score"] == 5
+    assert row_22_after["estimated"] is True
