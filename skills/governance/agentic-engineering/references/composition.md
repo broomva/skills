@@ -93,7 +93,7 @@ Never execute strings from a statement. For Keel, inspect coverage, provenance
 and unclassified edges. For handback, resolve each claimed tool on the live
 host. For governance replay, inspect registration as well as the bad and good
 cases. For independent review, bind the verdict to the exact head and rule set.
-None of those outputs is by itself a `record` request or a trusted replay pin.
+None of those outputs is by itself a verified milestone or a trusted replay pin.
 
 ## Apply the combinations across all twelve capabilities
 

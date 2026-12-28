@@ -12,7 +12,7 @@ description: >-
   repeated mistake use correct. For prompt overhead alone use unhobble.
 category: governance
 tier: J
-version: "0.6.0"
+version: "0.7.0"
 license: MIT
 required: false
 primitive: null
@@ -127,15 +127,21 @@ the largest verified burden. Do not average across paths or rank contributors.
 
 If asked for assessment or planning, return the ranked findings, probes,
 proposed owner, precise scope, acceptance tests, undo and uncertainties here.
-Never start a journal or publish anything in those modes.
+Never start a flow or publish anything in those modes.
 
-## Choose an execution path and optional help
+## Choose the execution scope and optional help
 
-Keep one owner of progress. Default to the portable journal. See the
-[orchestration specification](references/orchestration.md) for a compile-only
-view of a whole assessment and an opt-in Maestro trial for one disposable
-sandbox. Never run both backends on one task. Only the portable path can
-reserve live delivery. The host owns all writes on both paths.
+Maestro Flow Kernel is the sole autonomous execution engine. Read the
+[design and migration rules](references/orchestration.md) and the
+[host runbook](references/runtime.md). Drain old runs under their original
+release. Never mix engines, import a journal or retry an uncertain write.
+If the host lacks Maestro, a verified session, independent evidence or the
+required resource fence, return the portable assessment, plan and missing
+prerequisite. Keep the shadow graph inert.
+
+For one scoped read use a probe run. For bootstrap or an experiment use a
+sandbox manifest. Reserve live delivery for an independently confirmed repair.
+A proposed flow is data. The host authorizes actual effects.
 
 Use [composition](references/composition.md) when a specific fact or capability
 is missing. Run `compose --input report.json --select demo/05 --context context.json`
@@ -160,13 +166,13 @@ Choose an actual ID such as `demo/07`. Narrow the proposal with repeated
 editing. The default stops at local proof. `--live` proposes gated host delivery
 only for a confirmed repair. It adds no permissions. Reject automatic expansion.
 
-Follow [the runtime protocol](references/runtime.md) for `start → next → record`.
-Use one trusted local writer across hosts. On each wake reconcile actual effects
-before requesting another. A timeout never authorizes a retry by itself. Stop
-on stale inputs, denied authority, repeated unchanged failure or exhausted budget.
-After each candidate change refresh all dependent receipts. Record delivery
-separately from observed benefit. See [verification](references/evidence.md)
-for the independent host’s `issue` adapter, receipt formats and failure codes.
+Compile a protected run with `ae.py flow --input "$D/run.json"`. The host
+starts one instance, claims enabled work and submits `milestone` outputs.
+Maestro verifies each step. Only the trusted host may consume a native effect
+request under the current claim. On wake, inspect status and reconcile
+existing operations. Stop on stale inputs, denied authority, repeated
+unchanged failure or exhausted budget. Distinguish delivery from benefit.
+See [verification](references/evidence.md) for proof formats and controls.
 
 Load compatible skills explicitly when available. Use `/autonomous` for a bounded
 repair and `/arc` for unattended delivery and cleanup. Use `/correct` after a
@@ -192,6 +198,6 @@ for unfinished work. Remove only resources owned by this run.
 ## Verify the installation
 
 From the skill directory run `python3 -I -B -m unittest discover -s tests -v`
-and `python3 -I -B scripts/score.py`. The CLI integration test repairs a
-disposable workflow across process restarts. The scorer replays a small
+and `python3 -I -B scripts/score.py`. Set `AE_TEST_MAESTRO=1` on a verified
+host to exercise actual kernel claims, bootstrap and disposable delivery. The scorer replays a small
 synthetic calibration. Neither establishes live scheduling or operational gain.

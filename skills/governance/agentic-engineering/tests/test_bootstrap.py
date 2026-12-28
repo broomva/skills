@@ -15,7 +15,6 @@ import bootstrap as b
 import contracts
 import flow
 import planning
-import runtime
 
 INTENT = dict(profile="cli", owner="tools", consumer="shell user", outcome="Double a number",
               github=False, parallel=False, no_release=False, bstack=False)
@@ -183,30 +182,13 @@ class Bootstrap(unittest.TestCase):
         self.assertTrue((self.root / "scripts").is_symlink())
         self.assertEqual(self.plan()["decision"], "assess-existing")
 
-    def test_manifest_and_portable_edit_reconcile(self):
+    def test_manifest_scopes_the_entire_bundle(self):
         bundle = self.plan()
         manifest = contracts.validate(bundle["manifest"])
         self.assertEqual(sorted(bundle["files"]), manifest["scope"])
         self.assertIn("publish", manifest["forbidden"])
         self.assertEqual(manifest["effects"], contracts.SANDBOX)
         self.assertEqual(contracts.statement(manifest)["checkable"], 1)
-        actor = dict(owner="worker", task=manifest["task"], manifest_revision=manifest["manifest_revision"],
-                     expected_policy=manifest["target"]["policy"], base=manifest["target"]["base"])
-        store = self.tmp / "journal.db"
-
-        def step(op, **args):
-            return runtime.run(op, store, manifest, contracts.envelope(op, **actor, **args), None)
-
-        step("start", lease_seconds=120, event_id="start")
-        for i in range(4):
-            action = step("next")
-            fence = {k: action[k] for k in ("event_seq", "lease_generation", "operation_id", "candidate")}
-            step("record", **fence, outcome="pass", event_id="pass-"+str(i), evidence=["fixture"])
-        issued = step("next")
-        self.assertEqual(issued["next"]["action"], "sandbox-edit")
-        self.create(bundle)
-        self.assertEqual(step("next")["next"]["action"], "reconcile")
-        self.assertEqual(self.plan()["decision"], "initialized")
 
     def test_kernel_definition_uses_the_same_sandbox_contract(self):
         manifest = self.plan()["manifest"]
@@ -215,7 +197,7 @@ class Bootstrap(unittest.TestCase):
         path = self.tmp / "run.json"
         path.write_text(json.dumps(run))
         definition = flow.definition(run, path)
-        self.assertEqual(list(definition["nodes"]), list(flow.TRIAL))
+        self.assertEqual(list(definition["nodes"]), [*flow.LOCAL[:4], "reserve_edit", *flow.LOCAL[4:]])
         self.assertNotIn("delivering", definition["nodes"])
         self.assertFalse(list(self.root.iterdir()))
 
