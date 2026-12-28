@@ -176,7 +176,7 @@ def verifier(path, pin=None):
     """The parent supplies an independent pin through a protected environment.
     No credential, pin or executable command is accepted in an agent's proof.
     """
-    def verify(plan, candidate, proof, stage, owner):
+    def verify(plan, candidate, proof, stage, owner, *, destinations=None):
         expected = pin if pin is not None else os.environ.get("AE_RECEIPT_SHA256")
         if not path or not expected:
             raise VerificationError("missing independent receipt or trusted host pin")
@@ -185,8 +185,12 @@ def verifier(path, pin=None):
             require(hashlib.sha256(data).hexdigest() == expected, "receipt pin mismatch")
             receipt = decode(data)
             fields(proof, "operation_id receipt")
+            extra = " destinations" if destinations is not None else ""
             message(receipt, "receipt", "id issuer actor task manifest_revision target candidate "
-                    "stage operation_id contract scope checked_at expires_at checks")
+                    "stage operation_id contract scope checked_at expires_at checks" + extra)
+            if destinations is not None:
+                require(receipt["destinations"] == {key: candidate for key in destinations},
+                        "partial or stale integrated destinations")
             require(token(proof["receipt"]) and proof["receipt"] == receipt["id"]
                     and token(proof["operation_id"]) and receipt["operation_id"] == proof["operation_id"],
                     "wrong operation or receipt")
@@ -208,7 +212,7 @@ def verifier(path, pin=None):
         except ValueError as exc:
             raise VerificationError(str(exc)) from exc
         return {"receipt": receipt["id"], "issuer": receipt["issuer"], "stage": stage,
-                "candidate": candidate, "pin": expected, "expires_at": end, "claims": plan["claims"]}
+                "candidate": candidate, "pin": expected, "checked_at": start, "expires_at": end, "claims": plan["claims"]}
     return verify
 
 

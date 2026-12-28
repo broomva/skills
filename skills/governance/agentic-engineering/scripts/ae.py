@@ -3,7 +3,6 @@
 import argparse
 import json
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -16,7 +15,6 @@ import flow
 import measurement
 import planning
 import refresh
-import runtime
 from contracts import (LIMIT, VerificationError, decode, digest, envelope, issue, message, raw, require,
                        statement, validate, verifier)
 
@@ -36,7 +34,7 @@ def parser():
     p = Parser(description=__doc__)
     sub = p.add_subparsers(dest="op", required=True)
     for op in ("bootstrap", "scaffold", "discover", "collect", "assess", "refresh", "plan", "compose",
-               "shadow", "flow", "milestone", "validate", "statement", "start", "next", "record", "status", "verify", "issue", "measure", "compare"):
+               "shadow", "flow", "milestone", "validate", "statement", "verify", "issue", "measure", "compare"):
         cmd = sub.add_parser(op, allow_abbrev=False)
         if op in ("bootstrap", "scaffold"):
             cmd.add_argument("--root", type=Path, required=True, help="physical project directory")
@@ -64,7 +62,7 @@ def parser():
         else:
             cmd.add_argument("--input", required=True, help="JSON file, or - for standard input")
         if op == "milestone":
-            cmd.add_argument("--step", required=True, choices=flow.TRIAL)
+            cmd.add_argument("--step", required=True, choices=flow.LOCAL + flow.DELIVERY + flow.PROBE)
             cmd.add_argument("--previous", help="preceding accepted output, omitted on the first step")
         if op == "compose":
             cmd.add_argument("--select", required=True)
@@ -75,11 +73,9 @@ def parser():
             cmd.add_argument("--owner")
             cmd.add_argument("--live", action="store_true", help="propose host delivery")
             cmd.add_argument("--manifest-only", action="store_true")
-        if op in ("issue", "start", "next", "record", "status", "verify"):
+        if op in ("issue", "verify"):
             cmd.add_argument("--manifest", required=True)
-            if op not in ("issue", "verify"):
-                cmd.add_argument("--store", type=Path, required=True)
-            if op in ("verify", "record"):
+            if op == "verify":
                 cmd.add_argument("--receipt", type=Path)
     return p
 
@@ -116,12 +112,16 @@ def run(args):
         return composition.compose(data, args.select, read(args.context))
     if op in ("flow", "milestone"):
         path = Path(args.input)
-        definition = flow.definition(data, path)
         if op == "flow":
-            return definition
-        needs = definition["nodes"][args.step]["needs"]
+            return flow.definition(data, path)
+        require(path.name == "run.json" and not path.is_symlink(), "use the host's run.json")
+        steps = flow.check_run(data)
+        index = steps.index(args.step)
+        needs = steps[index-1:index] if index else ()
         require(bool(needs) == bool(args.previous), "expected exactly the declared predecessor")
         previous = {key: {"outputs": read(args.previous)} for key in needs}
+        if args.step in flow.EFFECTS:
+            previous[flow.EFFECTS[args.step][1]] = {}
         return flow.milestone(path.resolve().parent, digest(data), args.step, previous)
     if op == "shadow":
         return flow.shadow(planning.plan(data))
@@ -146,9 +146,7 @@ def run(args):
         message(data, "verify", "candidate owner stage proof")
         return envelope("verified", **check(manifest, data["candidate"], data["proof"],
                                             data["stage"], data["owner"]))
-    if args.store.is_symlink() or (args.store.exists() and not args.store.is_file()):
-        raise ValueError("expected a regular journal in a trusted directory")
-    return runtime.run(op, args.store, manifest, data, check)
+    raise ValueError("unsupported operation")
 
 
 def main():
@@ -158,7 +156,7 @@ def main():
         return 0
     except VerificationError as exc:
         status, reason, detail = 3, "unverified", str(exc)
-    except (OSError, sqlite3.Error) as exc:
+    except OSError as exc:
         status, reason, detail = 4, "unavailable", type(exc).__name__
     except (ValueError, KeyError, TypeError, OverflowError, RecursionError, IndexError) as exc:
         status, reason = 2, "invalid"

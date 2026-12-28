@@ -24,7 +24,7 @@ Two different milestones matter.
 The skill supplies project engineering controls. The host chooses the product
 framework, dependency manager, runtimes and deployment environment. Nothing
 here creates a remote, installs software, runs a project command, configures
-branch protection, initializes a journal or changes agent capacity implicitly.
+branch protection, starts a flow or changes agent capacity implicitly.
 
 ## Entry points
 
@@ -183,11 +183,9 @@ that have no current trigger. Keep alternative solutions available.
 
 ## Runtime and composition
 
-The returned `manifest` works with [the portable journal](runtime.md),
-`validate` and `statement`. Extract the exact object without modifying it.
-For a managed run use one backend. The portable journal owns progress.
-The optional [Maestro trial](orchestration.md) accepts the same sandbox
-manifest in a disposable environment. Neither path may grant live delivery.
+Validate the returned `manifest` with `validate` and `statement`. Extract the
+exact object without modifying it. Use the [Maestro host runbook](runtime.md)
+to drive this sandbox manifest. The bootstrap path cannot grant live delivery.
 
 | Step | Evidence or action |
 |---|---|
@@ -201,8 +199,7 @@ manifest in a disposable environment. Neither path may grant live delivery.
 
 The enforcing host checks the live fence, effect, scope and policy at use.
 A pin authenticates the selected bytes only within that trust boundary. A
-repeated `next` that returns `reconcile` requires inspecting the previous
-operation. Never issue a second edit to resolve uncertainty. Pin the actual
+repeated dispatch can only look up the previous operation. Never issue a second edit to resolve uncertainty. Pin the actual
 candidate including every generated path. The ordinary scanner samples only
 some of those files. Use a complete Git tree or an equivalent independently
 computed identity and the [evidence contract](evidence.md).
@@ -242,4 +239,4 @@ productivity claim requires comparable measured use.
 Regression coverage must include empty, unborn, metadata-only and existing
 roots, all profiles, repeat execution, preservation of local edits, plan
 tampering, root substitution, unsafe paths, missing intent, empty and skipped
-tests, healthy and faulty consumers, journal recovery and ordinary planning.
+tests, healthy and faulty consumers, request recovery and ordinary planning.

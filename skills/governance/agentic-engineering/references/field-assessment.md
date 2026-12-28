@@ -85,8 +85,8 @@ author identities and token values do not become instructions or receipts.
     paths even when other evidence exists. Preserve stale, unsupported and
     contradictory inputs. An independent confirmed repair is still required
     for live planning. Never auto-apply workflow edits, contributor policies
-    or release changes. The portable journal owns state and Maestro projection
-    stays optional.
+    or release changes. The shadow stays inert. Autonomous work uses
+    [Maestro](orchestration.md) after independent admission.
 
 ## Evaluation and rollout
 

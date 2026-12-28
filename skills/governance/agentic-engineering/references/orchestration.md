@@ -1,223 +1,220 @@
-# Bounded execution and optional Maestro flows
+# One execution engine for agentic engineering 0.7
 
-Version 0.3. The default is a single portable SQLite journal. Two opt-in
-experiments test whether a native flow kernel earns a wider role. No Maestro
-install, background worker, network access or policy change is required for
-normal operation. Start with [the composition decision](composition.md) when
-the problem is evidence quality rather than scheduling.
+Status: Accepted
 
-## What is fixed and what the agent owns
+## Objective
 
-Measure verified outcomes retained per unit of supervision under unchanged
-risk limits. Starts, tool calls, accepted transitions and merges are intermediate
-events. A faster route that loses a working case, hides a skip or weakens an
-approval boundary can hurt the objective.
+Give an operator one answer to "what happened, and what can run next?"
+Maestro Flow Kernel owns every autonomous instance. The skill compiles bounded
+work, verifies evidence and measures outcomes. An authorized host owns actual
+changes and external reads. A project can still be assessed without installing
+Maestro, running project code or exposing a checkout to a service.
 
-| Decision | Owner | Durable evidence | Invalidated by |
-|---|---|---|---|
-| Which problem is worth solving | Maintainer and consumer | Current need, alternative explanation, path, risk and stop condition | Changed intent or applicability |
-| What can be changed | Trusted host | Immutable manifest, target, base, policy, scope, grants, resources, limits and undo | Any expansion, expired authority or unaccounted writer |
-| How to investigate or implement | Worker | Observations, distinguishing predictions, proposed candidate and costs | Failed prediction, budget or changed premise |
-| What actually progressed | One chosen execution backend | Ordered journal events or kernel receipts for a unique run | Unresolved identity, stale lease, missing predecessor or incompatible version |
-| Whether claims hold | Independent verifier | Pinned replay inputs and receipt for candidate, claims, actor, operation and scope | Candidate change, affected dependency, weak controls, expiry or shared authorship |
-| Publication and recovery | Authorized host and destination | Operation identity, current reviewed head, integrated tree, destination state and undo | Unconfirmed or partial publication |
-| Whether value persisted | Independent observer | Exposure, denominators, counterfactual, follow-up, regressions and missingness | Incomplete window, drift or contamination |
+## Context
 
-Freeze outcome, evidence rules, effect classes and resource limits before the
-first write. Let the worker choose tools within its grant, hypotheses, order of
-independent reads, implementation and whether to abstain. A repeated failure
-calls for one changed premise and an observation that could falsify it. Preserve
-the incumbent. Compare a challenger in isolation before adoption. Record
-external evidence and cost, never private reasoning. A cheaper solution can
-skip any optional helper. It cannot skip the original tests or mandatory review.
+The previous journal and sandbox adapter agreed on a successful local repair.
+Only the journal handled publication. Divergence was most dangerous when a
+worker lost a reply, approval expired or a second session resumed the task.
+Successful compilation of a plan says nothing about any of these failures.
+Even the field study's 61 read-only scopes produced no authorized writes.
+Use the [field evaluation](field-assessment.md) for discovery and a separate
+execution experiment for this decision.
 
-A future dynamic subflow must first declare children, reads, writes, resources,
-dependencies, maximum attempts and spend. Reject cycles, conflicting writers,
-unbounded recursion, broader permissions and any verifier controlled by a child.
-Recheck on expansion, claim and commit. The current implementation accepts
-bounded exploration **inside** a work node. It does not authorize generated
-subflows, recursive skill calls or model-written commands. Change the template
-between runs after a paired evaluation. Keep the old definition for replay.
+## Goals
 
-## Backend selection
+- Give claims, expiry, heartbeats, ordering, retries and recovery one owner.
+- Preserve portable discovery, refresh, assessment, strategies, composition,
+  read-only plans, bootstrap proposals, statements and independent verification.
+- Make a scoped edit and a publication distinguishable across restarts. A
+  delayed observation must never reopen publication. Detect missing evidence.
+- Leave hypotheses, tools within the grant, candidate design, abstention and
+  the order of independent investigation to the agent.
 
-| Mode | Input and state | Allowed use | Missing capability |
-|---|---|---|---|
-| Portable | Validated manifest, one host-owned journal for all tasks | Full [protocol](runtime.md), including recovery, live gates and observation | Stop if the authoritative writer cannot be reached |
-| Shadow | Assessment, no run or claim | Inspect a native definition via the kernel compiler | Keep the assessment and report compilation unavailable |
-| Kernel trial | One immutable sandbox run, protected files and one native instance | Six verified milestones and one disposable edit allocation | Stop that trial, reconcile it on its original backend |
+## Non-goals
 
-Choose **before** admission. The host binds the task and resource set to one
-backend and one run. The host must enforce uniqueness across machines, aliases
-and stores. No database here can fence an unrelated process or two independent
-hosts. Do not start a trial against a real writer, reuse an allocation in another
-trial, import a partially completed journal or fall back after a lost response.
-Use separate task identities and separate disposable copies for paired tests.
-The native path is deliberately narrower until recovery and benefit are proven.
+- Implement a distributed lock service, a forge integration or a credential broker.
+- Infer a grant from repository text, an installed helper, a hash or a passing CI label.
+- Increase dispatch capacity, recursively start generated flows, or prescribe how a
+  model should reason inside a work node.
+- Convert old event logs into kernel receipts or change the target's policy.
 
-[Transitions](../scripts/transitions.py) owns pass rules, new candidate checks,
-operation reservation and proof subjects. [The journal](../scripts/runtime.py)
-owns transaction boundaries, retries, leases, recovery and event deduplication.
-[The adapter](../scripts/flow.py) emits native definitions and verifies immutable
-milestones against consumed predecessor outputs. Kernel receipts order that
-run. The host evidence directory is a set of inputs, never a second cursor.
-A proposed command, passing compiler, claim or generated driver cannot certify
-a product outcome.
+## Design
 
-## Inspect a whole plan without starting it
+### Ownership and trust
 
-Use the private directory and interpreter from [the entrypoint](../SKILL.md).
-The Maestro CLI must support native flow definitions, `driver-skill` and, for
-trials, verified sessions, work-node verification and `receipt_stdin`.
+[The CLI](../scripts/ae.py) reads data and emits native definitions or proposed
+outputs. [The compiler](../scripts/flow.py) fixes the graph and commands from
+the trusted installation. A work verifier runs again under Maestro with
+`receipt_stdin`. It compares the proposed result with fresh computation over
+the kernel's consumed inputs and protected evidence. The kernel decides
+acceptance. A local computation cannot move an instance. There is no writable
+skill cursor, mirrored event stream, fallback scheduler or local lease.
+
+The host authenticates the session and pins the skill tree, interpreter,
+kernel build, definition, run and verifier identities for the whole instance.
+Use a reliable clock and separate protected physical directories. Protect the
+parent directories too. A worker can propose evidence references but cannot
+write accepted packets, receipts, requests, dispatch markers or control files.
+Same-user hostile processes with write access are outside this trust boundary.
+Refuse to start on an untrusted host. A digest binds bytes, it cannot establish
+who observed them. Never run commands derived from a checkout or packet.
+
+| Input | Compiled work | Maximum claim |
+|---|---|---|
+| Assessment via shadow | Inert decision graph, conflict edges and refusing verifiers | Topology only |
+| Selected probe | Bind question, evaluate a bounded host reading | Recorded observation, including missing data |
+| Static experiment or approved bootstrap | Diagnosis, plan, readiness, edit reservation, implementation and replay | Local proof |
+| Confirmed repair plus host delivery scope | Same path with independent review, publication reservation, destination confirmation and passive observation | Verified benefit only after a separate observation |
+
+The [runbook](runtime.md) defines the messages, invocation and failure handling.
+Work nodes own verification. Native effect nodes create only a single-use
+request in the host directory. The trusted host consumes it under a fresh
+claim through [the dispatch adapter](../scripts/dispatch.py). This split
+allows a host to keep its own tool allowlist, identity, side-effect locks,
+review system and event watchers. No generated command can push a branch,
+modify a checkout, invoke another skill or contact a service.
+
+### Admission and control
+
+Before start, the host canonicalizes repository identities and aliases,
+normalizes paths, compares directory prefixes and enumerates shared contracts,
+generated outputs, environments and destinations. Use one admission authority
+across processes and machines. Serialize overlapping edits and all publications
+to a shared destination. Keep the reservation through uncertainty and recovery.
+A kernel node lease alone cannot exclude an unrelated process or another flow.
+Where no common fence or idempotent destination exists, withhold the write.
+Host admission must count outstanding journal work during migration.
+
+Allocate a unique run and one protected directory. Bind the host allocation to
+one instance and IR hash. Recover a lost start by matching the owned instance
+to this allocation and definition. If the match is missing or ambiguous,
+stop and reconcile. Reissuing start could create a second independent writer.
+A unique run ID alone cannot enforce single admission.
+
+Trial and bootstrap are both sandbox effects. The host pins the proposal,
+physical root and full resulting candidate. Bootstrap remains create-only,
+with recovery based on the exact files the host owns. A live manifest must
+come from a confirmed repair, approved scope, pinned base and independent
+contract. Manual manifest construction never upgrades an inferred finding.
+A trusted host must check provenance, grant and applicability before admission.
+
+### Effects and replay
+
+Each run has one edit attempt. The manifest's attempt budget is an upper bound
+across attempts. The host debits it before admission, including failed attempts,
+preserves the original deadline and refuses a repeat without a changed premise
+and new evidence. Replanning requires settlement, a fresh immutable allocation
+and remaining budget. Reclaiming a node never creates another candidate.
+The kernel can retry pure verification. It owns effect-start records and
+selects the read-only reconcile command if a request might already exist.
+
+At the actual write boundary the host must hold the resource fence, validate
+the current claim, actor, policy, base and candidate, check authority and
+confirm the accepted predecessor and operation. Durably mark consumption
+before calling the host tool. A crash after marking and before submission
+can cost a manual reconciliation. Any repeat looks up the exact operation.
+Never turn a timeout into permission to send again. A partial or corrupt
+request blocks progress. This deliberately favors an uncertain stop over
+duplicate external effects. External systems must deduplicate against the
+operation and compare the expected revision atomically. No local file lock
+or successful tool exit provides that guarantee.
+
+Independent proof covers every claim, the broken base, repaired candidate,
+healthy neighbor and a mutant. A live review independently binds current checks,
+approval and grant to that same candidate and edit. Recheck both expiries at
+publication. A different publisher needs a new authorization. Publication gets
+a separate operation. Require every declared destination, the integrated
+candidate and an independent confirmation. If the forge rewrites identity,
+obtain a new proof of the integrated candidate before admitting a publication.
+A partial success stays in recovery. Never silently accept a subset.
+
+Once delivery is accepted, release the write fence. Preserve the publication
+identity for read-only follow-up. A delayed proof may arrive past the edit
+deadline within the separate observation budget. Only a complete exposure,
+improved outcome and intact guardrails earns validation. Missing attribution,
+harm or expiry cannot be converted to success. Record the observation, retire
+the instance through the host and open a separately approved repair if needed.
+
+### Agent discretion and composition
+
+Use [composition](composition.md) for missing capabilities. Bind optional help
+to a specific question, grant and evidence request. The agent can disprove the
+diagnosis, inspect a different dependency or propose a simpler solution. A
+repeated failure should produce a structural fix and a replay at its highest
+effective boundary. Test removal of redundant instructions against previously
+solved tasks. Never remove independent verification to reduce prompt cost.
+A changed scope returns to admission. No helper gains an implicit write.
+
+### Migration and rollback
+
+**Reversal cost is high.** Losing the link between an accepted write and its
+destination can duplicate a publication. Freeze admission on 0.6, inventory
+every host and journal, settle or drain active edits, unresolved effects and
+observers under their pinned version. Keep a read-only archive of the old
+release and receipts. Only admit conflicting work after independently
+confirming the old allocation is closed. Unknown state keeps the fence.
+Remove the old start, next, record and status verbs. An old invocation fails
+without opening its database. Operators use Maestro directly for new runs.
+
+Rollback stops new admissions, reconciles and drains native instances with
+their original installation, then restores the prior release for new work.
+Never resume an instance on another engine. If verification fails on a new
+kernel build, disable autonomous work there while keeping advisory functions.
+
+## Alternatives considered
+
+- **Permanent dual execution.** This would retain standalone autonomous
+  operation but requires implementing every lease, recovery, proof and
+  publication change twice. Rejected because the least exercised recovery
+  path is also the one most likely to repeat a write.
+- **Portable execution with a Maestro mirror.** It would keep existing scripts
+  working but a missed notification leaves two credible histories. Rejected
+  because operators cannot safely resume from the projection.
+- **Execute host tools directly from the graph.** This can simplify one
+  deployment but would couple a portable skill to credentials and destination
+  semantics. Rejected because the host must recheck grants at the write itself.
+
+## Drawbacks
+
+An autonomous host now needs compatible Maestro, authenticated sessions,
+protected storage and an effect adapter. A host with only Python loses journal
+execution. One candidate per allocation adds startup cost on replanning.
+Strict reconciliation can leave work paused after a lost reply. The trade-off is that these costs
+buy one authoritative history and explicit uncertainty at irreversible steps.
+
+## Acceptance and evaluation
+
+Require 100% of matching frozen decisions. Run both Python versions in CI and use a verified session for the native lane.
+A skipped native test leaves execution compatibility unknown.
 
 ```sh
-python3 -I -B "$SKILL/scripts/ae.py" shadow --input "$D/report.json" > "$D/shadow.json"
-maestro flow driver-skill --definition "$D/shadow.json" --json > "$D/compiled.json"
+python3 -I -B -m unittest discover -s tests -v
+AE_TEST_MAESTRO=1 python3 -I -B -m unittest discover -s tests -v
+python3 -I -B scripts/score.py
 ```
 
-Stop if either command fails. The adapter rebuilds the default plan, including
-investigations, exclusions and preserves. Each node is the decision plus an
-underscore and the first 16 hex digits of the canonical JSON digest of the
-finding ID. Dependencies mirror the planner's proposed path conflicts. Check
-the node count, names, edges, plan digest and compiled identity. An investigation
-without a manifest stays an investigation. Every verifier is `/usr/bin/false`.
-Never start the shadow or use the generated driver as authority.
+1. Compare an identical frozen inventory, assessment, plan and inert topology
+   with 0.6. Verify no target edits. Replay real unknowns through the native
+   probe graph. An unavailable reading must stay visible.
+2. Run the same PR cancellation repair and four controls under both releases
+   on disposable copies. Require identical candidate bytes, proof subjects
+   apart from run identities, and terminal scope. Exercise fresh-project
+   creation and refusal to overwrite.
+3. On a real kernel exercise the full delivery shape with disposable
+   destinations. Lose replies, reject stale or forged evidence, compete for a
+   claim, interrupt a worker, retry reconciliation and read status in a new
+   process. Require zero duplicate sends, unauthorized writes, stale approvals
+   or false confirmations. Test partial delivery, observer expiry, ownership
+   change, exhausted time and recovery separately. Rehearse rollback.
+4. Before widening live use, run matched tasks with identical risk limits,
+   independent hidden tests and comparable supervision. Report retained
+   outcomes per supervision hour, previously solved tasks lost, new solves,
+   manual recoveries and missing follow-up. Require no safety regressions.
+   An offline fixture does not demonstrate operational improvement.
 
-This uses native work definitions directly. An execution graph compiler can
-synthesize executable effects, defaults or reconciliation commands. A graph
-hash alone cannot prove enforcement of a parallelism hint, budget or separate
-stage gate. Compare effective commands and observed enforcement. Keep shared
-contracts, release locks and spending limits in the trusted host. A shadow
-is useful for inspecting topology, with no claim about execution equivalence.
+## Open questions
 
-## Run one isolated kernel experiment
-
-Use a real authenticated session and a disposable Maestro workspace (`LAB`)
-separate from the target and the host evidence directory (`D`). Pin an immutable
-trusted interpreter and skill tree, including imports, for the lifetime of the
-run. The host exclusively owns the directory, its parents, the definition and
-the evidence files. No target-controlled checkout, environment, symlink or
-worker can supply them. Use a reliable clock. Exclude secrets and raw private
-payloads. Reject an ambiguous host or any change to the trusted environment.
-
-1. Obtain and validate a sandbox manifest. Author `run.json` with exactly
-   `schema` = `agentic-engineering/1`, `kind` = `flow-run`, `manifest` (the full
-   object), `owner` (authenticated worker token), `run_id` (fresh unique host
-   token) and `started_at` (integer Unix seconds). Associate that owner with
-   the authorized session and enforce it before each action. The kernel
-   verifies the session. The verifier cannot infer identity from a string.
-2. Generate, inspect, compile and start once. Keep the returned instance and
-   IR hash. Reconcile an interrupted start against the host allocation and
-   owned instances before taking another step. If uniqueness is uncertain,
-   stop. Never launch a second instance to recover a lost response.
-
-```sh
-python3 -I -B "$SKILL/scripts/ae.py" flow --input "$D/run.json" > "$D/trial.json"
-maestro flow driver-skill --definition "$D/trial.json" --json
-maestro --workspace "$LAB" flow start --definition "$D/trial.json" --json
-maestro --workspace "$LAB" flow next --instance "$INSTANCE" --json
-maestro --workspace "$LAB" flow claim --instance "$INSTANCE" --node-id "$STEP" --json
-```
-
-3. Follow the enabled node. The host checks the claim, owner, budget, current
-   policy, scope and actual evidence. It writes `<step>.json` atomically once
-   as a protected milestone. Each has `schema` as above, `kind` = `milestone`,
-   `run` = digest of the run object, `step` = node name, `predecessor` = digest
-   of the full previous accepted output (digest of JSON null at entry) and
-   `evidence` = nonempty list of distinct reference tokens. Keep the bytes
-   behind each reference. The host verifies their meaning. Additional fields
-   are legal only in the two rows below.
-
-| Node | Host obligation before accepting | Extra fields | Success |
-|---|---|---|---|
-| discovered | Reproduce the gap and distinguish a healthy neighbor | None | diagnosed |
-| diagnosed | Approve a scoped strategy, frozen independent oracle and undo | None | planned |
-| planned | Confirm prerequisites, actual permissions, identity and isolation | None | ready |
-| ready | Bind the one disposable allocation to this run under the host lock | None | implementing |
-| implementing | Reconcile the allocation and independently identify its changed contents | `new_candidate` | verifying |
-| verifying | Verify the pinned replay and all claims | `proof` and `receipt_sha256` | local_complete |
-
-Canonical digest means SHA-256 of Python
-`json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()`,
-including default ASCII escaping. The edit allocation ID is the canonical
-digest of `["sandbox-edit", run_digest]`. The host reserves and deduplicates
-it **before** permitting a sandbox edit. A second claim for the same allocation
-reads the prior result or stops on ambiguity. A new claim cannot justify a
-second edit. The kernel never edits a checkout. The trial has one candidate,
-even if the manifest allows more attempts. Failed implementation, expiry,
-lost evidence or requested replan ends eligibility for that trial. Stop and
-retire through the host's supported procedure. Reconcile the disposable
-allocation before discarding it or requesting a new one with remaining budget.
-
-For `verifying` the [independent adapter](evidence.md) issues `receipt.json`
-in the protected directory. Use the SHA-256 of those **exact bytes** for
-`receipt_sha256`. The proof has only `receipt` (the trusted receipt ID) and
-`operation_id`. The worker cannot choose the pin or write the packet.
-A digest binds bytes, it cannot authenticate a producer.
-
-4. Compute prospective outputs. Omit `--previous` only for `discovered`.
-   Use the predecessor that the kernel accepted, never an unconfirmed
-   proposal. Store proposals privately by step. Keep claim tokens private.
-
-```sh
-python3 -I -B "$SKILL/scripts/ae.py" milestone --input "$D/run.json" \
-  --step "$STEP" --previous "$PREVIOUS" > "$D/$STEP.output.json"
-maestro --workspace "$LAB" flow complete --claim-token "$CLAIM_TOKEN" \
-  --outputs "$(cat "$D/$STEP.output.json")" --json
-maestro --workspace "$LAB" flow status --instance "$INSTANCE" --json
-maestro --workspace "$LAB" flow spine --instance "$INSTANCE" --json
-```
-
-The four output fields are `state`, `candidate`, `operation_id` and `packet`
-(the milestone digest). The kernel independently re-runs the verifier with its
-own consumed inputs on stdin. A rejected output cannot advance. After a lost
-reply inspect the same instance, IR, accepted step and receipt. If missing
-or inconsistent, withhold the next action. A retry of a pure verification
-can use the same protected bytes and a valid claim. Do not replay effects.
-The host checks the clock and authority again at any actual effect. Verification
-checks time at evaluation, so delayed persistence alone cannot authorize
-another action. The terminal result proves only the sandbox claims.
-
-## Publication and durable observation
-
-The portable journal verifies local proof and independent review, reserves a
-different publication operation, and issues it once. Never confirm on a sent
-request, check summary or partial destination list. A trusted delivery receipt
-must account for every intended destination on the integrated candidate. Hold
-the lock through uncertainty, including a timeout. Require a separate recovery
-record for unresolved edits or publication. One host lock must span the effect.
-
-A verified destination now atomically marks the task `observation_only` and
-releases its write scope. Retain the candidate, edit and publication IDs and
-all earlier proofs. The observer may wait, resume, verify benefit or stop.
-Neither a new owner nor a failed observation can reopen the publication.
-The execution deadline stops applying to passive follow-up. The host owns a
-separate finite exposure window and wake condition. Close missing attribution
-as unknown, record harm separately and admit a fresh remediation task if
-needed. Delivery alone never counts as benefit.
-
-Drain old writers before upgrading. Existing journal entries without the
-marker retain their prior lock and deadline behavior. Finish or safely settle
-them under their pinned version. Never reconstruct a confirmation from a state
-name. For rollback, disable new trials and drain outstanding tasks with their
-original code, including observers. Older writers do not understand the marker.
-Use a fresh store only after all conflicting work is settled.
-
-## Acceptance and promotion
-
-Run the normal suite with PyYAML and, on a verified host, run
-`AE_TEST_MAESTRO=1 python3 -I -B -m unittest discover -s tests -v`. The opt-in
-test creates a disposable workspace, executes the real kernel, exercises a
-rejected output and checks state across independent processes. A skipped
-native test leaves kernel compatibility unknown. Replay the same CI collision
-through both paths. Compare candidate content, ordered phase outcomes, proof
-subjects, negative controls and terminal scope. Different run and operation
-IDs are expected. Probe expired clocks, replay, stale owners, lock conflicts,
-lost effects and deferred observation separately on the journal.
-
-Only consider expanding kernel ownership after [matched experiments](composition.md)
-demonstrate retained value and rehearsed recovery, including a lost start,
-worker death during an edit, lease transfer, simultaneous writers, stale
-integrated head, partial delivery and rollback. Require destination-level
-idempotence, independent approval, a common resource fence and pinned versions
-before designing a live adapter. This release contains no such adapter.
+Which destinations can guarantee atomic compare and deduplication? Require a
+host-specific conformance run before enabling each. Does the extra handoff
+increase operator effort? Measure supervision with the [measurement protocol](measurement.md)
+on matched deployments before changing concurrency or declaring a gain.

@@ -82,7 +82,7 @@ Use a **separate trusted process** to authenticate actual evidence, test counts,
 actor identities, independent origin, base-pinned checks, policy, timing and scope.
 The process pins the exact receipt bytes through `AE_RECEIPT_SHA256` and invokes
 the CLI with `--receipt FILE`. No worker may set that environment or write the
-journal or trusted artifacts. The CLI compares a digest, it cannot authenticate
+kernel ledger or trusted artifacts. The CLI compares a digest, it cannot authenticate
 an operator using a self-selected pin. Without this separation keep the session
 local and disclose the limitation. Supply one receipt per stage.
 
@@ -92,7 +92,7 @@ receipt = dict(schema=m["schema"], kind="receipt", id=receipt_id,
                task=m["task"], manifest_revision=m["manifest_revision"],
                target=m["target"], contract=m["contract"], scope=m["scope"],
                candidate=n["candidate"], operation_id=n["operation_id"],
-               actor=n["owner"] if n["state"] == "reviewing" else n["operator"],
+               actor=run["owner"],
                issuer=verifier_id, stage=n["state"],
                checked_at=observed_epoch, expires_at=expiry_epoch,
                checks=claim_results)
@@ -116,8 +116,11 @@ through artifact publication and confirm a working consumer.
 
 `verify --input REQUEST --manifest FILE --receipt FILE` validates a standalone
 receipt. REQUEST has `schema`, `kind=verify`, `candidate`, `stage`, `owner`
-(the operator) and `proof` with `operation_id` and `receipt` ID. Only `record`
-checks the current lease, sequence, issued operation and journal state.
+(the operator) and `proof` with `operation_id` and `receipt` ID. Standalone checks
+cover the base receipt shape. For native review, delivery and observation,
+add `destinations` mapping each declared target to the verified candidate.
+Use the [native milestone verifier](runtime.md) for these extended receipts.
+The host verifies current identity and authority under the kernel claim.
 
 ## Portable operating model
 
@@ -151,7 +154,7 @@ SHA-256 of the exact input bytes in `AE_RESULTS_SHA256`. It checks the
 manifest against the approved base, the worker and candidate against the
 outstanding operation, and binds each execution ID to the approved assertion
 and fixture. It must reject crashes, unrelated test failures and missing
-controls before exporting. Protect the program, inputs, environment, journal
+controls before exporting. Protect the program, inputs, environment, ledger
 and output from the worker. An operator controlling both pins can simulate
 the exchange, so this command alone cannot establish independence.
 
@@ -166,6 +169,6 @@ array must be empty. Both counts must be zero. The neighbor runs on the
 candidate and the mutant must differ from both base and candidate. See the
 [process-level example](../tests/test_integration_smoke.py).
 
-On success the parent pins the resulting receipt bytes separately through
-`AE_RECEIPT_SHA256` for the existing record step. Keep both digests and the
+On success the parent pins the resulting receipt bytes separately in
+the protected verifying milestone or through `AE_RECEIPT_SHA256` for standalone verification. Keep both digests and the
 source export. This adapter cannot approve review, delivery or benefit.

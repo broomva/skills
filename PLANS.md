@@ -1,5 +1,23 @@
 # PLANS.md
 
+## Use one execution engine in agentic-engineering 0.7
+
+Keep discovery, planning, proposals and proof checks usable offline. Move
+autonomous progress to native Maestro flows. Preserve host authority over
+effects, recovery and independent evidence. Never import an active journal.
+
+- [x] Trace CLI, manifests, kernel inputs, bootstrap, consumers and CI. Run the old suite.
+- [x] Specify the ownership boundary, migration, failure cases and acceptance criteria.
+- [x] Compile investigation, sandbox, bootstrap and live execution with separate observation.
+- [x] Replace the portable writer and exercise refusals, interruptions and concurrent callers.
+- [x] Replay workspace inputs, both interpreter suites, native kernel and repository checks.
+
+The matched repair and isolated rollback produced the same candidate and
+proof subjects. Both Python suites passed 122 tests with native execution.
+All 732 frozen decisions matched. The host still owns admission across runs,
+external permissions and the destination fence. Keep production enablement
+separate from fixture acceptance.
+
 ## Trace existing engineering controls in agentic-engineering 0.6
 
 Improve static coverage on a fixed public corpus. Keep the twelve capabilities,

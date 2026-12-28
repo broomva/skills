@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.0] - 2026-12-28
+
+### Changed
+
+- Maestro Flow Kernel owns autonomous investigation, bootstrap, local replay,
+  review, delivery and follow-up. Discovery and planning still work offline.
+- Add guarded single-use host requests, destination-bound evidence and
+  read-only reconciliation. Require a compatible authenticated host for execution.
+
+### Removed
+
+- The SQLite execution journal and the skill's start, next, record and status
+  commands. Drain existing instances on their pinned release before upgrading.
+  See the [migration contract](references/orchestration.md) and [host runbook](references/runtime.md).
+
 ## [0.6.0] - 2026-12-28
 
 ### Added

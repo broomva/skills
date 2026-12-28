@@ -87,73 +87,66 @@ class CliTest(unittest.TestCase):
         m = self.prepare()
         self.assertEqual(self.call("validate", data=m), m)
         self.assertEqual(self.call("statement", data=m)["checkable"], 1)
-        common = dict(schema=SCHEMA, owner="worker", task=m["task"], manifest_revision=m["manifest_revision"],
-                      expected_policy=m["target"]["policy"], base=m["target"]["base"])
-        db = ["--manifest", self.plan, "--store", self.db]
-        state = self.call("start", *db, data=dict(common, kind="start", event_id="start", lease_seconds=120))
-        for i in range(6):
-            n = self.call("next", *db, data=dict(common, kind="next"))
-            self.assertEqual(n["state"], state["state"])
-            rec = dict(common, kind="record", event_id=f"e{i}", outcome="pass", evidence=[f"proof:{i}"])
-            rec.update({k: n[k] for k in ("event_seq", "lease_generation", "candidate", "operation_id")})
-            extra, pin = [], None
-            if n["next"]["action"] == "sandbox-edit":
-                self.assertEqual(m["scope"], [".github/workflows/ci.yml"])
-                self.workflow["concurrency"]["group"] = PR_GROUP
-                self.path.write_text(json.dumps(self.workflow))
-                rec["new_candidate"] = hashlib.sha256(self.path.read_bytes()).hexdigest()
-                retry = self.call("next", *db, data=dict(common, kind="next"))
-                self.assertEqual(retry["next"]["action"], "reconcile")
-            if n["state"] == "verifying":
-                self.assertTrue(replay(json.loads(self.path.read_text())))
-                self.workflow["concurrency"]["group"] = "constant"
-                self.assertFalse(replay(self.workflow))
-                self.assertIsNone(self.call("collect")["repos"][0]["signals"]["07"]["gap"])
-                now = int(time.time())
-                candidate = n["candidate"]
-                roles = {"base": m["target"]["base"], "candidate": candidate,
-                         "neighbor": candidate, "mutant": "e"*64}
-                runs = {c: {role: dict(id=role+"-"+c, revision=rev, skipped=0, errors=0,
-                                       failed=[c] if role in ("base", "mutant") else [],
-                                       passed=[c] if role in ("candidate", "neighbor") else [])
-                            for role, rev in roles.items()} for c in m["claims"]}
-                report = dict(schema=SCHEMA, kind="replay", issuer="test-oracle", actor="worker",
-                              manifest_revision=m["manifest_revision"], operation_id=n["operation_id"],
-                              candidate=candidate, checked_at=now, expires_at=now+60, runs=runs)
-                source = self.tmp / "results.json"
-                def save():
-                    source.write_text(json.dumps(report))
-                    return hashlib.sha256(source.read_bytes()).hexdigest()
-                issue = ["issue", "--manifest", self.plan, "--input", source]
-                approved = save()
-                self.call(*issue, exit=3)
-                self.call(*issue, results_pin="0"*64, exit=3)
-                control = runs[m["claims"][0]]["mutant"]
-                for key, value in (("failed", []), ("failed", ["wrong"]), ("revision", candidate),
-                                   ("revision", m["target"]["base"]),
-                                   ("errors", 1), ("skipped", 1), ("id", "base-"+m["claims"][0])):
-                    original = control[key]
-                    control[key] = value
-                    self.call(*issue, results_pin=save(), exit=3)
-                    control[key] = original
-                report["issuer"] = "WORKER"
-                self.call(*issue, results_pin=save(), exit=3)
-                report["issuer"] = "test-oracle"
-                self.assertEqual(save(), approved)
-                receipt = self.call(*issue, results_pin=approved)
-                rec["proof"] = {"operation_id": n["operation_id"], "receipt": receipt["id"]}
-                path = self.tmp / "receipt.json"
-                path.write_text(json.dumps(receipt))
-                extra = ["--receipt", path]
-                pin = hashlib.sha256(path.read_bytes()).hexdigest()
-                self.call("record", *db, *extra, data=rec, exit=3)
-                self.call("record", *db, *extra, data=rec, pin="0"*64, exit=3)
-                self.call("record", *db, *extra, data=dict(rec, proof={"receipt":"x"}), pin=pin, exit=2)
-            state = self.call("record", *db, *extra, data=rec, pin=pin)
-            self.assertEqual(state, self.call("record", *db, data=rec))
-        self.assertEqual(state["state"], "local_complete")
-        self.assertEqual(state["verified"]["verifying"]["pin"], pin)
-        self.assertEqual(state, self.call("status", *db, data=dict(schema=SCHEMA, kind="status")))
+        now = int(time.time())
+        run = dict(schema=SCHEMA, kind="flow-run", owner="worker", manifest=m,
+                   run_id="independent-replay", started_at=now)
+        path = self.tmp / "run.json"
+        path.write_text(json.dumps(run))
+        spec = self.call("flow", "--input", path)
+        self.assertEqual(spec["nodes"]["reserve_edit"]["class"], "effect")
+        self.assertEqual(m["scope"], [".github/workflows/ci.yml"])
+        self.workflow["concurrency"]["group"] = PR_GROUP
+        self.path.write_text(json.dumps(self.workflow))
+        self.assertTrue(replay(self.workflow))
+        self.assertIsNone(self.call("collect")["repos"][0]["signals"]["07"]["gap"])
+        candidate = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        op = "host-edit"
+        roles = {"base": m["target"]["base"], "candidate": candidate,
+                 "neighbor": candidate, "mutant": "e"*64}
+        runs = {c: {role: dict(id=role+"-"+c, revision=rev, skipped=0, errors=0,
+                               failed=[c] if role in ("base", "mutant") else [],
+                               passed=[c] if role in ("candidate", "neighbor") else [])
+                    for role, rev in roles.items()} for c in m["claims"]}
+        report = dict(schema=SCHEMA, kind="replay", issuer="test-oracle", actor="worker",
+                      manifest_revision=m["manifest_revision"], operation_id=op,
+                      candidate=candidate, checked_at=now, expires_at=now+60, runs=runs)
+        source = self.tmp / "results.json"
+        def save():
+            source.write_text(json.dumps(report))
+            return hashlib.sha256(source.read_bytes()).hexdigest()
+        issue = ["issue", "--manifest", self.plan, "--input", source]
+        approved = save()
+        self.call(*issue, exit=3)
+        self.call(*issue, results_pin="0"*64, exit=3)
+        control = runs[m["claims"][0]]["mutant"]
+        for key, value in (("failed", []), ("failed", ["wrong"]), ("revision", candidate),
+                           ("revision", m["target"]["base"]),
+                           ("errors", 1), ("skipped", 1), ("id", "base-"+m["claims"][0])):
+            original = control[key]
+            control[key] = value
+            self.call(*issue, results_pin=save(), exit=3)
+            control[key] = original
+        report["issuer"] = "WORKER"
+        self.call(*issue, results_pin=save(), exit=3)
+        report["issuer"] = "test-oracle"
+        self.assertEqual(save(), approved)
+        receipt = self.call(*issue, results_pin=approved)
+        packet = self.tmp / "receipt.json"
+        packet.write_text(json.dumps(receipt))
+        pin = hashlib.sha256(packet.read_bytes()).hexdigest()
+        check = dict(schema=SCHEMA, kind="verify", candidate=candidate, owner="worker", stage="verifying",
+                     proof={"operation_id": op, "receipt": receipt["id"]})
+        args = ["verify", "--manifest", self.plan, "--receipt", packet]
+        self.call(*args, data=check, exit=3)
+        self.call(*args, data=check, pin="0"*64, exit=3)
+        self.assertEqual(self.call(*args, data=check, pin=pin)["pin"], pin)
+        self.assertFalse(self.db.exists())
+
+    def test_old_writer_commands_cannot_create_or_mutate_an_archive(self):
+        self.db.write_bytes(b"archived")
+        for op in ("start", "next", "record", "status"):
+            self.call(op, "--store", self.db, data={}, exit=2)
+        self.assertEqual(self.db.read_bytes(), b"archived")
 
     def test_failures_are_typed_and_never_start_a_task(self):
         for bad in ('{}', '[]', '{"kind":"manifest","kind":"manifest"}', '{"x":NaN}', '{'):
