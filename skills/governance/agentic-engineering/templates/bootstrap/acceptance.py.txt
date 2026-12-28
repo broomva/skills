@@ -1,0 +1,10 @@
+"""Replace both failures with assertions against the supported consumer boundary."""
+import unittest
+
+
+class Acceptance(unittest.TestCase):
+    def test_outcome(self):
+        self.fail("Exercise the outcome in ARCHITECTURE.md through its public entry point.")
+
+    def test_neighbor(self):
+        self.fail("Exercise a nearby legitimate case that the change must preserve.")

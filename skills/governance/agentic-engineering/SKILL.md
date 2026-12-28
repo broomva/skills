@@ -4,6 +4,7 @@ description: >-
   Assess whether a repository or multi-repository workspace can safely absorb
   more concurrent agent work. Find the constraint on useful delivery, propose
   specific repairs and drive authorized fixes with independent evidence.
+  Bootstrap a fresh project with profile-specific controls and executable acceptance tests.
   Use for agent readiness, scaling coding agents, PR collisions, stale CI,
   low-value contributions, review bottlenecks, measuring autonomy, or testing
   whether an added control damages previously solved tasks. Trigger on
@@ -11,7 +12,7 @@ description: >-
   repeated mistake use correct. For prompt overhead alone use unhobble.
 category: governance
 tier: J
-version: "0.4.1"
+version: "0.5.0"
 license: MIT
 required: false
 primitive: null
@@ -22,6 +23,22 @@ primitive: null
 Find what limits **verified, retained outcomes** on one change path. A path names
 the producer, consumer, change family, environment, owner, risk, revision set
 and expected outcome. Keep the working baseline unless evidence justifies a change.
+
+## New project or existing project?
+
+For a new project, read [the bootstrap contract](references/bootstrap.md).
+Run `python3 -I -B "$SKILL/scripts/ae.py" bootstrap --root "$PROJECT"` on a
+physical directory with a trusted installation. Discovery is read-only.
+Supply `--profile`, `--owner`, `--consumer` and `--outcome` from approved intent.
+Keep the proposed bundle outside the project. Review the twelve activation
+decisions, exact file contents and local manifest. Use `--github` only for
+GitHub CI and `--bstack` to leave agent instructions to bstack.
+
+Only an authorized host can invoke `scaffold` with a separately pinned bundle
+in an isolated sandbox. Verify the two intentional failures, a working
+consumer, its healthy neighbor and a broken candidate. Reassess the actual
+project before the next change. For `assess-existing` or `initialized` go
+directly to observation. Never treat a missing history as a measured failure.
 
 ## 1. Observe first
 

@@ -1,5 +1,24 @@
 # PLANS.md
 
+## Start new projects with agentic-engineering 0.5
+
+Support an empty directory, an unborn Git branch and a documentation-only
+start. Preserve existing projects. Reuse the twelve strategy entries, the
+portable sandbox manifest and the independent evidence contract. No project
+commands during discovery, no automatic deployment or capacity changes.
+
+- [x] Reproduce the empty project returning twelve investigations and no scope.
+- [x] Specify intent, profiles, activation rules, file ownership and recovery.
+- [x] Compile the baseline and add explicit, create-only sandbox scaffolding.
+- [x] Exercise red, green, neighbor, mutant, stale plan and repeat-run cases.
+- [x] Verify the package, two interpreter versions and existing repository behavior.
+
+The workflow keeps planning read-only. An explicit host adapter creates files
+only in an authorized sandbox. Ordinary assessment, planning and shadow output
+matched the prior release across three existing roots. The new CLI exercise
+failed on placeholders and on an altered implementation, passed the healthy
+consumer pair and refused to overwrite customized content.
+
 ## Preserve job provenance during refresh
 
 - [x] Trace the workflow receipt through the GitHub adapter and into the host assessment.
