@@ -1,0 +1,30 @@
+name: Verify project
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: verify-project-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check event revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Run acceptance checks
+        run: python3 -I -B scripts/verify.py
+      - name: Record tested revision
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git cat-file commit HEAD | sed -n '/^$/q; /^tree /p; /^parent /p'
+          printf 'candidate=%s run=%s attempt=%s job=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB"

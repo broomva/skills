@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -9,6 +10,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import bootstrap
 import composition
 import flow
 import measurement
@@ -33,10 +35,20 @@ def read(path):
 def parser():
     p = Parser(description=__doc__)
     sub = p.add_subparsers(dest="op", required=True)
-    for op in ("discover", "collect", "assess", "refresh", "plan", "compose", "shadow", "flow", "milestone", "validate", "statement",
-               "start", "next", "record", "status", "verify", "issue", "measure", "compare"):
+    for op in ("bootstrap", "scaffold", "discover", "collect", "assess", "refresh", "plan", "compose",
+               "shadow", "flow", "milestone", "validate", "statement", "start", "next", "record", "status", "verify", "issue", "measure", "compare"):
         cmd = sub.add_parser(op, allow_abbrev=False)
-        if op in ("discover", "collect", "assess", "refresh"):
+        if op in ("bootstrap", "scaffold"):
+            cmd.add_argument("--root", type=Path, required=True, help="physical project directory")
+            if op == "bootstrap":
+                cmd.add_argument("--profile", choices=sorted(bootstrap.PROFILES))
+                for name in ("owner", "consumer", "outcome"):
+                    cmd.add_argument("--" + name)
+                for name in bootstrap.FLAGS:
+                    cmd.add_argument("--" + name.replace("_", "-"), action="store_true")
+            else:
+                cmd.add_argument("--input", required=True, help="independently pinned proposal file")
+        elif op in ("discover", "collect", "assess", "refresh"):
             group = cmd.add_mutually_exclusive_group()
             group.add_argument("--root", type=Path, action="append", help="one root per repository")
             cmd.add_argument("--no-leads", action="store_true", help="omit script leads for a narrow baseline")
@@ -73,6 +85,11 @@ def parser():
 
 def run(args):
     op = args.op
+    if op == "bootstrap":
+        intent = {key: getattr(args, key) for key in bootstrap.INTENT + bootstrap.FLAGS}
+        return bootstrap.bootstrap(args.root, intent)
+    if op == "scaffold":
+        return bootstrap.scaffold(args.root, args.input, os.environ.get("AE_BOOTSTRAP_SHA256"))
     if op in ("discover", "collect", "assess", "refresh"):
         if op == "refresh":
             require(args.root, "refresh requires explicit live roots")

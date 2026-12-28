@@ -1,0 +1,12 @@
+# Working on this project
+
+Read [the first consumer contract](ARCHITECTURE.md). Trace the affected producer
+and consumer before changing a shared boundary. Coordinate overlapping writes.
+
+Run `python3 -I -B scripts/verify.py` from the root in an isolated checkout.
+The two initial failures are deliberate. Replace them with real assertions
+through the public interface. Retain both test names. Add a failing control
+for the original defect and verify that a nearby legitimate case still works.
+
+Supply the outcome, revision, checks, remaining uncertainty and recovery path
+for independent review. Refresh affected checks when the candidate changes.

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0] - 2026-12-27
+
+### Added
+
+- Explicit greenfield discovery and planning across eight profiles and twelve capabilities.
+- Reviewable, create-only sandbox scaffolding with two failing acceptance cases,
+  optional GitHub checks and an optional handoff for bstack-owned instructions.
+- Portable manifest, recovery checks and handoff to the ordinary assessment path.
+
 ## [0.4.1] - 2026-12-27
 
 ### Fixed
