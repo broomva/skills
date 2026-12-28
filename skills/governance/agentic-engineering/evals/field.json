@@ -1,0 +1,234 @@
+[
+  {
+    "directory": "t3code",
+    "repository": "pingdotgg/t3code",
+    "revision": "7052e3a4234b5ced3622649381662ce2d568ef8b",
+    "verification": ".github/workflows/ci.yml",
+    "control": [
+      "budget-comparison",
+      ".github/workflows/agent-context-budget.yml"
+    ],
+    "module": [
+      "apps/server",
+      "apps/web",
+      "apps/mobile",
+      "apps/desktop",
+      "packages/contracts"
+    ]
+  },
+  {
+    "directory": "openclaw",
+    "repository": "openclaw/openclaw",
+    "revision": "ed62711a9ec31c4e881c34430c47eee2a792dc2c",
+    "verification": ".github/workflows/ci-planner-benchmark.yml",
+    "control": [
+      "submission-proof",
+      "scripts/github/real-behavior-proof-policy.mjs"
+    ],
+    "example": [
+      "examples/ai-chat",
+      "examples/business-agent",
+      "examples/inline-incident"
+    ],
+    "module": [
+      "extensions/acpx",
+      "crates/openclaw-gateway-client"
+    ]
+  },
+  {
+    "directory": "opencode",
+    "repository": "anomalyco/opencode",
+    "revision": "ee240a06fb64c01e6071ddb524697734f82f6d72",
+    "verification": ".github/workflows/check-ai-rs.yml",
+    "control": [
+      "label-closure",
+      ".github/workflows/triage-slop.yml"
+    ],
+    "example": [
+      "packages/ai/examples"
+    ],
+    "module": [
+      "packages/cli"
+    ]
+  },
+  {
+    "directory": "codex",
+    "repository": "openai/codex",
+    "revision": "ab4c11846b25a503b7fab959a036c2f7212e7f91",
+    "verification": ".github/workflows/rust-ci.yml",
+    "control": [
+      "duplicate-suggestion",
+      ".github/workflows/issue-deduplicator.yml"
+    ],
+    "example": [
+      "sdk/python/examples",
+      "sdk/typescript/samples"
+    ],
+    "module": [
+      "sdk/python",
+      "sdk/typescript"
+    ]
+  },
+  {
+    "directory": "pi",
+    "repository": "earendil-works/pi",
+    "revision": "eef0f3a8edaef4c13abef6b855e045d4c469cf89",
+    "verification": ".github/workflows/build-binaries.yml",
+    "control": [
+      "contributor-admission",
+      ".github/workflows/pr-gate.yml"
+    ],
+    "example": [
+      "apps/roam/examples/hello",
+      "packages/coding-agent/examples/extensions/plan-mode",
+      "packages/coding-agent/examples/extensions/subagent"
+    ],
+    "module": [
+      "packages/agent"
+    ]
+  },
+  {
+    "directory": "zed",
+    "repository": "zed-industries/zed",
+    "revision": "bc21df235e6a8e76420f0ec1ad9fc93d3cbd68bb",
+    "verification": ".github/workflows/run_tests.yml",
+    "control": [
+      "change-attestation",
+      "script/danger/dangerfile.ts"
+    ],
+    "module": [
+      "crates/zed"
+    ]
+  },
+  {
+    "directory": "rust",
+    "repository": "rust-lang/rust",
+    "revision": "9431e4e320dee2ca9b1ddc393113a8d41d673ad5",
+    "verification": ".github/workflows/ci.yml",
+    "control": [
+      "merge-holds",
+      "rust-bors.toml"
+    ],
+    "example": [
+      "library/stdarch/examples"
+    ]
+  },
+  {
+    "directory": "vscode",
+    "repository": "microsoft/vscode",
+    "revision": "d08eaec48943b0e5b29966b65fe53a7b09af2785",
+    "verification": ".github/workflows/pr-linux-cli-test.yml",
+    "module": [
+      "extensions/typescript-language-features"
+    ]
+  },
+  {
+    "directory": "uv",
+    "repository": "astral-sh/uv",
+    "revision": "26bb5c78b06c26b55bf29f766eeb5ab703ad0f1d",
+    "verification": ".github/workflows/test-windows-trampolines.yml",
+    "module": [
+      "crates/uv"
+    ]
+  },
+  {
+    "directory": "goose",
+    "repository": "aaif-goose/goose",
+    "revision": "250d77def390b48065d22aa8841e1404361b69d8",
+    "verification": ".github/workflows/ci.yml",
+    "example": [
+      "examples/mcp-wiki",
+      "examples/plugins/hello-hooks"
+    ]
+  },
+  {
+    "directory": "gemini-cli",
+    "repository": "google-gemini/gemini-cli",
+    "revision": "65067659da4db7a7f354379b7aa118b3cf2b749a",
+    "verification": ".github/workflows/ci.yml",
+    "example": [
+      "packages/cli/src/commands/extensions/examples/mcp-server"
+    ]
+  },
+  {
+    "directory": "cline",
+    "repository": "cline/cline",
+    "revision": "9989d14323e87ca176c90916100e9437751b9129",
+    "verification": ".github/workflows/ext-vscode-test-e2e.yml",
+    "example": [
+      "apps/examples/cli-agent",
+      "apps/examples/code-review-bot",
+      "apps/examples/desktop-app"
+    ]
+  },
+  {
+    "directory": "continue",
+    "repository": "continuedev/continue",
+    "revision": "5522c6f44ca0ac3528b37244818fbfa39b5af470",
+    "verification": ".github/workflows/pr-checks.yaml",
+    "module": [
+      "extensions/vscode"
+    ]
+  },
+  {
+    "directory": "flask",
+    "repository": "pallets/flask",
+    "revision": "49943b5a94413a530761350f04e896f76e8d620e",
+    "verification": ".github/workflows/tests.yaml",
+    "example": [
+      "examples/tutorial",
+      "examples/javascript",
+      "examples/celery"
+    ]
+  },
+  {
+    "directory": "spring-petclinic",
+    "repository": "spring-projects/spring-petclinic",
+    "revision": "3be767b4d6ebde5e331302c546d31a3e6884737c",
+    "verification": ".github/workflows/maven-build.yml"
+  },
+  {
+    "directory": "eShop",
+    "repository": "dotnet/eShop",
+    "revision": "f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd",
+    "verification": ".github/workflows/pr-validation.yml"
+  },
+  {
+    "directory": "examples",
+    "repository": "gin-gonic/examples",
+    "revision": "0b5a4082de229b711b218a3db25b7703a72c3198",
+    "verification": ".github/workflows/testing.yml",
+    "example": [
+      "basic",
+      "cors-middleware"
+    ]
+  },
+  {
+    "directory": "sampleproject",
+    "repository": "pypa/sampleproject",
+    "revision": "621e4974ca25ce531773def586ba3ed8e736b3fc",
+    "verification": ".github/workflows/test.yml"
+  },
+  {
+    "directory": "vscode-extension-samples",
+    "repository": "microsoft/vscode-extension-samples",
+    "revision": "ea85cf9019d7d777b666445e6988a712096e0cd9",
+    "verification": ".github/workflows/ci.yml",
+    "example": [
+      "helloworld-sample",
+      "helloworld-test-sample",
+      "chat-sample",
+      "lsp-sample"
+    ]
+  },
+  {
+    "directory": "latest/t3code",
+    "repository": "pingdotgg/t3code",
+    "revision": "439b04954c61018114d2d62103f93ea9fd54b92e"
+  },
+  {
+    "directory": "latest/openclaw",
+    "repository": "openclaw/openclaw",
+    "revision": "d088bc023b06ce5e3551a105c5a7dc83ea091e91"
+  }
+]

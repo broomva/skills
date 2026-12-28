@@ -198,9 +198,28 @@ def probe(repo, code, row, entry, now, reason=None):
     result = dict(request=request, sensor=sensor, reason=reason, read=read, leads=leads,
                   fields=READINGS[sensor].split(), unparsed=unparsed,
                   status="not_requested", next=read, after_sample=follow)
+    mechanisms = [m for m in coverage.get("mechanisms", []) if m["capability"] == code]
+    if mechanisms:
+        result["mechanisms"] = mechanisms
+    if code in ("05", "07"):
+        links = coverage.get("links", [])
+        if links:
+            result["references"] = links
     if entry is None:
         if reason in ("stale_fact", "wrong_snapshot", "conflicting_facts", "incomplete_scope"):
             result["next"] = row["observed"]
+        elif coverage.get("empty_sample"):
+            result.update(next="No readable inputs. Identify the intended root, parent check or scoped source.")
+        elif unparsed and not coverage.get("yaml_available", True) and any(
+                p.endswith((".yml", ".yaml")) for p in unparsed):
+            result.update(reason="yaml_unavailable", next="Use a trusted PyYAML 6 environment and recollect this scope.")
+        elif code in ("07", "08", "09", "10") and any(
+                item["path"].startswith(".github/workflows/") for item in coverage.get("omissions", [])):
+            result.update(reason="omitted_workflow", next="Review omitted workflow paths and obtain a bounded independent reading.")
+        elif any(m["kind"] == "root-refusal" for m in mechanisms):
+            result["next"] = "Identify the supported package command and request its executed count before crediting the root script."
+        elif any(m["kind"] == "shared-group-review" for m in mechanisms):
+            result["next"] = "Check callees and deployment effects before proposing changes to shared cancellation."
         elif reason == "inspect_local_leads":
             result["next"] = "Inspect the candidate tools as text and verify applicability before the host read."
         elif reason == "unparsed_inputs":
@@ -220,6 +239,9 @@ def probe(repo, code, row, entry, now, reason=None):
         result.update(status="empty", next="Check applicability and sample coverage with the owner.")
     else:
         summary = _summarize(sensor, entry["records"], coverage.get("git_head"), entry["collected_at"])
+        if sensor == "queue":
+            result["stage"] = entry["records"][0]["stage"]
+            follow = "Verify runnable and actual start timestamps for this stage. Workflow start alone cannot measure runner wait."
         if summary.get("revision_mismatch"):
             result.update(status="revision_mismatch", next="Resolve the exact Git revision and repeat the read.")
         elif summary.get("no_required_runs"):

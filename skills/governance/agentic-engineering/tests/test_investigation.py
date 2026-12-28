@@ -122,6 +122,7 @@ class Investigation(unittest.TestCase):
         self.assertEqual(self.read("10", releases)["summary"]["comparisons"], 0)
         started = dict(id="one", stage="review", queued_at=30, started_at=31, attempts=2)
         waiting = dict(started, id="two", started_at=None, attempts=0)
+        self.assertEqual(self.read("12", [started, waiting])["stage"], "review")
         self.assertEqual(self.read("12", [started, waiting])["summary"],
                          dict(sampled=2, started=1, waiting=1, oldest_wait_seconds=20,
                               max_start_delay_seconds=1, retries=1))

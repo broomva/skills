@@ -52,6 +52,7 @@ def parser():
             group = cmd.add_mutually_exclusive_group()
             group.add_argument("--root", type=Path, action="append", help="one root per repository")
             cmd.add_argument("--no-leads", action="store_true", help="omit script leads for a narrow baseline")
+            cmd.add_argument("--inspect", action="append", default=[], help="reviewed relative source for static investigation")
             cmd.add_argument("--guide", action="append", default=[], help="additional relative Markdown guide")
             if op == "refresh":
                 cmd.add_argument("--packet", required=True, help="pinned private host export")
@@ -93,14 +94,14 @@ def run(args):
     if op in ("discover", "collect", "assess", "refresh"):
         if op == "refresh":
             require(args.root, "refresh requires explicit live roots")
-            result = refresh.imported(lambda: planning.freeze(args.root, args.guide, leads=not args.no_leads),
+            result = refresh.imported(lambda: planning.freeze(args.root, args.guide, inspect=args.inspect, leads=not args.no_leads),
                                       args.packet)
             return result["assessment"] if args.assessment_only else result
         if op == "assess" and args.input:
-            require(not args.guide and not args.no_leads, "set sampling options when collecting the inventory")
+            require(not args.guide and not args.inspect and not args.no_leads, "set sampling options when collecting the inventory")
             inventory = read(args.input)
         else:
-            inventory = planning.freeze(args.root or [Path.cwd()], args.guide, leads=not args.no_leads)
+            inventory = planning.freeze(args.root or [Path.cwd()], args.guide, inspect=args.inspect, leads=not args.no_leads)
         if op == "assess":
             require([args.input, args.facts, args.events].count("-") <= 1, "use stdin once")
             return planning.assess(inventory, read(args.facts) if args.facts else None,

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.0] - 2026-12-28
+
+### Added
+
+- Coverage exceptions, mechanism probes, verification sources, reusable job
+  references, parent and package links, and scoped source inspection.
+- Offline field replay for pinned repositories, modules and examples.
+- Stage attribution for queue observations and refreshed inventory identity.
+
+### Fixed
+
+- Detect message-prefixed empty test bodies and PR-conditional cancellation.
+  Separate refusal scripts, setup options and opaque workflows from the
+  corresponding positive signals or automatic experiments.
+
 ## [0.5.0] - 2026-12-27
 
 ### Added

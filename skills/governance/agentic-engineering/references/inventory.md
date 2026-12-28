@@ -32,14 +32,14 @@ target commands, Git hooks, network calls or installation steps.
 ## What can trigger a diagnostic
 
 `cross-pr-cancel` flags GitHub pull request checks with a shared workflow-level
-group and literal cancellation enabled. The detector recognizes fixed text and
+group and literal cancellation or the exact PR-event equality enabled. The detector recognizes fixed text and
 expressions for the workflow, repository and event name. It skips recognizable
 deployment jobs, unsupported job shapes and dynamic groups. Confirm the actual
 trigger, side effects and cancellation reason before changing a group. Preserve
 intentional serialization. A local replay cannot establish scheduler behavior.
 
 `zero-tests` flags an exact no-op `package.json` test script such as `exit 0` or
-`true`. Check lifecycle hooks, other test commands and real execution counts
+`true`, optionally preceded by a simple literal echo command. Check lifecycle hooks, other test commands and real execution counts
 before drawing conclusions about coverage.
 
 ## Sample boundaries
@@ -52,7 +52,7 @@ omits directories above 2,048 entries and reserves up to 256 KiB per read within
 a 4 MiB sample. Unsafe names, unreadable or oversized files can reduce coverage.
 
 JSON works without dependencies. Optional PyYAML enables block YAML with
-string keys and bounded aliases of flat trigger path lists. Ambiguous keys,
+string keys and bounded aliases of flat trigger path lists or one step sequence. Ambiguous keys,
 other aliases, explicit tags and unsupported workflow
 shapes leave a parsing gap. Inspect `coverage` and the affected paths before
 trusting a comparison. The host still owns authority, policy checks, live
@@ -72,3 +72,23 @@ For a single root, repeat `--guide team/process.md` to include up to sixteen
 explicit additional Markdown paths of at most eight components. Use simple
 relative names. The usual traversal budgets, checkout and symlink boundaries
 still apply. Inspect skipped counts for unreadable or missing requests.
+
+## Existing project observations
+
+Read the [field specification](field-assessment.md) for the evidence contract.
+Coverage includes `yaml_available`, `empty_sample`, up to 64 omission details,
+parser failures, up to 256 mechanism observations and 128 sampled references
+per collector. Parent references are attached after collection. Credits stay
+scoped to the declaring repository. Static links show direct local workflow
+calls, simple literal working directories or command paths, and single-command
+package invocations. Script bodies are classified without returning their text.
+A link cannot prove a caller ran, succeeded or covered all children.
+
+The ordinary scan also considers merge configuration, selected policy files
+in `scripts/github` and Danger entry points. For an additional source repeat
+`--inspect` up to 16 times on one root. Use up to eight relative components
+and a JS, TS, MJS, Python, TOML, shell, Rust, Go, Java or C# source suffix.
+Only recognized rules can add a signal. Inspect unmatched sources separately.
+No explicit input can opt out of traversal limits. The fingerprint now also
+binds the collector generation, YAML availability and inspected paths.
+Recollect old inputs before requesting fresh host readings.

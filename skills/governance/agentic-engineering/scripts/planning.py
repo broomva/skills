@@ -11,10 +11,23 @@ BOOK = decode(raw(Path(__file__).resolve().parents[1] / "references/strategies.j
 LEVELS = {"unknown", "M0", "M1", "M2", "M3", "M4", "out-of-scope"}
 
 
-def freeze(roots, guides=(), *, leads=True):
+def freeze(roots, guides=(), *, leads=True, inspect=()):
     from inventory import collect
     require(not guides or len(roots) == 1, "scope custom guides to one root")
-    repos = [collect(root, guides, leads=leads) for root in roots]
+    require(not inspect or len(roots) == 1, "scope inspected sources to one root")
+    repos = []
+    absolute = [root.absolute() for root in roots]
+    for root in absolute:
+        children = [str(p.relative_to(root)) for p in absolute if root in p.parents]
+        repos.append(collect(root, guides, leads=leads, inspect=inspect, consumers=sorted(children)))
+    by_root = dict(zip(absolute, repos))
+    for root, repo in by_root.items():
+        for edge in repo["coverage"]["links"]:
+            if edge["status"] == "consumer-reference":
+                child = by_root[root / edge["target"]]
+                edge.update(consumer=child["repo"], fingerprint=child["fingerprint"])
+                child["coverage"]["links"].append(dict(status="parent-reference", parent=repo["repo"],
+                                                       fingerprint=repo["fingerprint"], caller=edge["caller"]))
     require(len({r["repo"] for r in repos}) == len(repos), "use distinct repository names")
     return envelope("inventory", repos=repos, snapshot=digest(repos))
 

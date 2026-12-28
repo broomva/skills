@@ -1,5 +1,17 @@
 # PLANS.md
 
+## Trace existing engineering controls in agentic-engineering 0.6
+
+Improve static coverage on a fixed public corpus. Keep the twelve capabilities,
+bounded reads, conservative authority and portable runtime. No target commands,
+network access in discovery, automatic inheritance or widening of repair scope.
+
+- [x] Freeze the baseline and define evidence, regression and delivery criteria.
+- [x] Expose skipped paths and recognize workflows, checks and policy mechanisms.
+- [x] Connect parent evidence to consumers, support scoped investigation and separate queue stages.
+- [x] Check the safety boundary and replay the pinned examples and fault controls.
+- [x] Verify both Python versions, package checks and review the public diff.
+
 ## Start new projects with agentic-engineering 0.5
 
 Support an empty directory, an unborn Git branch and a documentation-only
