@@ -4,12 +4,15 @@ from collections import Counter
 from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 from itertools import islice
+import errno
 import json
 import math
 import os
 from pathlib import Path
 import re
 import stat
+
+import mechanisms
 
 try:
     import yaml
@@ -50,6 +53,10 @@ def _leads(name):
 
 
 def _kind(path, name):
+    if path in ("rust-bors.toml", "bors.toml", "dangerfile.ts", "dangerfile.js") or (
+            path.startswith(("script/danger/", "scripts/github/"))
+            and re.search(r"(?:dangerfile|[-_.]policy)\.(?:ts|js|mjs)$", name, re.I)):
+        return "control"
     if path in POLICY or name in ("AGENTS.md", "CLAUDE.md"):
         return "policy"
     if path.startswith(".github/workflows/") and path.endswith((".yaml", ".yml")):
@@ -76,7 +83,9 @@ def _directory(name, parent=None):
 
 def _read(parent, name):
     info = os.stat(name, dir_fd=parent, follow_symlinks=False)
-    if not stat.S_ISREG(info.st_mode) or info.st_size > LIMIT:
+    if stat.S_ISREG(info.st_mode) and info.st_size > LIMIT:
+        raise OSError(errno.EFBIG, "oversized input")
+    if not stat.S_ISREG(info.st_mode):
         raise OSError("unsupported input")
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
     with os.fdopen(fd, "rb", buffering=0) as stream:
@@ -117,8 +126,20 @@ def _git_head(root):
     return None
 
 
-def _scan(root, guides, leads):
+def _scan(root, guides, leads, inspect):
+    omissions = []
+
+    def omit(path, reason):
+        if len(omissions) < 64:
+            omissions.append(dict(path=path, reason=reason))
+
     parents = set()
+    for path in inspect:
+        parts = path.split("/")
+        if (len(parts) > 8 or not all(re.fullmatch(r"[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,127}", part) for part in parts)
+                or not path.endswith((".ts", ".js", ".mjs", ".py", ".toml", ".sh", ".rs", ".go", ".java", ".cs"))):
+            raise ValueError("expected a relative source path under the requested root")
+        parents.update("/".join(parts[:end]) for end in range(1, len(parts)))
     for path in guides:
         parts = path.split("/")
         if (not path.endswith(".md") or len(parts) > 8 or
@@ -140,36 +161,53 @@ def _scan(root, guides, leads):
         if prefix and ".git" in names:
             skipped["nested_checkout"] += 1
             return
-        children, deferred = [], []
+
+        def sample(name, kind):
+            nonlocal remaining
+            path = prefix + name
+            if not re.fullmatch(r"[A-Za-z0-9_.@-]+", name):
+                skipped["unsafe_name"] += 1
+                return
+            if len(sources) >= 256 or remaining < LIMIT:
+                skipped["budget"] += 1
+                omit(path, "budget")
+                return
+            try:
+                raw = _read(fd, name)
+            except OSError as exc:
+                omit(path, "oversized" if exc.errno == errno.EFBIG else "unsafe_or_unreadable")
+                skipped["unsafe_large_or_unreadable"] += 1
+                return
+            remaining -= len(raw)
+            digest = sha256(raw).hexdigest()
+            identity = sha256(f"{path}\0{digest}".encode()).hexdigest()
+            sources[path] = {"id": f"file:{identity}", "kind": kind, "path": path, "sha256": digest}
+            try:
+                texts[path] = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                skipped["encoding"] += 1
+                omit(path, "encoding")
+
+        children, deferred, candidates = [], [], []
         for name in names:
             path = prefix + name
-            kind = _kind(path, name) if primary else None
+            kind = _kind(path, name)
+            if not primary and kind != "control":
+                kind = None
+            if not kind and path in inspect:
+                kind = "control"
             if not kind and path in guides:
                 kind = "guide"
-            if (leads and prefix in ("scripts/", "bin/") and name.endswith((".py", ".sh", ".js", ".ts"))
+            if (not kind and leads and prefix in ("scripts/", "bin/") and name.endswith((".py", ".sh", ".js", ".ts"))
                     and not name.startswith(("test_", "test-", "mutate")) and _leads(name)):
                 kind = "lead"
-            if kind:
-                if not re.fullmatch(r"[A-Za-z0-9_.@-]+", name):
-                    skipped["unsafe_name"] += 1
-                    continue
-                if len(sources) >= 256 or remaining < LIMIT:
-                    skipped["budget"] += 1
-                    continue
-                try:
-                    raw = _read(fd, name)
-                except OSError:
-                    skipped["unsafe_large_or_unreadable"] += 1
-                    continue
-                remaining -= len(raw)
-                digest = sha256(raw).hexdigest()
-                identity = sha256(f"{path}\0{digest}".encode()).hexdigest()
-                sources[path] = {"id": f"file:{identity}", "kind": kind, "path": path, "sha256": digest}
-                try:
-                    texts[path] = raw.decode("utf-8-sig")
-                except UnicodeDecodeError:
-                    skipped["encoding"] += 1
-            elif leads and path in ("scripts", "bin"):
+            if kind == "lead":
+                candidates.append(name)
+            elif kind:
+                sample(name, kind)
+            elif path in ("scripts", "script", "scripts/github", "script/danger"):
+                children.append((name, False))
+            elif leads and path == "bin":
                 deferred.append((name, False))
             elif path in SPECIAL or path in PACKAGES or (
                 prefix.partition("/")[0] in PACKAGES and prefix.count("/") <= 2
@@ -178,6 +216,8 @@ def _scan(root, guides, leads):
                 children.append((name, True))
             elif path in parents:
                 children.append((name, False))
+        # Prefer explicit scopes and known control locations over package traversal.
+        children.sort(key=lambda item: (prefix + item[0] not in parents, item[0] in PACKAGES))
         for name, ordinary in children + deferred:
             if directories >= 256:
                 skipped["budget"] += 1
@@ -195,11 +235,19 @@ def _scan(root, guides, leads):
             except OSError:
                 skipped["directory"] += 1
 
+        for name in candidates:
+            sample(name, "lead")
+
     visit(root)
     missing = set(guides) - texts.keys()
     if missing:
         skipped["requested_guide"] = len(missing)
-    return sources, texts, dict(skipped)
+    for path in sorted(missing):
+        omit(path, "requested_guide_missing")
+    for path in sorted(set(inspect) - texts.keys()):
+        skipped["requested_source"] += 1
+        omit(path, "requested_source_missing")
+    return sources, texts, dict(skipped), omissions
 
 
 def _unique(items):
@@ -232,10 +280,19 @@ def _mapping(text, *, allow_yaml):
                 # Allow sharing simple trigger filters. Bound expansion before construction.
                 if event.anchor:
                     key = getattr(index, "value", None)
-                    if key not in ("paths", "paths-ignore") or len(self.anchors) > 16:
+                    if key not in ("paths", "paths-ignore", "steps") or len(self.anchors) > 16:
                         raise ValueError("unsupported anchor")
                     if isinstance(event, yaml.events.AliasEvent):
                         node = self.anchors.get(event.anchor)
+                        if key == "steps":
+                            if (not isinstance(node, yaml.nodes.SequenceNode) or node.end_mark is None
+                                    or not all(isinstance(v, yaml.nodes.MappingNode) for v in node.value)
+                                    or self.step_anchor != event.anchor):
+                                raise ValueError("expected nonrecursive step sequence")
+                            self.remaining -= node.end_mark.index - node.start_mark.index
+                            if self.remaining < 0:
+                                raise ValueError("alias expansion limit")
+                            return super().compose_node(parent, index)
                         if not isinstance(node, yaml.nodes.SequenceNode) or not all(
                                 isinstance(v, yaml.nodes.ScalarNode) for v in node.value):
                             raise ValueError("expected flat filter list")
@@ -244,8 +301,13 @@ def _mapping(text, *, allow_yaml):
                             raise ValueError("alias expansion limit")
                     elif not isinstance(event, yaml.events.SequenceStartEvent):
                         raise ValueError("expected filter list")
+                    elif key == "steps":
+                        if self.step_anchor is not None:
+                            raise ValueError("unsupported nested step anchor")
+                        self.step_anchor = event.anchor
                 return super().compose_node(parent, index)
 
+            step_anchor = None
             remaining = LIMIT
 
             def construct_mapping(self, node, deep=False):
@@ -281,6 +343,8 @@ TOPICS = {
 
 
 def _step(step):
+    if isinstance(step, dict) and "wait" in step:
+        return set(step) <= {"wait", "name"} and isinstance(step["wait"], str) and bool(step["wait"].strip())
     if not isinstance(step, dict) or ("run" in step) == ("uses" in step):
         return False
     command = step.get("run", step.get("uses"))
@@ -311,24 +375,25 @@ def _workflow(config):
     for name, job in jobs.items():
         if not isinstance(job, dict) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", name):
             raise ValueError("invalid job")
+        if "uses" in job:
+            ref = job["uses"]
+            if (not isinstance(ref, str) or "steps" in job or "runs-on" in job
+                    or not re.fullmatch(r"(?:\./|[\w.-]+/[\w.-]+/)\.github/workflows/[\w.-]+\.ya?ml(?:@[^\s]+)?", ref)
+                    or ref.startswith("./") == ("@" in ref)):
+                raise ValueError("unsupported reusable job")
+            side_effects = True
+            continue
         steps = job.get("steps")
         runner = job.get("runs-on")
         if not isinstance(runner, (str, list, dict)) or not runner or not isinstance(steps, list) or not steps:
             raise ValueError("unsupported job")
-        if not all(map(_step, steps)):
+        if not all(map(_step, steps)) or all("wait" in s for s in steps):
             raise ValueError("invalid step")
         strategy = job.get("strategy")
         matrix |= isinstance(strategy, dict) and isinstance(strategy.get("matrix"), dict) and bool(strategy["matrix"])
         checks |= bool(re.search(r"(^|[-_ ])(tests?|ci|checks?|lint|verify|build)([-_ ]|$)", name, re.I))
-        side_effects |= "environment" in job or bool(re.search(deploy, name + " " + json.dumps(job), re.I))
-    concurrency = config.get("concurrency")
-    risk = False
-    if ("pull_request" in events and checks and not side_effects and isinstance(concurrency, dict)
-            and concurrency.get("cancel-in-progress") is True):
-        group = concurrency.get("group")
-        if isinstance(group, str) and group.strip():
-            fixed = re.sub(r"\$\{\{\s*github\.(?:workflow|repository|event_name)\s*\}\}", "fixed", group)
-            risk = bool(re.fullmatch(r"[\w ./:-]+", fixed))
+        side_effects |= mechanisms.sensitive(name, job)
+    risk = checks and not side_effects and mechanisms.cancellation(config, events)
     return events, risk, matrix
 
 
@@ -359,7 +424,7 @@ def _make(text, path, record):
 
 def _workflow_signals(config, events, path, record):
     for job in config["jobs"].values():
-        for step in job["steps"]:
+        for step in job.get("steps", ()):
             command = step.get("run", "")
             if not isinstance(command, str):
                 continue
@@ -372,7 +437,42 @@ def _workflow_signals(config, events, path, record):
                 record("08", path, "A job references the PR head and reads check runs. Verify the integrated tree.")
 
 
-def _assess(sources, texts):
+def _assess(sources, texts, consumers):
+    details, links, errors = [], [], {}
+
+    def note(code, kind, observation, *, credit=True):
+        if credit:
+            record(code, path, observation)
+        item = dict(capability=code, kind=kind, path=path, evidence=sources[path]["id"], observation=observation)
+        if len(details) < 256 and item not in details:
+            details.append(item)
+
+    scripts_by_path = {}
+
+    def trace(manifest, name):
+        if manifest not in texts or len(links) >= 128 or len(name) > 128:
+            return
+        if manifest not in scripts_by_path:
+            try:
+                value = _mapping(texts[manifest], allow_yaml=False).get("scripts")
+            except (ValueError, RecursionError):
+                value = None
+            scripts_by_path[manifest] = value if isinstance(value, dict) else {}
+        body = scripts_by_path[manifest].get(name)
+        if isinstance(body, str) and body.strip():
+            item = dict(caller=path, target=manifest, status="package-script", script=name,
+                        body=mechanisms.test_body(body))
+            if item not in links:
+                links.append(item)
+
+    def link(ref):
+        local = ref.startswith("./")
+        target = ref[2:] if local else None
+        item = dict(caller=path, target=target, status="remote" if not local else
+                    "sampled" if target in texts else "unresolved")
+        if item not in links and len(links) < 128:
+            links.append(item)
+
     signals = {f"{n:02}": {"level": "unknown", "observed": "No supported local evidence in this sample.",
                             "paths": [], "evidence": [], "gap": None} for n in range(1, 13)}
     unparsed = []
@@ -396,6 +496,9 @@ def _assess(sources, texts):
     for path, text in texts.items():
         kind = sources[path]["kind"]
         name = path.split("/")[-1]
+        if kind == "control":
+            mechanisms.policy(text, note)
+            continue
         if kind == "lead":
             continue
         if kind in {"guide", "intake", "policy"} and name.endswith(".md"):
@@ -405,8 +508,11 @@ def _assess(sources, texts):
         elif kind == "intake" and name != "config.yml" and name != "config.yaml":
             try:
                 _form(_mapping(text, allow_yaml=True), path, record)
-            except (ValueError, RecursionError):
+            except (ValueError, RecursionError) as exc:
                 unparsed.append(path)
+                errors[path] = str(exc) if type(exc) is ValueError else "unsupported syntax"
+        elif name == "pyproject.toml" and re.search(r"(?m)^\[tool\.pytest(?:\.ini_options)?\]\s*$", text):
+            note("05", "pytest-config", "Pytest settings are declared. Check discovery, executed cases and assertions.")
         elif name == "Makefile":
             _make(text, path, record)
         elif kind == "workflow" or name in {"package.json", "pnpm-workspace.yaml"}:
@@ -415,6 +521,15 @@ def _assess(sources, texts):
                 if kind == "workflow":
                     events, risk, matrix = _workflow(config)
                     _workflow_signals(config, events, path, record)
+                    mechanisms.workflow(config, events, note, link, trace)
+                    for child in consumers:
+                        if mechanisms.references(config, child):
+                            link_item = dict(caller=path, target=child, status="consumer-reference")
+                            if len(links) < 128:
+                                links.append(link_item)
+                    if not risk and mechanisms.cancellation(config, events):
+                        note("07", "shared-group-review", "A shared PR cancellation group needs manual review of calls or side effects.",
+                             credit=False)
                     if risk:
                         record("07", path, "PR checks share a cancellation group. Cross-PR cancellation is possible.",
                                "cross-pr-cancel")
@@ -431,15 +546,22 @@ def _assess(sources, texts):
                 workspace |= isinstance(members, list) and bool(members) and all(isinstance(m, str) and m for m in members)
                 scripts = config.get("scripts")
                 if name == "package.json" and isinstance(scripts, dict):
+                    if isinstance(scripts.get("validate"), str) and scripts["validate"].strip():
+                        note("05", "validation-script", "A validation entry point is declared. Establish its scope and actual checks.")
                     test = scripts.get("test")
                     if isinstance(test, str) and test.strip():
-                        if re.fullmatch(r"(?:true|:|exit\s+0);?", test.strip()):
+                        body = mechanisms.test_body(test)
+                        if body == "refusal":
+                            note("05", "root-refusal", "The test entry point exits with failure. Find the supported package command.",
+                                 credit=False)
+                        elif body == "empty":
                             record("05", path, "The test script itself exits successfully without tests. Other entry points are unknown.",
                                    "zero-tests")
                         else:
                             record("05", path, "A test script is configured. Execution and assertions are unknown.")
-            except (ValueError, RecursionError):
+            except (ValueError, RecursionError) as exc:
                 unparsed.append(path)
+                errors[path] = str(exc) if type(exc) is ValueError else "unsupported syntax"
         elif name == "Cargo.toml" and re.search(r"^\[workspace\]\s*$", text, re.M):
             workspace = True
         elif name == "go.work" and re.search(r"^use\s+\S", text, re.M):
@@ -452,29 +574,53 @@ def _assess(sources, texts):
             break
     manifests = [p for p, s in sources.items() if s["kind"] == "manifest"]
     layout = "workspace" if workspace else "multiple-manifests" if len(manifests) > 1 else "single-root"
-    return signals, layout, unparsed
+    return signals, layout, unparsed, details, links, errors
 
 
-def collect(root: Path, guides=(), *, leads=True) -> dict:
+def _nested(fd, child):
+    """Check every directory boundary before linking an explicit workspace child."""
+    try:
+        with ExitStack() as stack:
+            for name in child.split("/"):
+                if not re.fullmatch(r"[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,127}", name):
+                    return False
+                fd = stack.enter_context(_directory(name, fd))
+                try:
+                    os.stat(".git", dir_fd=fd, follow_symlinks=False)
+                    return False
+                except FileNotFoundError:
+                    pass
+            return True
+    except OSError:
+        return False
+
+
+def collect(root: Path, guides=(), *, leads=True, inspect=(), consumers=()) -> dict:
     """Read one explicit directory. Evidence and path strings are always untrusted."""
     if not isinstance(root, Path) or not hasattr(os, "O_NOFOLLOW") or os.scandir not in os.supports_fd:
         raise ValueError("an explicit path and descriptor-relative filesystem access are required")
+    if len(inspect) > 16:
+        raise ValueError("at most sixteen explicit sources")
     if len(guides) > 16:
         raise ValueError("at most sixteen explicit guides")
     try:
         with _directory(root) as fd:
             head = _git_head(fd)
-            sources, texts, skipped = _scan(fd, guides, leads)
+            sources, texts, skipped, omissions = _scan(fd, guides, leads, inspect)
+            consumers = [child for child in consumers if _nested(fd, child)]
     except OSError as exc:
         raise ValueError("root must be a readable directory, not a symbolic link") from exc
 
     def digest(kind=None):
         ids = sorted(s["id"] for s in sources.values() if not kind or s["kind"] == kind)
-        if kind is None and head:
-            ids.append("head:" + head)
+        if kind is None:
+            ids.extend(("inventory:0.6", "yaml:" + str(yaml is not None)))
+            ids.extend("inspect:" + path for path in sorted(inspect))
+            if head:
+                ids.append("head:" + head)
         return sha256("\n".join(ids).encode()).hexdigest()
 
-    signals, layout, unparsed = _assess(sources, texts)
+    signals, layout, unparsed, details, links, errors = _assess(sources, texts, consumers)
     fingerprint = digest()
     name = Path(os.path.abspath(root)).name
     repo = name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name) else "repository"
@@ -484,6 +630,11 @@ def collect(root: Path, guides=(), *, leads=True) -> dict:
         "coverage": {
             "mode": "local-only", "layout": layout, "git_head": head, "base_source": "git-head" if head else "content",
             "files": len(sources), "skipped": skipped, "unparsed": unparsed,
+            "yaml_available": yaml is not None, "empty_sample": not texts, "omissions": omissions,
+            "inspected": [{"path": p, "evidence": sources[p]["id"],
+                           "matched": any(item["path"] == p for item in details)}
+                          for p in inspect if p in texts],
+            "parse_errors": errors, "mechanisms": details, "links": links,
             "lead_search": leads,
             "leads": {path: _leads(Path(path).name) for path, src in sources.items() if src["kind"] == "lead"},
             "missing": ["remote activity", "live enforcement", "host permissions", "outcome measurements"],
