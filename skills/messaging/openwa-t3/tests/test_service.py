@@ -12,6 +12,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import service
 
 
+class ManagerFailures(unittest.TestCase):
+    @patch.object(service.subprocess, "run")
+    def test_unknown_service_is_distinct_from_failed_query(self, run):
+        run.return_value = MagicMock(returncode=113, stderr=f'Could not find service "{service.LABEL}"'.encode())
+        self.assertIsNone(service._run("launchctl", "print", "target", allow_missing_service=True))
+        for code in (1, 113):
+            run.return_value = MagicMock(returncode=code, stderr=b"Cannot access domain")
+            with self.assertRaises(service.bridge.SetupError):
+                service._run("launchctl", "print", "target", allow_missing_service=True)
+
+
 class ServiceTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
@@ -51,6 +62,12 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.run.call_args.args[1], "bootstrap")
         service.main(["stop"])
         self.assertEqual(self.run.call_args.args[1], "bootout")
+        self.run.side_effect = service.bridge.SetupError("Cannot access domain")
+        for action in ("stop", "uninstall"):
+            with self.assertRaises(service.bridge.SetupError):
+                service.main([action])
+            self.assertTrue(self.plist.exists())
+        self.run.side_effect = None
         self.run.return_value = None
         service.main(["uninstall"])
         self.assertFalse(self.plist.exists())

@@ -200,11 +200,13 @@ until the pilot starts. Never point a new ledger at old history.
 
 ```sh
 CONFIG="$STATE/config.json"
-"$PYTHON" -I scripts/setup.py check "$STATE"
+"$PYTHON" -I scripts/setup.py check "$STATE" --require-scope
 "$PYTHON" -I scripts/project.py check "$CONFIG"
 ```
 
-An empty chat can pass the read but cannot authorize delivery. Ask a
+For an empty new chat, `check` without `--require-scope` reports connectivity
+and a warning. Never gate activation on that exit code. The strict command
+above must fail until it can observe the chat. Ask a
 participant for a message, then repeat both checks. Expect `scopeObserved` true. A successful read does
 not verify reply permission or delivery. Keep the key file owner-only
 (0600) and directory private (0700). The state contains plaintext credentials.

@@ -64,7 +64,7 @@ Do not paste logs, manager output or configuration into a thread.
 
    ```sh
    "$PY" -I scripts/setup.py service status --state "$STATE"
-   "$PY" -I scripts/setup.py check "$STATE"
+   "$PY" -I scripts/setup.py check "$STATE" --require-scope
    "$PY" -I scripts/project.py check "$STATE/config.json"
    ```
 

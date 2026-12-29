@@ -15,7 +15,9 @@ Ask in the owner's language before preparing a file or answering prompts.
   the exact linked account ID when supported. **All** lets T3 decide on
   every text, with more exposure and potential model costs. Confirm
   participant consent for the chosen scope.
-- Read attachments as context for questions? **No** by default.
+- Read this chat's history since activation, including unrelated messages,
+  photos, documents, stickers, voice notes, audio and video, for each
+  question? **No** by default. This is what enabling inbox permits.
   Ask separately whether attachments can start a request. In all mode
   even a voice note with no caption can then wake T3. Sending approved
   files is another separate choice, also **no** by default.

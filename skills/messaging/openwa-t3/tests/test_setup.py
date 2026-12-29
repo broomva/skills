@@ -37,8 +37,8 @@ class Wizard(unittest.TestCase):
             mock.start()
             self.addCleanup(mock.stop)
 
-    def command(self, action="init"):
-        argv = ["setup.py", action, str(self.root)]
+    def command(self, action="init", *flags):
+        argv = ["setup.py", action, str(self.root), *flags]
         if action == "init":
             argv += ["--input", str(self.path)]
         with patch.object(sys, "argv", argv), patch.object(sys, "stdin", io.StringIO()), \
@@ -67,11 +67,25 @@ class Wizard(unittest.TestCase):
             self.assertEqual(stat.S_IMODE((self.root / kind).stat().st_mode), 0o700)
         self.assertFalse(bridge.load(self.root / "plan.json")["t3"]["enabled"])
         self.assertNotIn(DATA["key"], json.dumps(config))
+        self.assertIsNone(self.command("check", "--require-scope"))
         self.rows.clear()
+        with self.assertRaisesRegex(bridge.SetupError, "scope is unproven"):
+            self.command("check", "--require-scope")
         self.assertIsNone(self.command("check"))
         self.assertIn("scope is unproven", self.output.getvalue())
         with self.assertRaisesRegex(bridge.SetupError, "exists"):
             self.command()
+
+    def test_interactive_inbox_consent(self):
+        argv = ["setup.py", "init", str(self.root)]
+        with patch.object(sys, "argv", argv), patch.object(sys, "stdin") as terminal, patch.object(setup, "configure"), \
+                patch.object(os, "umask"), patch.object(setup.getpass, "getpass", return_value="dummy"), \
+                patch("builtins.input", side_effect=["example", "12345@lid", "", "", "", "", ""]) as ask:
+            terminal.isatty.return_value = True
+            setup.main()
+        prompt = ask.call_args_list[5].args[0]
+        for term in ("history", "unrelated messages", "voice notes", "audio", "video"):
+            self.assertIn(term, prompt)
 
     def test_no_proof_bypass(self):
         message = self.challenge()

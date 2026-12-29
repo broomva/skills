@@ -77,13 +77,16 @@ def _verify(path, home, gateway, mac):
              "This service file was modified or is unmanaged. Inspect it privately.")
 
 
-def _run(*args, optional=False):
+def _run(*args, allow_missing_service=False):
     # Manager status output can include environment variables. Never forward it.
     try:
-        result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=90)
+        result = subprocess.run(args, capture_output=True, timeout=90)
     except (OSError, subprocess.TimeoutExpired):
         raise bridge.SetupError("Service manager unavailable. Check your login session and user services.") from None
-    if result.returncode and optional:
+    # launchctl print exits 113 for an absent service. A missing GUI domain,
+    # permissions failure or other manager error must leave the plist intact.
+    if (allow_missing_service and result.returncode == 113
+            and f'Could not find service "{LABEL}"'.encode() in result.stderr):
         return None
     _require(result.returncode == 0, "Service command failed. Inspect the user service privately.")
     return result.stdout
@@ -181,7 +184,7 @@ def main(argv):
             _run(*systemctl, "is-active", "--quiet", UNIT)
         return _status(args.state)
     if mac:
-        if _run(launch, "print", target, optional=True) is not None:
+        if _run(launch, "print", target, allow_missing_service=True) is not None:
             _run(launch, "bootout", target)
     else:
         _run(*systemctl, "disable", "--now", UNIT)

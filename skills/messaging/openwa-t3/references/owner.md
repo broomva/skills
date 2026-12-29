@@ -16,6 +16,8 @@ your language. You can stop at the practice step without linking a phone.
   mentions anywhere, or let the agent consider every text. Broader access
   can cost more and sends more conversation to the model. Choose whether
   to include your own messages, changes to the brief, and files separately.
+  Inbox access includes unrelated messages and media such as voice notes
+  and videos from this chat since activation.
 - [ ] **Connect privately.** Sign in locally, protect the admin key, scan
   the QR yourself and grant access to only the chosen session and chat.
   Have another participant send the verification phrase. Share the signing
@@ -42,7 +44,9 @@ No le pases claves, enlaces privados ni códigos QR por el chat.
 - [ ] Elige si debe responder cuando el nombre va al inicio, cuando aparece
   en cualquier parte o cuando el agente lo considere útil. La última opción
   comparte más mensajes y puede costar más. Decide por separado si podrá
-  leer archivos, enviarlos, contestarte a ti y aceptar cambios desde tu celular.
+  leer el historial de ese chat desde la activación (incluidos otros
+  mensajes, audios y videos), enviar archivos, contestarte a ti y aceptar
+  cambios desde tu celular.
 - [ ] Protege la clave de administración, escanea tú el QR y limita la
   conexión al chat elegido. Pide que alguien envíe la frase de verificación.
 - [ ] Autoriza la activación. Comprueba una respuesta citada en el celular.

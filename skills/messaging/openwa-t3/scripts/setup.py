@@ -171,7 +171,10 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("doctor", help="check the local gateway without a key or phone")
     sub.add_parser("service", help="manage the optional gateway service")
-    sub.add_parser("check").add_argument("directory", type=Path)
+    check = sub.add_parser("check")
+    check.add_argument("directory", type=Path)
+    check.add_argument("--require-scope", action="store_true",
+                       help="fail on an empty read before activation or recovery")
     init = sub.add_parser("init")
     init.add_argument("directory", type=Path)
     init.add_argument("--input", type=Path, help="private JSON file for two-step participant verification")
@@ -190,8 +193,11 @@ def main():
         if any(settings[k] != config[k] for k in ("chat", "session")):
             raise bridge.SetupError("Scope mismatch. Keep delivery disabled.")
         if not verify(settings):
-            print("Warning: history is empty. Read succeeded but scope is unproven. "
-                  "Keep delivery disabled until a participant sends a message and both checks pass.")
+            warning = ("History is empty. Read succeeded but scope is unproven. "
+                       "Keep delivery disabled until a participant sends a message and both checks pass.")
+            if args.require_scope:
+                raise bridge.SetupError(warning)
+            print("Warning:", warning)
             return
         print("Tool discovery and scoped history read passed. Delivery remains unverified.")
         return
@@ -212,7 +218,8 @@ def main():
     mention = None
     if mode == "mention":
         mention = input("Linked account ID for @mentions (leave blank for keyword anywhere): ").strip() or None
-    inbox = _yes("Read photos and documents as context for questions?")
+    inbox = _yes("Read this chat's history since activation, including unrelated messages, "
+                 "photos, documents, stickers, voice notes, audio and video, for each question?")
     requests = inbox and _yes("Consider incoming attachments as requests too? In all mode this includes uncaptioned files.")
     outbox = _yes("Allow sending approved attachments to this chat?")
     warnings.simplefilter("error", getpass.GetPassWarning)
