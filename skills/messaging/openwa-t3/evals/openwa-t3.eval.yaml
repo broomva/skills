@@ -1,5 +1,7 @@
 lens: openwa-t3
 should_fire:
+  - "Set up OpenWA and the MCP bridge for T3 from scratch"
+  - "Instalar OpenWA desde cero para conectar WhatsApp con T3"
   - "/openwa-t3 for a project group"
   - "Connect WhatsApp to T3 using the existing bridge"
   - "The OpenWA webhook wakes up with no payload"

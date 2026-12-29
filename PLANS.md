@@ -135,6 +135,19 @@ and preservation decisions on scoped evidence.
 
 ## openwa-t3
 
+### First installation
+
+- [x] Check input types and required arguments before onboarding, and keep the
+  key as the last private write with recovery guidance for partial installs.
+
+- [x] Check the pinned OpenWA interface with an unpaired container. Verify the
+  MCP handshake, tool schemas and framed empty result without a phone.
+- [x] Provide a local-only Compose gateway, a two-tool stdio bridge and a
+  private setup flow. Preserve the existing project and external bridge contracts.
+- [x] Exercise a clean install, scope failures, restart and duplicate handling.
+  Run the offline suite and public repository checks. Leave pairing, real
+  message delivery and T3 activation to the consenting operator.
+
 - [x] Verify that interrupted history output leaves the final reply blocked.
 
 - [x] Reject linked work roots for outgoing files even without history access.
