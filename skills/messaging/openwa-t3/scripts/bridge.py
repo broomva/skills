@@ -98,7 +98,7 @@ def compatible(name, schema):
         order = props.get("orderBy")
         if not isinstance(order, dict) or not isinstance(order.get("enum"), list) or "timestamp" not in order["enum"]:
             return False
-        if set(required) - expected or "sessionId" not in required:
+        if set(required) - (expected - {"offset"}) or "sessionId" not in required:
             return False
     elif set(required) != expected:
         return False
@@ -116,6 +116,12 @@ def tools(key):
         matches = [t for t in selected if t["name"] == name]
         if len(matches) != 1 or not compatible(name, matches[0].get("inputSchema")):
             raise SetupError(f"Check {name} on OpenWA. Is MCP enabled with MCP_READONLY=false?")
+        # The relay supplies a narrower contract than OpenWA's full tool surface.
+        schema = matches[0]["inputSchema"]
+        required = TOOLS[name] - {"offset"}
+        matches[0]["inputSchema"] = dict(
+            type="object", additionalProperties=False, required=sorted(required),
+            properties={k: schema["properties"][k] for k in sorted(TOOLS[name])})
     return {"tools": selected}
 
 

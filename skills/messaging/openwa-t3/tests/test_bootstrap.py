@@ -162,6 +162,16 @@ class Bootstrap(unittest.TestCase):
             setup.verify(SETTINGS)
         self.assertEqual(self.server.sent, [])
 
+    def test_bridge_advertises_only_supported_arguments(self):
+        available = bridge.tools(SETTINGS["key"])["tools"]
+        listing, = [t["inputSchema"] for t in available if t["name"] == "MessageList"]
+        self.assertEqual(set(listing["properties"]), {"sessionId", "chatId", "limit", "offset"})
+        self.assertEqual(set(listing["required"]), {"sessionId", "chatId", "limit"})
+        self.assertFalse(listing["additionalProperties"])
+        self.server.schemas["MessageList"]["required"].append("offset")
+        with self.assertRaises(bridge.SetupError):
+            setup.verify(SETTINGS)
+
     def test_incompatible_reply_schema_stops_setup(self):
         good = schema("MessageReply")
         for change in ({"properties": list(good["properties"])},
