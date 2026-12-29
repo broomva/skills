@@ -12,6 +12,9 @@ import time
 import unittest
 from unittest.mock import patch
 
+if sys.version_info < (3, 10):
+    raise RuntimeError("This exercise requires Python 3.10+. Run sh scripts/python.sh to find it.")
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import bridge

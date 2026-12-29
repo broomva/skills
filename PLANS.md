@@ -1,5 +1,23 @@
 # PLANS.md
 
+## OpenWA pilot follow-up
+
+Keep the current signed, scoped text path compatible. No live account changes.
+Verify the 0.43.0 gateway contract and exercise local setup with synthetic
+data. Separate explicit permission for broader input, files and persistence.
+
+- [x] Resolve Python, verify chat identity unattended, surface choices and
+  actionable diagnostics, and give owners a short first-run checklist.
+- [x] Verify message and key contracts, bounded attachment handling, quiet
+  decisions, scope and cutoff behavior, keeping text-only defaults.
+- [x] Cover service lifecycle and recovery without starting an account.
+- [x] Run offline tests, installed-skill rehearsal and catalog checks.
+
+
+The offline suite passed on Python 3.10, 3.12 and 3.14. A fresh install
+matched the source and passed the disposable OpenWA contract test. Keep
+service registration, account pairing and real delivery out of CI.
+
 ## Use one execution engine in agentic-engineering 0.7
 
 Keep discovery, planning, proposals and proof checks usable offline. Move
