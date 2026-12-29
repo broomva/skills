@@ -14,6 +14,7 @@ import time
 
 WINDOW = 900
 MARKER = "↩ "
+ATTACHMENTS = ("image", "video", "audio", "voice", "document", "sticker", "location", "contact")
 LIMIT = 100
 
 
@@ -40,12 +41,27 @@ def unix_seconds(value):
 
 def validate(c):
     required = {"session", "chat", "keyword", "owner", "bridge", "since"}
-    if not isinstance(c, dict) or set(c) != required or type(c["owner"]) is not bool:
+    optional = {"mode", "mentionId", "ownerUpdates", "attachmentRequests"}
+    if isinstance(c, dict) and c.get("mode") == "all" and "keyword" not in c:
+        required.remove("keyword")
+    if not isinstance(c, dict) or not required <= c.keys() <= required | optional or type(c["owner"]) is not bool:
+        raise ValueError
+    mode = c.get("mode", "keyword")
+    if mode not in ("keyword", "mention", "all"):
+        raise ValueError
+    if any(type(c.get(k, False)) is not bool for k in ("ownerUpdates", "attachmentRequests")):
+        raise ValueError
+    if c.get("ownerUpdates") and not c["owner"]:
+        raise ValueError
+    if "mentionId" in c and (mode != "mention" or not isinstance(c["mentionId"], str)
+            or not re.fullmatch(r"[0-9]{5,}@(c\.us|lid|s\.whatsapp\.net)", c["mentionId"])):
         raise ValueError
     if not all(isinstance(c[k], str) and c[k].strip() == c[k] and c[k]
-               for k in ("chat", "session", "keyword")):
+               for k in ("chat", "session")):
         raise ValueError
-    if not re.fullmatch(r"[\w-]{2,40}", c["keyword"]) or not unix_seconds(c["since"]):
+    if "keyword" in c and (not isinstance(c["keyword"], str) or not re.fullmatch(r"[\w-]{2,40}", c["keyword"])):
+        raise ValueError
+    if not unix_seconds(c["since"]):
         raise ValueError
     if not isinstance(c["bridge"], list) or not c["bridge"] or not all(
             isinstance(v, str) and v for v in c["bridge"]) or not Path(c["bridge"][0]).is_absolute():
@@ -55,11 +71,15 @@ def validate(c):
 
 def plan(c):
     events = ["message.received"]
+    kinds = ["text", *ATTACHMENTS] if c.get("attachmentRequests") else ["text"]
+    mode = c.get("mode", "keyword")
     conditions = [
         dict(field="chatId", operator="is", value=[c["chat"]]),
-        dict(field="type", operator="is", value=["text"]),
-        dict(field="body", operator="contains", value=c["keyword"], caseSensitive=False),
+        dict(field="type", operator="is", value=kinds),
     ]
+    # OpenWA 0.43 has no prefix operator or OR between different fields.
+    if mode != "all" and not c.get("mentionId"):
+        conditions.append(dict(field="body", operator="contains", value=c["keyword"], caseSensitive=False))
     if c["owner"]:
         events.append("message.sent")
     else:
@@ -75,6 +95,10 @@ def plan(c):
             dict(path="body.data.type", op="equals", value="text"),
             dict(path="body.data.id", op="exists"),
         ])
+    if len(kinds) > 1:
+        schedule["filters"][3] = dict(path="body.data.type", op="in", value=kinds)
+    if mode != "keyword":
+        schedule["dedupe"].update(coalesceKey="{{body.data.chatId}}", coalesceWindowSeconds=30)
     return dict(openwa=dict(events=events, filters=dict(conditions=conditions)),
                 t3=dict(bindToCurrentThread=True, freshSession=False, enabled=False,
                         schedule=schedule))
@@ -199,16 +223,34 @@ def valid_status(m):
                                  and re.fullmatch(r"[a-z][a-z0-9_-]*", m["status"]) is not None)
 
 
+def addressed(c, body):
+    mode = c.get("mode", "keyword")
+    if mode == "all":
+        return True
+    if mode == "mention":
+        if c["keyword"].casefold() in body.casefold():
+            return True
+        # Stored rows omit mentionedIds in 0.43. A visible token is a routing hint only.
+        if c.get("mentionId"):
+            number = c["mentionId"].split("@")[0]
+            return bool(re.search(r"(?<!\w)@" + number + r"(?!\w)", body))
+        return False
+    return bool(re.match(re.escape(c["keyword"]) + r"(?:[\s,:.!?¿¡]|$)", body, re.I))
+
+
 def eligible(c, m, now):
     body, mid, stamp = (m.get(k) for k in ("body", "waMessageId", "timestamp"))
-    directions = ("incoming", "outgoing") if c["owner"] else ("incoming",)
+    attachment = c.get("attachmentRequests") and m.get("type") in ATTACHMENTS
+    if attachment and body is None:
+        body = ""
+    directions = ("incoming", "outgoing") if c["owner"] and not attachment else ("incoming",)
     return (m.get("chatId") == c["chat"] and m.get("sessionId") == c["session"]
-            and m.get("type") == "text" and m.get("direction") in directions
+            and (m.get("type") == "text" or bool(attachment)) and m.get("direction") in directions
             and valid_status(m) and m.get("status") != "revoked" and unix_seconds(stamp)
             and max(c["since"], now - WINDOW) <= stamp <= now
             and isinstance(mid, str) and 0 < len(mid) <= 256
             and isinstance(body, str) and not body.startswith(MARKER)
-            and bool(re.match(re.escape(c["keyword"]) + r"(?:[\s,:.!?¿¡]|$)", body, re.I)))
+            and (attachment or bool(body.strip())) and addressed(c, body))
 
 
 def digest(c, mid):
@@ -216,7 +258,9 @@ def digest(c, mid):
 
 
 def question_version(c, m):
-    fields = [c["session"], c["chat"], m["waMessageId"], m["direction"], m["timestamp"], m["body"]]
+    fields = [c["session"], c["chat"], m["waMessageId"], m["direction"], m["timestamp"], m.get("body")]
+    if m.get("type") != "text":
+        fields.extend([m.get("type"), m.get("mediaPath"), m.get("metadata")])
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
@@ -253,6 +297,8 @@ def run(c, db, action, item=None, transport=call):
     validate(c)
     if action == "plan":
         return plan(c)
+    if action != "check" and (c.get("mode", "keyword") != "keyword" or c.get("attachmentRequests")):
+        raise ValueError("Use the project runner for advanced routing")
     if action not in ("check", "pending", "reply"):
         raise ValueError
     rows = transport(c, "MessageList", limit=LIMIT)["messages"]

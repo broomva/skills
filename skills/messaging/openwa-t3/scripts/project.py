@@ -6,15 +6,13 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
-import stat
 import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import media
 import relay
-
-IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
-DOCUMENTS = {".html", ".pdf", ".xlsx", ".csv", ".txt", ".docx", ".pptx"}
+from media import artifact
 
 
 def chunks(text, size=2200):
@@ -43,13 +41,74 @@ def history(c, floor, transport):
         offset += len(batch)
 
 
-def active(c, row, now):
-    # The private activation cutoff governs discovery. Work has no reply deadline.
-    return row["timestamp"] <= now and relay.eligible(c, row, row["timestamp"])
+def active(c, row, now, db=None):
+    # Explicit promotions apply only to one exact version and never relax scope.
+    if row["timestamp"] > now:
+        return False
+    if relay.eligible(c, row, row["timestamp"]):
+        return True
+    if db is None or not _missed(c, row, now):
+        return False
+    return bool(db.execute("SELECT 1 FROM promotions WHERE v=?", (relay.question_version(c, row),)).fetchone())
+
+
+def _missed(c, row, now):
+    return (c.get("mode", "keyword") == "keyword" and row["type"] == "text"
+            and row["direction"] == "incoming" and not relay.eligible(c, row, now)
+            and relay.eligible(dict(c, mode="mention"), row, now))
+
+
+def _audit(db, c, event, version=""):
+    db.execute("INSERT INTO activity VALUES (?,?,?,?)",
+               (relay.digest(c, ""), int(time.time()), event, version))
+
+
+def _prepare(db):
+    with db:
+        db.execute("CREATE TABLE IF NOT EXISTS activity (scope TEXT, stamp INTEGER, event TEXT, version TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS promotions (v TEXT PRIMARY KEY)")
+        db.execute("CREATE INDEX IF NOT EXISTS activity_by_scope ON activity(scope,stamp)")
+
+
+def promote(c, db, transport=relay.call):
+    """Private owner terminal only. Select a recent incoming mention, never send here."""
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise PermissionError
+    now = int(time.time())
+    candidates = history(c, max(c["since"], now - relay.WINDOW), transport)
+    choices = [m for m in candidates.values() if _missed(c, m, now)]
+    if not choices:
+        print("No recent incoming mentions outside the queue.")
+        return
+    for number, row in enumerate(choices, 1):
+        print(number, row["timestamp"], ascii(row["body"]))
+    choice = input("Owner approval: enter one number to queue that exact message, or Enter to cancel. ")
+    if not choice:
+        return
+    if not choice.isdecimal() or not 1 <= int(choice) <= len(choices):
+        raise ValueError
+    version = relay.question_version(c, choices[int(choice) - 1])
+    with db:
+        db.execute("INSERT OR IGNORE INTO promotions VALUES (?)", (version,))
+        _audit(db, c, "promoted", version)
+    print("Approval recorded. Run pending now to recheck eligibility and prepare a reply.")
+
+
+def silence(c, db, item):
+    if not isinstance(item, dict) or set(item) != {"message_id", "version"}:
+        return "rejected"
+    key = relay.digest(c, item["message_id"])
+    with db:
+        if not db.execute("UPDATE jobs SET state='silent' WHERE k=? AND v=? AND state='open'",
+                          (key, item["version"])).rowcount:
+            return "rejected"
+        _audit(db, c, "silent", item["version"])
+    return "silent"
 
 
 def queue(c, db, transport=relay.call):
     relay.validate(c)
+    _prepare(db)
     with db:
         db.execute("CREATE TABLE IF NOT EXISTS jobs (k TEXT PRIMARY KEY, v TEXT, stamp INTEGER, state TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS updates (k TEXT, v TEXT, fingerprint TEXT, PRIMARY KEY(k,v,fingerprint))")
@@ -61,10 +120,12 @@ def queue(c, db, transport=relay.call):
     start = max(c["since"], last[0] - relay.WINDOW if last else c["since"])
     rows = history(c, min(start, oldest or start), transport)
     result = []
+    recent = []
     with db:
+        _audit(db, c, "scan")
         for mid, row in sorted(rows.items(), key=lambda pair: pair[1]["timestamp"]):
             k = relay.digest(c, mid)
-            if not active(c, row, now):
+            if not active(c, row, now, db):
                 db.execute("UPDATE jobs SET state='cancelled' WHERE k=? AND state IN ('open','working')", (k,))
                 continue
             v = relay.question_version(c, row)
@@ -75,38 +136,21 @@ def queue(c, db, transport=relay.call):
                 if job[0] != v:
                     db.execute("UPDATE jobs SET v=?,stamp=?,state='open' WHERE k=?",
                                (v, row["timestamp"], k))
-                result.append(dict(message_id=mid, version=v, question=row["body"],
-                                   acknowledged=job == (v, "working")))
+                request = dict(message_id=mid, version=v, question=row.get("body") or "",
+                               acknowledged=job == (v, "working"))
+                if c.get("mode") in ("mention", "all"):
+                    request["decide"] = True
+                if c.get("mode") == "all":
+                    request["recent"] = recent[-8:]
+                if c.get("ownerUpdates") and row["direction"] == "outgoing":
+                    request["mayUpdateBrief"] = True
+                if row["type"] != "text":
+                    request["attachment"] = row["type"]
+                result.append(request)
+            if c.get("mode") == "all" and row["type"] == "text":
+                recent = recent[-7:] + [row["body"][:500]]
         db.execute("INSERT OR REPLACE INTO cursor VALUES (?,?)", (scope, now))
     return result
-
-
-def artifact(folder, name, *, version=None):
-    if (not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}", name)
-            or Path(name).suffix.lower() not in IMAGES | DOCUMENTS):
-        raise ValueError
-    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
-    directory = os.open(folder, flags)
-    if version is not None:
-        parent = directory
-        try:
-            if not re.fullmatch("[0-9a-f]{64}", version):
-                raise ValueError
-            directory = os.open(version, flags, dir_fd=parent)
-        finally:
-            os.close(parent)
-    try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-    finally:
-        os.close(directory)
-    with os.fdopen(fd, "rb") as source:
-        meta = os.fstat(fd)
-        if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1 or meta.st_uid != os.getuid():
-            raise ValueError
-        data = source.read(16 * 1024 * 1024 + 1)
-        if not 0 < len(data) <= 16 * 1024 * 1024:
-            raise ValueError
-        return data
 
 
 def context(c, db, version, root, inbox, transport=relay.call, *, history_since=None, emit=None):
@@ -122,7 +166,7 @@ def context(c, db, version, root, inbox, transport=relay.call, *, history_since=
         raise ValueError
     records = history(c, floor, transport)
     target = next((m for mid, m in records.items() if relay.digest(c, mid) == job[0]), None)
-    if not target or not active(c, target, int(time.time())) or relay.question_version(c, target) != version:
+    if not target or not active(c, target, int(time.time()), db) or relay.question_version(c, target) != version:
         raise PermissionError
     folder = root / version / "evidence"
     for directory in (root, folder.parent, folder):
@@ -137,28 +181,8 @@ def context(c, db, version, root, inbox, transport=relay.call, *, history_since=
         if row["direction"] == "outgoing" and body.startswith(relay.MARKER):
             continue
         item = dict(stamp=row["timestamp"], kind=row["type"], text=body)
-        if row["type"] in ("image", "document"):
-            media = (row.get("metadata") or {}).get("media") or {}
-            if not media.get("savedTo"):
-                single = transport(c, "MessageList", limit=1, offset=offset)["messages"]
-                again = relay.checked_messages(c, single).get(mid)
-                if (again and again.get("status") != "revoked"
-                        and again["timestamp"] == row["timestamp"] and again["type"] == row["type"]):
-                    media = (again.get("metadata") or {}).get("media") or {}
-            source = Path(media.get("savedTo") or "")
-            item["available"] = False
-            if (source.parent == inbox and re.fullmatch(r"[a-f0-9]{32}\.(jpg|jpeg|png|webp|pdf)", source.name)):
-                try:
-                    data = artifact(inbox, source.name)
-                    if hashlib.sha256(data).hexdigest()[:32] == source.stem:
-                        dest = folder / source.name
-                        if not dest.exists():
-                            with dest.open("xb") as stream:
-                                stream.write(data)
-                        if artifact(folder, dest.name) == data:
-                            item.update(available=True, file=dest.name)
-                except (ValueError, OSError):
-                    pass
+        if row["type"] in media.KINDS:
+            item.update(media.evidence(c, row, folder, inbox, offset, transport))
         evidence.append(item)
     evidence.sort(key=lambda x: x["stamp"])
     if emit is not None:
@@ -182,16 +206,19 @@ def deliver(c, db, item, root, outbox=None, transport=relay.call, pause=time.sle
         return "rejected"
     k = relay.digest(c, mid)
     job = db.execute("SELECT stamp,state FROM jobs WHERE k=? AND v=?", (k, v)).fetchone()
-    if not job or job[1] == "cancelled":
+    if not job or job[1] in ("cancelled", "silent"):
         return "rejected"
     if job[1] == "sending":
         return "unconfirmed"
     fingerprint = hashlib.sha256(text.strip().encode()).hexdigest()
     if job[1] == "done":
         return "duplicate"
+    limited = c.get("mode") == "all"
+    if limited and (stage != "final" or len(text) > 2200 or files):
+        return "rejected"
     if inbox and stage == "final":
         target = history(c, job[0], transport).get(mid)
-        if not target or not active(c, target, int(time.time())) or relay.question_version(c, target) != v:
+        if not target or not active(c, target, int(time.time()), db) or relay.question_version(c, target) != v:
             return "rejected"
         with db:
             db.execute("CREATE TABLE IF NOT EXISTS reviewed_context (v TEXT PRIMARY KEY)")
@@ -207,13 +234,24 @@ def deliver(c, db, item, root, outbox=None, transport=relay.call, pause=time.sle
         if not db.execute("UPDATE jobs SET state='sending' WHERE k=? AND v=? AND state=?",
                           (k, v, job[1])).rowcount:
             return "unconfirmed"
+        if limited:
+            # The claim above holds the SQLite writer lock. Charge even an uncertain attempt.
+            now = int(time.time())
+            count, last = db.execute(
+                "SELECT count(*),max(stamp) FROM activity WHERE scope=? AND event='attempt' AND stamp>?",
+                (relay.digest(c, ""), now - 86400)).fetchone()
+            if count >= 20 or (last is not None and now - last < 30):
+                db.execute("UPDATE jobs SET state='silent' WHERE k=?", (k,))
+                _audit(db, c, "rate-limited", v)
+                return "rate-limited"
+        _audit(db, c, "attempt", v)
     for index, part in enumerate(files + parts):
         if index:
             pause(5)
         row = history(c, job[0], transport).get(mid)
-        if not row or not active(c, row, int(time.time())) or relay.question_version(c, row) != v:
+        if not row or not active(c, row, int(time.time()), db) or relay.question_version(c, row) != v:
             with db:
-                if index == 0 and row and active(c, row, int(time.time())):
+                if index == 0 and row and active(c, row, int(time.time()), db):
                     db.execute("UPDATE jobs SET v=?,stamp=?,state='open' WHERE k=?",
                                (relay.question_version(c, row), row["timestamp"], k))
                 else:
@@ -224,7 +262,7 @@ def deliver(c, db, item, root, outbox=None, transport=relay.call, pause=time.sle
             filename = secrets.token_hex(8) + "-" + part
             with (outbox / filename).open("xb") as target:
                 target.write(data)
-            method = "MessageSendImage" if Path(part).suffix.lower() in IMAGES else "MessageSendDocument"
+            method = media.method_for(part)
             # Chat-scoped keys authorize quotes only on MessageReply.
             receipt = transport(c, method, file=filename)
         else:
@@ -236,6 +274,7 @@ def deliver(c, db, item, root, outbox=None, transport=relay.call, pause=time.sle
         if stage == "progress":
             db.execute("INSERT INTO updates VALUES (?,?,?)", (k, v, fingerprint))
         db.execute("UPDATE jobs SET state=? WHERE k=?", ("working" if stage == "progress" else "done", k))
+        _audit(db, c, "sent", v)
     return "sent"
 
 
@@ -263,12 +302,31 @@ def main():
     if not inbox and history_since != settings["since"]:
         raise ValueError
     c = relay.validate(settings)
+    if c.get("attachmentRequests") and not inbox:
+        raise ValueError
+    if action == "plan":
+        with (path.parent / "plan.json").open("x", encoding="utf-8") as stream:
+            json.dump(relay.plan(c), stream, indent=2)
+        print("Disabled plan written. Verify both filters before activation.")
+        return
     if action == "check":
         with sqlite3.connect(":memory:") as db:
             print(json.dumps(relay.run(c, db, "check")))
         return
     with sqlite3.connect(path.parent / "project.sqlite") as db:
-        if action == "pending":
+        _prepare(db)
+        if action == "promote":
+            promote(c, db)
+        elif action == "audit":
+            entries = db.execute("SELECT stamp,event,substr(version,1,12) FROM activity "
+                                 "WHERE scope=? ORDER BY rowid DESC LIMIT 100", (relay.digest(c, ""),))
+            print(json.dumps(entries.fetchall()))
+        elif action == "silent":
+            result = silence(c, db, relay.decode_json(sys.stdin.read()))
+            print(result)
+            if result != "silent":
+                sys.exit(1)
+        elif action == "pending":
             print(json.dumps(queue(c, db), ensure_ascii=False))
         elif action == "context":
             version = relay.decode_json(sys.stdin.read())["version"]
@@ -277,7 +335,7 @@ def main():
         elif action == "reply":
             result = deliver(c, db, relay.decode_json(sys.stdin.read()), path.parent / "work", outbox, inbox=inbox)
             print(result)
-            if result not in ("sent", "duplicate"):
+            if result not in ("sent", "duplicate", "rate-limited"):
                 sys.exit(1)
         else:
             raise ValueError

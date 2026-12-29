@@ -1,5 +1,10 @@
 # Connect a new team chat to T3 Code
 
+Start with the [owner checklist in English and Spanish](owner.md). The
+agent should run the technical steps and explain the choices. Reserve
+private login, consent, chat verification and authorization for the owner.
+Review [the installer warnings and access boundaries](access.md) first.
+
 Start with a text-only pilot on one computer. The gateway connects to WhatsApp.
 T3 runs the project agent. The bundled Python bridge lets the project runner
 read one chat and quote a message there. The bridge starts on demand. No
@@ -14,7 +19,7 @@ everyone in the test group before connecting. The gateway stores account data
 and messages outside the chosen group too. The operator key limits the agent,
 not the linked device. Protect the entire gateway data directory.
 Use a trusted machine, a fresh project thread with shareable context, and a
-single group. Keep QR codes, login keys, webhook URLs, plans and chat data out
+single consenting group or direct chat. Keep QR codes, login keys, webhook URLs, plans and chat data out
 of agent prompts, screenshots, tickets and Git.
 
 ## 1. Install and rehearse without a phone
@@ -36,9 +41,15 @@ agent in the skills installer and use the installation path it reports.
 ```sh
 npx skills add broomva/skills --skill openwa-t3 -a codex
 cd .agents/skills/openwa-t3
-python3 --version
-python3 -B -m unittest discover -s tests -p test_bootstrap.py -v
+PYTHON="$(sh scripts/python.sh)"
+printf '%s\n' "$PYTHON"
+"$PYTHON" --version
+"$PYTHON" -B -m unittest discover -s tests -p test_bootstrap.py -v
 ```
+
+Stop if the resolver fails. It probes installed Python versions, including
+Homebrew and uv, without downloads. Use the printed absolute path for
+every scheduled command. Re-run the resolver in each new terminal.
 
 Expect OK from the Python tests. This exercises a simulated conversation,
 including a quoted reply and a duplicate, without using any account.
@@ -117,7 +128,7 @@ docker compose -f compose.yaml ps
 From the skill directory, run the check once the server starts.
 
 ```sh
-python3 -I scripts/setup.py doctor
+"$PYTHON" -I scripts/setup.py doctor
 ```
 
 Expect a ready gateway and refusal of anonymous MCP access. If the check
@@ -139,41 +150,41 @@ owner handles login. Never ask the owner to paste a credential into chat.
    The command displays a secret without a trailing newline. Keep it out of
    shared terminals, history captures and recordings. Use it only for the
    dashboard. Clear the display and clipboard after use.
+   Before continuing, follow [administrator isolation](access.md#administrator-and-responder).
+   Protect the key and verify access before removing the bootstrap copy.
 2. Under Sessions create a session, start it and show its QR code. On the
    dedicated phone choose Linked devices, then Link a device and scan it.
    Wait for connection. Open session details for the **full** session ID.
    The card may abbreviate it. Keep this ID privately.
-3. Have a consenting participant send a neutral greeting in the test group.
+3. Have a consenting participant send a neutral greeting in the chosen chat.
    In Chats, select the session, open the conversation and use Copy chat ID.
-   Verify the group and its members. A group ID ends in `@g.us`.
+   Verify the destination. A group ID ends in `@g.us`. For one person,
+   copy the exact direct chat ID ending in `@c.us`, `@lid` or
+   `@s.whatsapp.net`. Never construct it from a phone number.
 4. Under API Keys, create an **operator** key for exactly that session and
    chat. Empty selections grant broader access. Check both selections before
-   saving. Leave the IP list empty for MCP. Where supported, deny capabilities
-   other than reading and sending messages. Keep the new key private and
+   saving. OpenWA 0.43 [rejects MCP keys with any blocked capabilities](https://github.com/rmyndharis/OpenWA/blob/v0.43.0/src/modules/mcp/mcp.server.ts).
+   Leave the IP list and blocked capabilities empty for this scoped key.
+   If that access is unacceptable, keep delivery off. For a matching 403
+   create a new, separately approved key with both scopes, test it and
+   revoke the obsolete one. Never use the admin key. Keep the key private and
    check both scopes in the dashboard. The bridge checks the chat restriction
    and destination, but cannot prove the key has no additional grants.
-   The underlying key can do more than the two operations the bridge exposes.
+   The underlying key can do more than the operations the bridge exposes.
 
 ## 4. Run the owner wizard
 
-Run this yourself from the skill directory. Use a new directory outside source
-control, cloud sync and shared folders. Keep the installed skill at this path.
+Choose [interactive or agent-assisted setup](wizard.md). Ask about
+[reply mode, owner access and changes to the brief](participation.md)
+and [file permissions](media.md) separately. Use an unused directory
+outside Git and cloud sync. Keep the installed skill at this path.
+The interactive form is below. For a private file use the two-step
+command in the wizard instead. Both require a fresh incoming phrase.
 
 ```sh
 STATE="$HOME/.local/state/openwa-t3/pilot"
-python3 -I scripts/setup.py init "$STATE"
+"$PYTHON" -I scripts/setup.py init "$STATE"
 ```
-
-Enter the two IDs, a distinctive keyword such as MesaViva, and the **operator**
-key at the hidden prompt. A keyword anywhere can forward a message to T3.
-Only a keyword at the beginning followed by a boundary can request a reply.
-Avoid common substrings and slash commands.
-
-The wizard checks the MCP tools and reads the selected chat. Ask the other
-participant to type the random verification phrase exactly as printed.
-Wait for it to arrive before pressing Enter. If verification fails, check
-the clock, chat, session, key scopes and message direction. Repeat init only
-if no deployment was written. It never sends a message.
 
 If a first install stops during a write, keep delivery disabled. Check the
 filenames without displaying their contents. If any file is missing or
@@ -189,21 +200,22 @@ until the pilot starts. Never point a new ledger at old history.
 
 ```sh
 CONFIG="$STATE/config.json"
-python3 -I scripts/setup.py check "$STATE"
-python3 -I scripts/project.py check "$CONFIG"
+"$PYTHON" -I scripts/setup.py check "$STATE"
+"$PYTHON" -I scripts/project.py check "$CONFIG"
 ```
 
-Expect a successful read with `scopeObserved` true. A successful read does
+An empty chat can pass the read but cannot authorize delivery. Ask a
+participant for a message, then repeat both checks. Expect `scopeObserved` true. A successful read does
 not verify reply permission or delivery. Keep the key file owner-only
 (0600) and directory private (0700). The state contains plaintext credentials.
 Use an isolated OS account if the agent can run arbitrary local commands.
-Do not enable media or owner messages on this initial installation.
+Keep optional features off unless agreed in the wizard.
 
 ## 5. Connect the T3 thread and verify delivery
 
 Open the project in T3. If the skill isn't listed, restart the agent session
-and check its installation path. Give it this request, substituting the
-absolute path to the new state directory. Supply no keys or private URLs.
+and check its installation path. If needed, use this example for the default pilot. Substitute the
+absolute state path. Supply no keys or private URLs.
 
 > Use openwa-t3 with the existing private plan in STATE_DIRECTORY. Verify
 > project.py check. Prepare one disabled signed webhook task in this thread
@@ -213,8 +225,9 @@ absolute path to the new state directory. Supply no keys or private URLs.
 > the signing secret and the exact destination. Do not print the plan or keys.
 
 Use [section 3 of the skill](../SKILL.md#3-connect-the-two-ends) for the
-scheduled prompt, filters and signing settings. The task needs a reachable
-HTTPS webhook from T3 and a private signing secret shared with the sender.
+scheduled prompt, filters and signing settings. Use a reachable HTTPS receiver and
+a private signing secret. If T3 Connect provides no URL, check the
+[same-machine route and its risks](access.md#webhook-destination).
 If T3 cannot offer a webhook or private secret entry, pause here. In the
 OpenWA dashboard, configure Webhooks for the same session with the T3 URL,
 secret, events and **all** conditions from the plan. If the UI cannot express
@@ -228,15 +241,21 @@ In the thread, set a fictional brief. Ana rehearses the demo and Luis checks
 the slides. Ask a participant to send “MesaViva, who is rehearsing the demo?”
 Check one signed wake and one quoted answer naming Ana on the receiving
 phone. Swap the assignments **only in T3**. Ask again in a new message and
-expect Luis. A casual mention, media and a duplicated event must not produce
-a reply. Follow [the verification checklist](../SKILL.md#4-prove-the-reply-path).
+expect Luis. In default mode a casual mention and an attachment must
+produce no reply. In mention mode try a real mid-sentence question. A
+duplicate event must never produce a second reply. Follow [the verification checklist](../SKILL.md#4-prove-the-reply-path).
 Never resend an uncertain reply.
 
 ## Restart or stop
 
+See [service mode and recovery](service.md) for optional launchd or
+systemd supervision, sleep, catch-up and upgrades. Compose restarts the
+gateway unless stopped. Neither route automatically starts all sessions.
+
 Pause the sender first and disable the T3 task. For Node.js press Ctrl+C in
 the gateway terminal. For Compose run `docker compose -f compose.yaml stop`.
-Keep the gateway data and project ledger. To resume, use the matching
+Keep the gateway data and project ledger. With a local hook, reuse the
+approved launch block from [access](access.md#webhook-destination). To resume, use the matching
 launch command from step 2, manually start the saved
 session if needed, repeat both checks and reconcile outstanding requests
 before enabling delivery. Never rerun init on the same chat to fix a timeout.

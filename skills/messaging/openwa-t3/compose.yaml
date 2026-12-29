@@ -1,6 +1,7 @@
 name: openwa-t3
 services:
   gateway:
+    restart: unless-stopped
     image: ghcr.io/rmyndharis/openwa:0.43.0@sha256:7c05e8e59f0569c262646273738e8d17237ccd2844274e2658867be7199457ce
     ports:
       - "127.0.0.1:12785:2785"
