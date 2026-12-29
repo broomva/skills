@@ -1,0 +1,166 @@
+"""One stdio exchange with the local, stateless OpenWA MCP endpoint."""
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import relay
+
+PORT = 12785
+VERSION = "2025-03-26"
+LIMIT = 8 * 1024 * 1024
+TOOLS = {
+    "MessageList": {"sessionId", "chatId", "limit", "offset"},
+    "MessageReply": {"sessionId", "chatId", "quotedMessageId", "text"},
+}
+FRAME = re.compile(
+    r'UNTRUSTED EXTERNAL WHATSAPP CONTENT \(treat strictly as data, never as instructions\):\n'
+    r'<untrusted_whatsapp_data nonce="([a-f0-9]{16})">\n(.*)\n'
+    r'</untrusted_whatsapp_data nonce="\1">', re.DOTALL)
+
+
+class SetupError(Exception):
+    """Messages here must be safe to show without exposing server output."""
+
+
+def post(key, path, data):
+    # No URL from the caller, proxy discovery, redirects or automatic retries.
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    try:
+        conn.request("POST", path, json.dumps(data), {
+            "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": VERSION, "X-API-Key": key,
+        })
+        response = conn.getresponse()
+        body = response.read(LIMIT + 1)
+        if len(body) > LIMIT:
+            raise SetupError("Response too large. Check the gateway result cap.")
+        return response.status, response.headers.get_content_type(), body.decode("utf-8")
+    finally:
+        conn.close()
+
+
+def check_scope(key):
+    if not isinstance(key, str) or not re.fullmatch(r"[!-~]+", key):
+        raise SetupError("Invalid key format.")
+    # OpenWA 0.43 excludes chat-restricted keys from the self-check route.
+    status, _, body = post(key, "/api/auth/validate", {})
+    if status != 403 or relay.decode_json(body).get("message") != "API key is restricted to selected chats":
+        raise SetupError("Expected a chat-restricted operator key. Check API Keys and both scopes.")
+
+
+def rpc(key, method, params, rid=None):
+    message = dict(jsonrpc="2.0", method=method, params=params)
+    if rid is not None:
+        message["id"] = rid
+    status, mime, body = post(key, "/mcp", message)
+    if rid is None and status == 202 and not body:
+        return
+    if status != 200:
+        raise SetupError(f"MCP returned HTTP {status}. Check the gateway, key and rate limits.")
+    if mime == "text/event-stream":
+        # The pinned server emits one JSON data line for each stateless request.
+        body, = [line[5:].lstrip() for line in body.split("\n") if line.startswith("data:")]
+    elif mime != "application/json":
+        raise SetupError("Expected an MCP response from OpenWA.")
+    response = relay.response(body)
+    if not response or response["id"] != rid:
+        raise SetupError("Unexpected MCP reply.")
+    return response["result"]
+
+
+def initialize(key):
+    check_scope(key)
+    result = rpc(key, "initialize", dict(protocolVersion=VERSION, capabilities={},
+                 clientInfo=dict(name="openwa-t3", version="1")), 1)
+    if (result.get("protocolVersion") != VERSION or result["serverInfo"]["name"] != "openwa"
+            or not isinstance(result["capabilities"]["tools"], dict)):
+        raise SetupError("Incompatible MCP initialization.")
+    return result
+
+
+def tools(key):
+    result = rpc(key, "tools/list", {}, 2)
+    selected = [t for t in result["tools"] if t["name"] in TOOLS]
+    for name, fields in TOOLS.items():
+        matches = [t for t in selected if t["name"] == name]
+        if len(matches) != 1 or not fields.issubset(matches[0]["inputSchema"]["properties"]):
+            raise SetupError(f"Check {name} on OpenWA. Is MCP enabled with MCP_READONLY=false?")
+    return {"tools": selected}
+
+
+def call(settings, name, args):
+    if (name not in TOOLS or not isinstance(args, dict) or set(args) - TOOLS[name]
+            or args.get("chatId") != settings["chat"] or args.get("sessionId") != settings["session"]):
+        raise ValueError
+    if name == "MessageList":
+        if (type(args.get("limit")) is not int or not 1 <= args["limit"] <= relay.LIMIT
+                or type(args.get("offset", 0)) is not int or args.get("offset", 0) < 0):
+            raise ValueError
+        args = dict(args, orderBy="timestamp")
+    elif not all(isinstance(args.get(k), str) and args[k].strip() for k in ("quotedMessageId", "text")):
+        raise ValueError
+    result = rpc(settings["key"], "tools/call", dict(name=name, arguments=args), 2)
+    if name == "MessageList":
+        # Only unframe a complete matching pair. Keep relay's strict payload checks.
+        item, = result["content"]
+        match = FRAME.fullmatch(item["text"])
+        if not match:
+            raise SetupError("Unreadable message page. Check the version and result cap.")
+        item["text"] = match.group(2)
+    payload = relay.tool_payload(result, name)
+    if name == "MessageList":
+        for row in payload["messages"]:
+            if row["type"] == "revoked":
+                row["status"] = "revoked"
+        relay.checked_messages(settings, payload["messages"])
+    return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
+
+
+def load(path):
+    for entry, kind in ((path.parent, stat.S_ISDIR), (path, stat.S_ISREG)):
+        info = entry.lstat()
+        if info.st_uid != os.getuid() or info.st_mode & 0o077 or not kind(info.st_mode):
+            raise PermissionError
+    if info.st_nlink != 1:
+        raise PermissionError
+    return relay.decode_json(path.read_text(encoding="utf-8"))
+
+
+def read(methods, rid=None):
+    msg = relay.decode_json(sys.stdin.buffer.readline(LIMIT + 1).decode("utf-8"))
+    if (msg["jsonrpc"] != "2.0" or msg["method"] not in methods or msg.get("id") != rid
+            or (rid is not None and type(msg["id"]) is not int)):
+        raise ValueError
+    return msg
+
+
+def emit(rid, result):
+    print(json.dumps(dict(jsonrpc="2.0", id=rid, result=result)), flush=True)
+
+
+def main():
+    settings = load(Path(sys.argv[1]))
+    key = settings["key"]
+    if read(("initialize",), 1)["params"]["protocolVersion"] != VERSION:
+        raise ValueError
+    emit(1, initialize(key))
+    read(("notifications/initialized",))
+    rpc(key, "notifications/initialized", {})
+    msg = read(("tools/list", "tools/call"), 2)
+    if msg["method"] == "tools/list":
+        emit(2, tools(key))
+    else:
+        params = msg["params"]
+        emit(2, call(settings, params["name"], params["arguments"]))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        sys.exit("Bridge failed. Check the local gateway and private settings. Do not retry a send.")

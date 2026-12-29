@@ -4,9 +4,9 @@ category: messaging
 tier: D
 license: MIT
 description: >-
-  Wire an existing T3 agent thread to one WhatsApp chat through OpenWA signed webhooks and its existing MCP bridge.
-  USE WHEN asked to connect WhatsApp to T3, configure OpenWA thread replies, enable owner invocations or debug a webhook wake with no message.
-  NOT FOR sending a single WhatsApp message, bulk messaging, account pairing or unrelated webhooks.
+  Connect a WhatsApp chat to T3 Code from scratch with a local OpenWA gateway, bundled MCP bridge and signed webhooks, or reuse an existing installation.
+  USE WHEN asked to install OpenWA for T3, set up the WhatsApp MCP bridge, connect WhatsApp to T3, configure OpenWA thread replies, enable owner invocations or debug a webhook wake with no message.
+  NOT FOR sending a single WhatsApp message, bulk messaging, standalone account pairing or unrelated webhooks.
 ---
 
 # OpenWA to T3
@@ -14,6 +14,19 @@ description: >-
 Use a webhook to wake the thread. Retrieve eligible requests from OpenWA on every wake.
 The thread holds project context. WhatsApp holds the questions. A successful task run can
 still mean zero replies.
+
+## Start here
+
+- **First install**, including a machine without OpenWA or a bridge. Read
+  [First installation](references/first-install.md) and agree on section 1
+  before connecting a number. Use the bundled text-only bridge and the guided
+  setup instead of manually building section 2. Return to section 3 with the
+  generated plan. Never repeat setup on an active deployment.
+- **Existing installation**. Keep the existing gateway, bridge, credentials,
+  configuration and ledger. Check the contracts below. Do not start a second
+  gateway or register a global MCP server.
+- **No phone yet**. The first-install guide includes an offline exercise and
+  a gateway check. Neither sends messages or verifies WhatsApp delivery.
 
 ## 1. Agree on the boundary
 
@@ -25,7 +38,7 @@ to T3. Use a thread whose context is safe for the intended audience. Keep one de
 chat. Disable owner triggers unless the owner wants to ask from the connected account.
 
 Require an authenticated OpenWA session, permission to speak, a chat-scoped send policy,
-and an existing JSON-lines MCP bridge exposing MessageList and MessageReply. Verify its
+and a JSON-lines MCP bridge exposing MessageList and MessageReply. Verify its
 tools/list schemas and a read before proceeding. The client runs one stdio process per
 call and expects initialize, notifications/initialized and tools/call. The bridge must return
 MCP protocol version `2025-03-26` and advertise the `tools` capability during
@@ -48,7 +61,7 @@ Keep account administration separate from the responder.
 
 ## 2. Build a private plan
 
-Requires Python 3.10+ and an existing bridge executable. Use a private directory outside
+For a custom bridge use Python 3.10+ and its executable. Use a private directory outside
 source control with permissions 0700 and a config.json file with permissions 0600. On
 other platforms use equivalent owner-only ACLs. The six values below are illustrative.
 Replace them locally. Set since to the activation time in Unix seconds so past requests
@@ -65,6 +78,11 @@ Use the host's credential helper, never secrets in arguments.
   "bridge": ["/example/bin/approved-bridge"]
 }
 ```
+
+Use a distinctive keyword of 2–40 letters, digits, underscores or hyphens.
+A slash is invalid. The webhook looks for a substring, so even “porque”
+matches “Orq”. The runner requires the keyword at the beginning and a
+boundary after it. Prefer a name such as MesaViva.
 
 Run from the installed skill directory with CONFIG pointing to the private file.
 
@@ -119,7 +137,7 @@ with the runtime's actual permissions, working directory and executable paths.
 
 Use scripts/project.py as RUNNER for a project assistant. Keep scripts/relay.py
 beside it for the signed setup plan, checked transport and legacy compatibility.
-Use a dedicated private directory and a new config copied from the six-field
+For a migration use a dedicated private directory and a new config copied from the six-field
 plan config. Set since at cutover after checking the previous inbox for unfinished
 requests. Reusing an old cutoff with an empty project ledger can replay history.
 Keep project.sqlite across upgrades. Never run both clients on the same queue.

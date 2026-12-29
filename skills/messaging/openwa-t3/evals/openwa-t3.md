@@ -6,6 +6,8 @@ threshold: 1
 signals:
   prompt_keywords:
     - "/openwa-t3"
+    - "install openwa for t3"
+    - "openwa and the mcp bridge"
     - "connect whatsapp to t3"
     - "openwa webhook"
     - "openwa thread replies"
