@@ -12,21 +12,20 @@ WhatsApp client. An account can be restricted or banned. Use a dedicated test
 number you can afford to lose. The owner pairs it personally. Get consent from
 everyone in the test group before connecting. The gateway stores account data
 and messages outside the chosen group too. The operator key limits the agent,
-not the linked device. Anyone with Docker access can access the gateway data.
+not the linked device. Protect the entire gateway data directory.
 Use a trusted machine, a fresh project thread with shareable context, and a
 single group. Keep QR codes, login keys, webhook URLs, plans and chat data out
 of agent prompts, screenshots, tickets and Git.
 
 ## 1. Install and rehearse without a phone
 
-Use macOS or Linux. On Windows use WSL2 with Docker Desktop integration.
+Use macOS or Linux. On Windows use WSL2.
 Keep T3's command runner, Python and the files in the same environment. Use
 the Linux home directory inside WSL. Native Windows ACLs aren't supported by
-this setup. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-or Docker Engine with Compose v2, [Python 3.10+](https://www.python.org/downloads/),
+this setup. Install [Python 3.10+](https://www.python.org/downloads/),
 [Node.js LTS](https://nodejs.org/) and [Git](https://git-scm.com/downloads).
 Install [T3 Code](https://t3.codes/) and sign in to a supported agent provider.
-Start Docker and confirm you can run a normal agent turn in a new T3 project.
+Confirm you can run a normal agent turn in a new T3 project.
 Model calls may incur costs. The offline exercise needs only Python once installed.
 
 From the project directory, for Codex, run the following in a terminal.
@@ -39,39 +38,91 @@ npx skills add broomva/skills --skill openwa-t3 -a codex
 cd .agents/skills/openwa-t3
 python3 --version
 python3 -B -m unittest discover -s tests -p test_bootstrap.py -v
-docker compose version
-docker info --format '{{.ServerVersion}}'
 ```
 
-If Docker cannot find Compose, finish installing the Compose plugin for this
-user and reopen the terminal. Check that `docker compose version` works before
-starting the gateway.
-
-Expect OK from the Python tests. This exercises a simulated conversation, including a quoted
-reply and a duplicate, without using any account. It never contacts WhatsApp.
+Expect OK from the Python tests. This exercises a simulated conversation,
+including a quoted reply and a duplicate, without using any account.
 Keep this terminal in the skill directory for the following commands.
 
-## 2. Start an isolated gateway
+## 2. Start one local gateway
 
-If a gateway already exists, check with its owner before proceeding. The
-bundled setup targets only this Compose service at 127.0.0.1 port 12785.
-Check that the Docker context is local, the project name `openwa-t3` is
-unused and the port is free. Avoid running Compose with project, port or
-host overrides. Never expose the port to the LAN or internet.
+Choose **Node.js** or **Docker Compose**. The bundled bridge expects
+OpenWA 0.43.0 on `127.0.0.1:12785` for either route. If a gateway already
+exists or that port is occupied, identify its owner before proceeding.
+Never expose it to the LAN or internet. Never enter a key into an unknown
+service. Keep the gateway's first boot output private. It can contain the
+administrator key.
+
+### A. Node.js without Docker
+
+Open a second terminal on the same machine. Use Node.js 24 LTS with npm
+(OpenWA requires Node 22.19 or newer). On glibc Linux use glibc 2.34+
+for the SQLite prebuild. This [source install](https://github.com/rmyndharis/OpenWA/tree/v0.43.0#option-b-local-development)
+builds the dashboard and API together so the browser and bridge share one
+port. Keep the checkout in a private, unsynced directory outside your
+project. The following commands assume a new installation.
 
 ```sh
+umask 077
+GATEWAY="$HOME/.local/state/openwa-t3/gateway"
+git clone --depth 1 --branch v0.43.0 https://github.com/rmyndharis/OpenWA.git "$GATEWAY" &&
+  cd "$GATEWAY" &&
+  test "$(git rev-parse HEAD)" = 07bb1d3ff128b58a0329aa6c81de58e1db34c4e4 &&
+  npm ci &&
+  npm run build:all
+```
+
+Stop if any step fails. With the build complete, run this launch block
+in the second terminal. Leave it open. The process runs in the foreground
+with output redirected to a private log. Use this same block for restarts.
+
+```sh
+umask 077
+cd "$HOME/.local/state/openwa-t3/gateway" &&
+  mkdir -p data &&
+  env -i HOME="$HOME" PATH="$PATH" \
+    BIND_HOST=127.0.0.1 PORT=12785 NODE_ENV=production \
+    MCP_ENABLED=true MCP_READONLY=false MCP_MAX_RESULT_BYTES=4194304 \
+    AUTO_START_SESSIONS=false node dist/main >data/startup.log 2>&1
+```
+
+Return to the skill terminal and skip to the gateway check below. If startup
+fails, inspect the log privately. Keep the checkout and its `data` directory
+between runs. The gateway stores its database and linked sessions there.
+
+### B. Docker Compose
+
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+or Docker Engine with Compose v2. On WSL2 enable Docker Desktop integration
+if using Desktop. Start Docker, verify the context is local and check that
+the project name `openwa-t3` is unused before starting the service.
+
+```sh
+docker compose version
 docker context show
 docker compose ls -a
+```
+
+From the skill directory, start the pinned image with its persistent volume.
+Avoid project, port or host overrides. Anyone with Docker access can read
+the volume.
+
+```sh
 docker compose -f compose.yaml up -d --wait --wait-timeout 120
 docker compose -f compose.yaml ps
+```
+
+### Check either gateway
+
+From the skill directory, run the check once the server starts.
+
+```sh
 python3 -I scripts/setup.py doctor
 ```
 
-Expect a healthy gateway, readiness and refusal of anonymous MCP access.
-First boot downloads the pinned image and creates a persistent Docker volume.
-If a port is occupied, identify its owner before proceeding. Never enter a key
-into an unknown service. If Docker is unavailable, check that it is running
-and that the current user can use it. Do not print full container logs.
+Expect a ready gateway and refusal of anonymous MCP access. If the check
+fails, confirm the chosen service started and the port belongs to it.
+Do not share the startup log or container logs.
 
 ## 3. Pair and grant access in the dashboard
 
@@ -80,7 +131,11 @@ owner handles login. Never ask the owner to paste a credential into chat.
 
 1. Open [the local dashboard](http://127.0.0.1:12785). To sign in, the owner
    reads the initial administrator key **only in a private local terminal**
-   with `docker compose -f compose.yaml exec -T gateway cat /app/data/.api-key`.
+   using the command for the selected gateway.
+
+   - Node.js — `cat "$HOME/.local/state/openwa-t3/gateway/data/.api-key"`
+   - Compose — `docker compose -f compose.yaml exec -T gateway cat /app/data/.api-key`
+
    The command displays a secret without a trailing newline. Keep it out of
    shared terminals, history captures and recordings. Use it only for the
    dashboard. Clear the display and clipboard after use.
@@ -179,11 +234,12 @@ Never resend an uncertain reply.
 
 ## Restart or stop
 
-Pause the sender first and disable the T3 task. Stop the gateway with
-`docker compose -f compose.yaml stop`. Keep the volume and ledger. To resume,
-start the same service with the step 2 command, manually start the saved
+Pause the sender first and disable the T3 task. For Node.js press Ctrl+C in
+the gateway terminal. For Compose run `docker compose -f compose.yaml stop`.
+Keep the gateway data and project ledger. To resume, use the matching
+launch command from step 2, manually start the saved
 session if needed, repeat both checks and reconcile outstanding requests
 before enabling delivery. Never rerun init on the same chat to fix a timeout.
 For permanent teardown revoke the operator key and webhook, unlink the
 device on the phone, remove the task and stop the gateway. Retain or dispose
-of the private data and Docker volume according to the owner's instructions.
+of the private data and any Docker volume according to the owner's instructions.

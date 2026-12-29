@@ -22,12 +22,12 @@ def doctor():
     try:
         conn.request("GET", "/api/health/ready")
         if conn.getresponse().status != 200:
-            raise bridge.SetupError("Gateway is not ready. Check Docker Compose status.")
+            raise bridge.SetupError("Gateway is not ready. Check the local OpenWA process.")
     finally:
         conn.close()
     status, _, _ = bridge.post("", "/mcp", dict(jsonrpc="2.0", method="tools/list", id=1))
     if status != 401:
-        raise bridge.SetupError("Expected an authenticated MCP endpoint. Check the pinned Compose service.")
+        raise bridge.SetupError("Expected an authenticated MCP endpoint. Check the local OpenWA version and MCP settings.")
     print("Gateway ready. Anonymous MCP access refused. Pairing and scoped reads still need verification.")
 
 
@@ -113,6 +113,6 @@ if __name__ == "__main__":
     except bridge.SetupError as exc:
         sys.exit(str(exc))
     except OSError:
-        sys.exit("Check Docker Compose, port 12785 and private directory permissions.")
+        sys.exit("Check the local OpenWA gateway, port 12785 and private directory permissions.")
     except (Exception, KeyboardInterrupt):
         sys.exit("Setup stopped. Check private inputs, OpenWA version, key permissions and response format.")

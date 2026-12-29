@@ -137,6 +137,11 @@ and preservation decisions on scoped evidence.
 
 ### First installation
 
+- [x] Verify a loopback Node.js build against the same OpenWA release,
+  dashboard, anonymous access check and scoped MCP read as Compose.
+- [x] Separate native and Compose instructions through restart, keep shared
+  diagnostics independent of Docker and rerun offline and package checks.
+
 - [x] Check input types and required arguments before onboarding, and keep the
   key as the last private write with recovery guidance for partial installs.
 
