@@ -19,7 +19,8 @@ still mean zero replies.
 
 - **First install**, including a machine without OpenWA or a bridge. Read
   [First installation](references/first-install.md) and agree on section 1
-  before connecting a number. Use the bundled text-only bridge and the guided
+  before connecting a number. Choose a native Node.js install or Docker
+  Compose. Both use the bundled text-only bridge and the guided
   setup instead of manually building section 2. Return to section 3 with the
   generated plan. Never repeat setup on an active deployment.
 - **Existing installation**. Keep the existing gateway, bridge, credentials,
