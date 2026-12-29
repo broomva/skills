@@ -31,6 +31,16 @@ def row(mid, body):
                 timestamp=int(time.time()), direction="incoming", type="text")
 
 
+def schema(name):
+    props = {k: {"type": "integer" if k in ("limit", "offset") else "string"}
+             for k in bridge.TOOLS[name]}
+    required = list(props)
+    if name == "MessageList":
+        props["orderBy"] = {"type": "string", "enum": ["createdAt", "timestamp"]}
+        required = ["sessionId"]
+    return dict(type="object", properties=props, required=required)
+
+
 class Gateway(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -62,8 +72,8 @@ class Gateway(BaseHTTPRequestHandler):
         elif method == "notifications/initialized":
             return self.answer(202)
         elif method == "tools/list":
-            result = dict(tools=[dict(name=n, inputSchema=dict(properties=dict.fromkeys(fields)))
-                                 for n, fields in bridge.TOOLS.items() if n != state.disabled])
+            result = dict(tools=[dict(name=n, inputSchema=state.schemas[n])
+                                 for n in bridge.TOOLS if n != state.disabled])
         else:
             params = request["params"]
             args = params["arguments"]
@@ -89,6 +99,7 @@ class Bootstrap(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "trial with spaces"
         self.server = HTTPServer(("127.0.0.1", 0), Gateway)
+        self.server.schemas = {n: schema(n) for n in bridge.TOOLS}
         self.server.rows, self.server.sent = [], []
         self.server.disabled, self.server.suffix = None, ""
         self.addCleanup(self.server.server_close)
@@ -150,6 +161,18 @@ class Bootstrap(unittest.TestCase):
         with self.assertRaisesRegex(bridge.SetupError, "MessageReply"):
             setup.verify(SETTINGS)
         self.assertEqual(self.server.sent, [])
+
+    def test_incompatible_reply_schema_stops_setup(self):
+        good = schema("MessageReply")
+        for change in ({"properties": list(good["properties"])},
+                       {"properties": dict.fromkeys(good["properties"])},
+                       {"properties": dict(good["properties"], text={"type": "number"})},
+                       {"required": good["required"] + ["other"]}):
+            self.server.schemas["MessageReply"] = dict(good, **change)
+            with self.assertRaisesRegex(bridge.SetupError, "MessageReply"):
+                setup.configure(self.root, SETTINGS, "MesaViva")
+            self.assertFalse(self.root.exists())
+        self.assertFalse(self.server.sent)
 
     def test_wrong_scope_and_partial_response(self):
         with self.assertRaises(bridge.SetupError):

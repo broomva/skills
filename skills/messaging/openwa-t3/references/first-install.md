@@ -120,6 +120,13 @@ Wait for it to arrive before pressing Enter. If verification fails, check
 the clock, chat, session, key scopes and message direction. Repeat init only
 if no deployment was written. It never sends a message.
 
+If a first install stops during a write, keep delivery disabled. Check the
+filenames without displaying their contents. If any file is missing or
+unreadable and no task or ledger has ever been active, revoke that operator
+key, keep the incomplete directory private, correct the permission or disk
+issue and start with a new key and a different directory. If a ledger or task
+exists, preserve it and reconcile its queue before any migration.
+
 On success the private directory holds bridge.json (contains the key),
 config.json (absolute runner arguments) and plan.json (disabled routing plan).
 The activation cutoff excludes the setup exchange. Leave the group quiet

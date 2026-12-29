@@ -137,6 +137,9 @@ and preservation decisions on scoped evidence.
 
 ### First installation
 
+- [x] Check input types and required arguments before onboarding, and keep the
+  key as the last private write with recovery guidance for partial installs.
+
 - [x] Check the pinned OpenWA interface with an unpaired container. Verify the
   MCP handshake, tool schemas and framed empty result without a phone.
 - [x] Provide a local-only Compose gateway, a two-tool stdio bridge and a

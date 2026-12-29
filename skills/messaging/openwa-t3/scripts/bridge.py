@@ -83,12 +83,38 @@ def initialize(key):
     return result
 
 
+def compatible(name, schema):
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        return False
+    props = schema.get("properties")
+    required = schema.get("required", [])
+    if not isinstance(props, dict) or not isinstance(required, list):
+        return False
+    if any(not isinstance(k, str) for k in required) or len(required) != len(set(required)):
+        return False
+    expected = TOOLS[name]
+    if name == "MessageList":
+        expected = expected | {"orderBy"}
+        order = props.get("orderBy")
+        if not isinstance(order, dict) or not isinstance(order.get("enum"), list) or "timestamp" not in order["enum"]:
+            return False
+        if set(required) - expected or "sessionId" not in required:
+            return False
+    elif set(required) != expected:
+        return False
+    for field in expected:
+        kind = "integer" if field in ("limit", "offset") else "string"
+        if not isinstance(props.get(field), dict) or props[field].get("type") != kind:
+            return False
+    return True
+
+
 def tools(key):
     result = rpc(key, "tools/list", {}, 2)
     selected = [t for t in result["tools"] if t["name"] in TOOLS]
-    for name, fields in TOOLS.items():
+    for name in TOOLS:
         matches = [t for t in selected if t["name"] == name]
-        if len(matches) != 1 or not fields.issubset(matches[0]["inputSchema"]["properties"]):
+        if len(matches) != 1 or not compatible(name, matches[0].get("inputSchema")):
             raise SetupError(f"Check {name} on OpenWA. Is MCP enabled with MCP_READONLY=false?")
     return {"tools": selected}
 

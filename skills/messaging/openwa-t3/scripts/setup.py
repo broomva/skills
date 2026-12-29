@@ -66,7 +66,7 @@ def configure(root, settings, keyword):
         raise bridge.SetupError("Marker missing. Verify session, chat, clock and incoming participant. No files saved.")
     config["since"] = int(time.time()) + 1
     root.mkdir(mode=0o700, parents=True)
-    for name, value in [("bridge", settings), ("config", config), ("plan", relay.plan(config))]:
+    for name, value in [("plan", relay.plan(config)), ("config", config), ("bridge", settings)]:
         fd = os.open(root / (name + ".json"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as out:
             json.dump(value, out, indent=2)
