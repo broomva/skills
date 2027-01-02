@@ -559,7 +559,13 @@ def test_live_record_replaces_estimated_entry_and_preserves_safety_stop(
         input='{"body":"Okay","body_score":5,"mind":"Okay","mind_score":5,"estimated":true}',
     ).exit_code == 0
 
-    # Safety stop on an estimated day must remain visible under --live-only
+    # Before safety_stop, an estimated day is excluded from --live-only
+    live_before_stop = runner.invoke(app, ["show", "--days", "7", "--live-only"])
+    assert live_before_stop.exit_code == 0
+    assert [line for line in live_before_stop.stdout.splitlines() if line.strip()] == []
+
+    # Safety stop on an estimated day must remain visible under --live-only,
+    # projecting only date, safety_stop, and metadata (never estimated answers or scores).
     assert runner.invoke(
         app,
         ["record", "--date", "2026-01-20"],
@@ -571,6 +577,19 @@ def test_live_record_replaces_estimated_entry_and_preserves_safety_stop(
     assert len(rows) == 1
     assert rows[0]["date"] == "2026-01-20"
     assert rows[0]["safety_stop"] is True
+    assert set(rows[0]) == {"date", "at", "safety_stop"}
+    for leaked in ("body", "body_score", "mind", "mind_score", "estimated"):
+        assert leaked not in rows[0]
+
+    # Default show (without --live-only) still keeps the stored estimated fields on disk
+    all_with_stop = runner.invoke(app, ["show", "--days", "7"])
+    assert all_with_stop.exit_code == 0
+    all_rows = [json.loads(line) for line in all_with_stop.stdout.splitlines() if line.strip()]
+    assert len(all_rows) == 1
+    assert all_rows[0]["body_score"] == 5
+    assert all_rows[0]["mind_score"] == 5
+    assert all_rows[0]["estimated"] is True
+    assert all_rows[0]["safety_stop"] is True
 
     # A later live check-in on that same day drops imputed fields, clears estimated,
     # and keeps safety_stop intact.
@@ -586,8 +605,44 @@ def test_live_record_replaces_estimated_entry_and_preserves_safety_stop(
     assert entry["body"] == "Strong"
     assert entry["body_score"] == 8
     assert "mind" not in entry  # imputed field was not promoted to live data
+    assert "mind_score" not in entry
     assert "estimated" not in entry
     assert entry["safety_stop"] is True
+
+
+def test_recent_live_only_projects_safety_stop_without_estimated_fields(tmp_path: Path) -> None:
+    j = JsonlJournal(tmp_path / "journal.jsonl")
+    # Ordering 1: estimated entry followed by safety_stop (without `at` metadata)
+    j.record(
+        "2026-01-24",
+        {"body": "Okay", "body_score": 5, "mind": "Okay", "mind_score": 5, "estimated": True},
+    )
+    j.record("2026-01-24", {"safety_stop": True})
+    # Ordering 2: safety_stop followed by estimated catch-up (with `at` metadata)
+    j.record("2026-01-25", {"safety_stop": True}, at="09:15")
+    j.record(
+        "2026-01-25",
+        {"body": "Tired or heavy", "body_score": 3, "note": "rough recall", "estimated": True},
+        at="20:30",
+    )
+    # Normal live entry with safety_stop must retain all live answers and scores
+    j.record("2026-01-26", {"body": "Strong", "body_score": 8}, at="08:00")
+    j.record("2026-01-26", {"safety_stop": True}, at="14:00")
+
+    live = j.recent(7, live_only=True)
+    assert live == [
+        {"date": "2026-01-24", "safety_stop": True},
+        {"date": "2026-01-25", "at": "20:30", "safety_stop": True},
+        {"date": "2026-01-26", "at": "14:00", "body": "Strong", "body_score": 8, "safety_stop": True},
+    ]
+
+    full = j.recent(7, live_only=False)
+    assert full[0]["body_score"] == 5
+    assert full[0]["mind_score"] == 5
+    assert full[0]["estimated"] is True
+    assert full[1]["body_score"] == 3
+    assert full[1]["note"] == "rough recall"
+    assert full[1]["estimated"] is True
 
 
 def test_estimated_guards_reject_live_overwrite_and_flag_only_updates(

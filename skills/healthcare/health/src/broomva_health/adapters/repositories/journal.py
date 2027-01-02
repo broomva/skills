@@ -140,16 +140,16 @@ class JsonlJournal:
 
     def recent(self, n: int, *, live_only: bool = False) -> list[dict[str, Any]]:
         entries = self.read()
-        days = [
-            d
-            for d in sorted(entries)
-            if not (
-                live_only
-                and entries[d].get("estimated") is True
-                and entries[d].get("safety_stop") is not True
-            )
-        ]
-        return [entries[d] for d in days[-n:]]
+        result: list[dict[str, Any]] = []
+        for d in sorted(entries):
+            entry = entries[d]
+            if live_only and entry.get("estimated") is True:
+                if entry.get("safety_stop") is not True:
+                    continue
+                # Preserve the safety-stop marker without leaking estimated answers or scores.
+                entry = {k: entry[k] for k in ("date", "at", "safety_stop") if k in entry}
+            result.append(entry)
+        return result[-n:]
 
     def record(self, day: str, fields: dict[str, Any], *, at: str | None = None) -> dict[str, Any]:
         """Merge ``fields`` into ``day``'s entry and persist atomically. Returns the merged entry."""
