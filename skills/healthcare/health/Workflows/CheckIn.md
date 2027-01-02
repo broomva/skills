@@ -116,7 +116,9 @@ entries with `health checkin show --days 7` when the workflow needs them.
   nothing is written. The agent reports the failure without repeating answers. If private
   stdin is unavailable, report that the answers could not be recorded.
 - Values: answers are stored verbatim as JSON strings. `*_score` keys take JSON numbers
-  from 0 to 10, and `safety_stop` can only be `true`. Extra keys for
+  from 0 to 10, `safety_stop` can only be `true`, and `estimated` takes a JSON boolean
+  (`true` marks an imputed catch-up entry; `health checkin show --live-only` filters those
+  out for baselines and correlations). Extra keys for
   whatever the user tracks (for example `symptoms`, or a named habit) are allowed; readers
   ignore keys they don't know. `safety_stop: true` marks a day the safety table stopped.
 
@@ -135,6 +137,27 @@ compaction. The brief lives next to the journal, as `checkin-brief.md` in the da
 directory, with the same rules: 0600, outside every repo and every cloud-synced folder. The
 scheduled prompt should only say "read the brief and run the check-in", so no personal
 detail sits in the scheduler.
+
+## Keeping the ritual sustainable (anti-dredge)
+
+Daily rituals fail most often from repetition fatigue, not lack of intent:
+
+- **Rotate the reflection prompt.** Instead of asking the same static "Anything else?" every
+  night, pick one short context-aware prompt (after a workout: legs and fueling; after short
+  sleep: what drained or helped; when watch recovery looks green: whether felt energy actually
+  matched it; otherwise rotate a fresh reflection question), always with a one-tap skip.
+- **Keep sync non-blocking when sleep is already in.** Only pause for a manual watch sync if
+  last night's sleep is missing; partial daytime readings refresh automatically on the next run.
+- **Avoid backlog guilt without fabricating answers.** Never infer, impute, or invent
+  subjective answers or safety triggers for missed days—the verbatim-answer and fixed-score
+  rules in step 3 always hold. When several days were missed, offer a low-friction catch-up
+  (log yesterday live; leave earlier days blank, or if the user explicitly gives a rough
+  recalled answer in their own words, tag that entry `{"estimated": true}`). Use
+  `health checkin show --live-only` to separate rough catch-up entries from same-day check-ins
+  (safety-stop markers are always retained).
+- **Check watch-vs-felt gaps.** Optical wrist sensors routinely under-count aquatic,
+  breath-hold, and strength strain and cannot see emotional or spiritual load. When watch
+  recovery looks high alongside low felt energy or meaning, name the mismatch plainly.
 
 ## Example reply
 

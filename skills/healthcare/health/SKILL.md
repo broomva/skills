@@ -94,6 +94,7 @@ Invoke this skill on any trigger in the frontmatter `trigger_keywords` list. The
 | "Pull my latest" / fresh data | [Sync](Workflows/Sync.md) | `health sync --source garmin` |
 | "Backfill the last N months" / cold start | [Backfill](Workflows/Backfill.md) | `health backfill --source garmin --months 10` |
 | "Today's daily note" | [DailyNote](Workflows/DailyNote.md) | `health daily-note` |
+| "My workouts / activities" | `health activities` | `health activities [--from D --to D] [--type T] [--summary]` |
 | "Am I overreached?" / training-load read | [TrainingLoad](Workflows/TrainingLoad.md) | `health synthesis` (CTL/ATL/TSB field) |
 | "Recovery review" / 7-day rollup | [RecoveryReview](Workflows/RecoveryReview.md) | `health synthesis` (hrv_cv_30d + recovery_score) |
 | "VO2max arc" / longevity check | [VO2maxArc](Workflows/VO2maxArc.md) | `health synthesis` (vo2max_arc field) |
@@ -145,6 +146,7 @@ Deep-dive: [References/architecture.md](References/architecture.md).
 | **DailyNote** | `health daily-note [--date YYYY-MM-DD]` | After successful sync | Path to `~/broomva-vault/07-Health/YYYY-MM-DD.md` |
 | **Raw** | `health raw [--from D --to D] [--endpoint NAME]` | Agent needs a field the structured layer doesn't map | verbatim JSON per `(date, endpoint)` — lossless, uncapped |
 | **Series** | `health series --metric M [--from D --to D] [--bucket B --agg A]` | Trend over time / processed view of one metric | structured time-series, raw or bucket-aggregated |
+| **Activities** | `health activities [--from D --to D] [--type T] [--summary]` | Inspect recorded workouts, durations, distances, and HR peaks | chronological workouts + per-type summary totals |
 | **Synthesis** | `health synthesis [--on YYYY-MM-DD]` | Derived metrics over full history | `SynthesisSnapshot` (hrv_cv_30d, ctl, atl, tsb, vo2max_arc, recovery_score) |
 | **TrainingLoad** | `health synthesis` → `ctl`/`atl`/`tsb` | When asking about freshness/fatigue | CTL, ATL, TSB — 42d/7d EWMA of Garmin per-activity training load |
 | **RecoveryReview** | `health synthesis` → `hrv_cv_30d`/`recovery_score` | Weekly review; after illness | HRV-CV + recovery composite |

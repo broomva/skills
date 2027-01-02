@@ -30,6 +30,12 @@ table is built from files the user downloaded, and photos are copied into
 
 ## Logging a meal (the decomposition)
 
+**Photo-first, zero-weighing default:** precision friction is the #1 reason people stop
+logging meals. When the user drops a photo (or a brief phrase like "usual breakfast") without
+amounts, extract the visible items, visual gram estimates, recipe priors (`+`), and caffeine
+sources directly and log immediately—never stall to ask for weighed quantities. Let the user
+correct only obvious misreads after the entry is saved.
+
 Follow the Open-KNEAD recipe (Coburn et al., arXiv 2607.12911). For each meal:
 
 1. **List what is visible**, one item at a time, each with grams.
